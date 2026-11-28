@@ -15,9 +15,7 @@ const NONE: Modifiers = Modifiers::NONE;
 fn text_ui() -> TestUi {
     let boxed = Shape::new(
         Rect::new(in_to_emu(1.0), in_to_emu(1.0), in_to_emu(4.0), in_to_emu(2.0)),
-        ShapeKind::TextBox {
-            paragraphs: vec![Paragraph::plain("Hello world"), Paragraph::plain("Second line")],
-        },
+        ShapeKind::TextBox { paragraphs: vec![Paragraph::plain("Hello world"), Paragraph::plain("Second line")] },
     );
     let mut ui = TestUi::with_doc(letter_doc(vec![boxed]));
     ui.wait_for_fonts();
@@ -47,6 +45,22 @@ fn click_label(ui: &mut TestUi, label: &str) {
     ui.settle();
 }
 
+fn right_click(ui: &mut TestUi, label: &str) {
+    let at = ui.h.get_by_label(label).rect().center();
+    ui.right_click_at(at);
+    ui.settle();
+}
+
+/// Right-click the tile named `tile` and choose `item` from its menu.
+fn tile_menu(ui: &mut TestUi, tile: &str, item: &str) {
+    ui.h.get_by_label(tile).scroll_to_me();
+    ui.settle();
+    right_click(ui, tile);
+    ui.settle();
+    ui.h.get_by_label(item).click();
+    ui.settle();
+}
+
 fn is_marked(ui: &TestUi, label: &str) -> bool {
     use eframe::egui::accesskit::Toggled;
     ui.h.get_by_label(label).accesskit_node().toggled() == Some(Toggled::True)
@@ -70,11 +84,16 @@ fn paras(ui: &TestUi) -> Vec<Paragraph> {
 
 #[test]
 fn the_styles_button_is_live_only_with_text_selected() {
-    let mut ui = TestUi::with_doc(letter_doc(vec![rect_shape(1.0, 1.0, 2.0, 1.0)]));
+    let ui = TestUi::with_doc(letter_doc(vec![rect_shape(1.0, 1.0, 2.0, 1.0)]));
     assert!(!ui.ribbon("Styles: apply a named text style").enabled);
     let mut ui = text_ui();
     assert!(ui.ribbon("Styles: apply a named text style").enabled);
     ui.settle();
+    // Editing the text keeps it live too.
+    ui.double_click_at(ui.center_of(A));
+    ui.settle();
+    assert!(ui.app().edit.is_some());
+    assert!(ui.ribbon("Styles: apply a named text style").enabled);
 }
 
 #[test]
@@ -86,7 +105,7 @@ fn the_gallery_lists_the_styles_and_a_click_applies_one() {
         ui.h.get_by_label(name);
     }
     ui.h.get_by_label("New Style...");
-    ui.h.get_by_label("Manage Styles...");
+    ui.h.get_by_label("Import Styles...");
     click_label(&mut ui, "Heading 1");
     let h1 = style_id(&ui, "Heading 1");
     let p = paras(&ui);
@@ -120,7 +139,7 @@ fn the_gallery_has_a_capped_height() {
     let tall = ui.h.get_by_label("Normal").rect().height() * 36.0;
     let list = ui.h.get_by_label("New Style...").rect().bottom() - ui.h.get_by_label("Normal").rect().top();
     assert!(list < tall, "{list} < {tall}");
-    assert!(list < 460.0, "{list}");
+    assert!(list < 760.0, "{list}");
 }
 
 #[test]
@@ -140,7 +159,10 @@ fn a_new_style_is_made_in_the_dialog_and_applied_later() {
     ok(&mut ui);
     assert!(ui.app().style_dialog.is_none());
     let s = ui.doc().styles.last().unwrap().clone();
-    assert_eq!((s.name.as_str(), s.base, s.bold, s.align, s.size_pt), ("Sermon Title", Some(NORMAL), Some(true), Some(Align::Center), None));
+    assert_eq!(
+        (s.name.as_str(), s.base, s.bold, s.align, s.size_pt),
+        ("Sermon Title", Some(NORMAL), Some(true), Some(Align::Center), None)
+    );
     // Apply it from the gallery.
     open_gallery(&mut ui);
     click_label(&mut ui, "Sermon Title");
@@ -182,7 +204,7 @@ fn a_style_from_the_selection_needs_only_a_name() {
     });
     ui.settle();
     open_gallery(&mut ui);
-    click_label(&mut ui, "New Style from Selection...");
+    tile_menu(&mut ui, "Normal", "New Style from Selection...");
     assert!(ui.app().style_dialog.is_some());
     ui.h.get_by_label_contains("30 pt");
     type_in(&mut ui, "Style name", "Big Text");
@@ -198,7 +220,7 @@ fn manage_styles_modifies_a_style_and_its_paragraphs_follow() {
     open_gallery(&mut ui);
     click_label(&mut ui, "Heading 1");
     open_gallery(&mut ui);
-    click_label(&mut ui, "Manage Styles...");
+    tile_menu(&mut ui, "Heading 1", "Manage Styles...");
     assert!(ui.app().manage_dialog.is_some());
     // The style of the selection is the one selected in the list.
     let h1 = style_id(&ui, "Heading 1");
@@ -227,7 +249,7 @@ fn a_built_in_style_cannot_be_renamed_but_a_new_one_can() {
     type_in(&mut ui, "Style name", "Quote");
     ok(&mut ui);
     open_gallery(&mut ui);
-    click_label(&mut ui, "Manage Styles...");
+    tile_menu(&mut ui, "Heading 1", "Manage Styles...");
     click_label(&mut ui, "Heading 2");
     ui.click_at(ui.h.get_by_label("Rename...").rect().center());
     ui.settle();
@@ -252,14 +274,14 @@ fn deleting_a_style_in_manage_styles_puts_its_paragraphs_back_in_normal() {
     click_label(&mut ui, "Heading 1");
     let h1 = style_id(&ui, "Heading 1");
     open_gallery(&mut ui);
-    click_label(&mut ui, "Manage Styles...");
+    tile_menu(&mut ui, "Heading 1", "Manage Styles...");
     click_label(&mut ui, "Delete");
     click_label(&mut ui, "     Close     ");
     assert!(ui.doc().styles.iter().all(|s| s.id != h1));
     assert!(paras(&ui).iter().all(|p| p.style == NORMAL && p.runs[0].font == "Calibri" && p.runs[0].size_pt == 10.0));
     // Normal has no Delete.
     open_gallery(&mut ui);
-    click_label(&mut ui, "Manage Styles...");
+    tile_menu(&mut ui, "Normal", "Manage Styles...");
     assert_eq!(ui.app().manage_dialog.as_ref().unwrap().selected, NORMAL);
     assert!(ui.h.get_by_label("Delete").accesskit_node().is_disabled());
     ui.key(NONE, Key::Escape);
@@ -296,7 +318,7 @@ fn update_style_to_match_selection_changes_the_style() {
 fn the_dialogs_own_the_keyboard_and_escape_closes_them() {
     let mut ui = text_ui();
     open_gallery(&mut ui);
-    click_label(&mut ui, "Manage Styles...");
+    tile_menu(&mut ui, "Heading 1", "Manage Styles...");
     ui.key(NONE, Key::Escape);
     assert!(ui.app().manage_dialog.is_none());
     let before = ui.revision();
@@ -308,10 +330,129 @@ fn the_dialogs_own_the_keyboard_and_escape_closes_them() {
 }
 
 #[test]
-fn style_names_are_drawn_at_a_readable_size() {
+fn style_names_are_drawn_in_proportion_to_their_size() {
     use crate::styles_ui::name_px;
-    assert_eq!(name_px(8.0), 13.0);
-    assert_eq!(name_px(9.5), 13.0);
-    assert_eq!(name_px(16.0), 16.0);
-    assert_eq!(name_px(48.0), 22.0);
+    assert_eq!(name_px(5.0), 9.0);
+    assert_eq!(name_px(10.0), 12.0);
+    assert_eq!(name_px(18.0), 21.6);
+    assert_eq!(name_px(48.0), 26.0);
+    assert!(name_px(12.0) < name_px(14.0));
 }
+
+#[test]
+fn the_gallery_has_two_sections_and_a_plain_sort() {
+    let mut ui = text_ui();
+    // Put the text in Heading 2: Normal and Heading 2 are in use, the rest are not.
+    open_gallery(&mut ui);
+    click_label(&mut ui, "Heading 2");
+    open_gallery(&mut ui);
+    let y = |ui: &TestUi, l: &str| ui.h.get_by_label(l).rect().top();
+    let (in_use, other) = (y(&ui, "Styles in use"), y(&ui, "Other styles"));
+    assert!(in_use < y(&ui, "Heading 2") && y(&ui, "Heading 2") < other);
+    assert!(in_use < y(&ui, "Normal") && y(&ui, "Normal") < other);
+    // "Accent Text 10" follows "Accent Text" (not "Accent Text 9").
+    ui.h.get_by_label("Accent Text 10").scroll_to_me();
+    ui.settle();
+    assert!(y(&ui, "Accent Text 10") > other);
+    let (a, a10, a2) = (y(&ui, "Accent Text"), y(&ui, "Accent Text 10"), y(&ui, "Accent Text 2"));
+    assert!(a < a10 && a10 < a2, "{a} {a10} {a2}");
+    // Only the two commands are left at the bottom.
+    ui.h.get_by_label("Import Styles...");
+    ui.h.get_by_label("New Style...");
+    assert!(ui.h.query_by_label("Manage Styles...").is_none());
+    assert!(ui.h.query_by_label("Delete").is_none());
+}
+
+#[test]
+fn a_tile_menu_applies_updates_modifies_duplicates_and_deletes() {
+    let mut ui = text_ui();
+    open_gallery(&mut ui);
+    tile_menu(&mut ui, "Heading 3", "Apply Style");
+    let h3 = style_id(&ui, "Heading 3");
+    assert!(paras(&ui).iter().all(|p| p.style == h3));
+    // Update another style to match the selection.
+    open_gallery(&mut ui);
+    tile_menu(&mut ui, "Body Text", "Update Style to Match Selection");
+    let bt = style_id(&ui, "Body Text");
+    assert_eq!(styles::resolve(&ui.doc().styles, bt).font, styles::resolve(&ui.doc().styles, h3).font);
+    // Duplicate.
+    open_gallery(&mut ui);
+    tile_menu(&mut ui, "Heading 3", "Duplicate");
+    assert!(ui.doc().styles.iter().any(|s| s.name == "Heading 3 Copy"));
+    open_gallery(&mut ui);
+    tile_menu(&mut ui, "Heading 3", "Duplicate");
+    assert!(ui.doc().styles.iter().any(|s| s.name == "Heading 3 Copy 2"));
+    // Modify opens the Style dialog on it.
+    open_gallery(&mut ui);
+    tile_menu(&mut ui, "Heading 3 Copy", "Modify...");
+    assert!(ui.app().style_dialog.is_some());
+    ui.key(NONE, Key::Escape);
+    // Rename opens Manage Styles on the rename row; built-in styles cannot be renamed.
+    open_gallery(&mut ui);
+    ui.h.get_by_label("Heading 3 Copy").scroll_to_me();
+    ui.settle();
+    right_click(&mut ui, "Heading 3 Copy");
+    ui.settle();
+    assert!(ui.h.get_by_label("Rename...").accesskit_node().is_disabled() == false);
+    ui.h.get_by_label("Rename...").click();
+    ui.settle();
+    let m = ui.app().manage_dialog.clone().unwrap();
+    assert_eq!(m.rename.as_deref(), Some("Heading 3 Copy"));
+    ui.key(NONE, Key::Escape);
+    open_gallery(&mut ui);
+    ui.h.get_by_label("Heading 3").scroll_to_me();
+    ui.settle();
+    right_click(&mut ui, "Heading 3");
+    ui.settle();
+    assert!(ui.h.get_by_label("Rename...").accesskit_node().is_disabled());
+    ui.key(NONE, Key::Escape);
+    ui.key(NONE, Key::Escape);
+    // Delete: the paragraphs in it go to Normal; Normal has no Delete.
+    // (Escape also dropped the selection.)
+    select(&mut ui);
+    open_gallery(&mut ui);
+    tile_menu(&mut ui, "Heading 3", "Delete");
+    assert!(ui.doc().styles.iter().all(|s| s.id != h3));
+    assert!(paras(&ui).iter().all(|p| p.style == NORMAL));
+    open_gallery(&mut ui);
+    right_click(&mut ui, "Normal");
+    ui.settle();
+    assert!(ui.h.get_by_label("Delete").accesskit_node().is_disabled());
+}
+
+#[test]
+fn import_styles_brings_in_another_files_styles_in_one_undo_step() {
+    let mut ui = text_ui();
+    // A .kern file whose Heading 1 is changed and that has one more style.
+    let mut other = ui.doc().clone();
+    let h1 = other.styles.iter().position(|s| s.name == "Heading 1").unwrap();
+    other.styles[h1].size_pt = Some(40.0);
+    let next = styles::next_style_id(&other.styles);
+    other.styles.push(styles::Style::new(next, "Imported Note", Some(NORMAL)));
+    let path = ui.env.files.join("styles-source.kern");
+    std::fs::write(&path, kernpage_core::native::write_kern(&other).unwrap()).unwrap();
+    // Put the text in Heading 1 first, so it follows the replaced formatting.
+    open_gallery(&mut ui);
+    click_label(&mut ui, "Heading 1");
+    let before = ui.doc().styles.len();
+    open_gallery(&mut ui);
+    ui.dialogs.script_open(Some(path));
+    click_label(&mut ui, "Import Styles...");
+    let opens = ui.dialogs.opens();
+    assert_eq!(opens.last().unwrap().title, "Import Styles");
+    assert!(opens.last().unwrap().filters[0].extensions.iter().any(|e| e == "pub"));
+    assert_eq!(ui.doc().styles.len(), before + 1);
+    let h1 = style_id(&ui, "Heading 1");
+    assert_eq!(styles::resolve(&ui.doc().styles, h1).size_pt, 40.0);
+    assert!(paras(&ui).iter().all(|p| p.runs[0].size_pt == 40.0));
+    style_id(&ui, "Imported Note");
+    ui.undo();
+    assert_eq!(ui.doc().styles.len(), before);
+    assert_eq!(styles::resolve(&ui.doc().styles, h1).size_pt, 18.0);
+    // Cancelling the picker changes nothing.
+    open_gallery(&mut ui);
+    ui.dialogs.script_open(None);
+    click_label(&mut ui, "Import Styles...");
+    assert_eq!(ui.doc().styles.len(), before);
+}
+

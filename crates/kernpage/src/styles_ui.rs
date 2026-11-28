@@ -4,6 +4,7 @@
 //! friends; applying a style goes through `Command::ApplyStyle` like every other edit.
 
 use crate::app::App;
+use crate::filedialog::{Filter, OpenRequest};
 use crate::icons::Icon;
 use crate::widgets::{Btn, ACCENT_COLOR};
 use eframe::egui::{self, Color32, Key, Popup, RichText, Stroke, Ui};
@@ -138,17 +139,40 @@ pub struct ManageDialog {
 }
 
 const ERROR_RED: Color32 = Color32::from_rgb(0xC0, 0x30, 0x30);
-/// A style name is drawn at its own size clamped to this range (px) so small styles stay readable.
-const GALLERY_MIN_PX: f32 = 13.0;
-const GALLERY_MAX_PX: f32 = 22.0;
+/// A style name is drawn at roughly its own size (1.2 px per point), kept within this range
+/// (px) so the smallest stay readable and the biggest fit a tile.
+const GALLERY_MIN_PX: f32 = 9.0;
+const GALLERY_MAX_PX: f32 = 26.0;
 
-/// The size a style's name is drawn at in the gallery and the Manage Styles list: its own
-/// size, kept within a readable range (an 8 pt style is not drawn at 8).
+/// The size a style's name is drawn at in the gallery and the Manage Styles list.
 pub(crate) fn name_px(size_pt: f32) -> f32 {
-    size_pt.clamp(GALLERY_MIN_PX, GALLERY_MAX_PX)
+    (size_pt * 1.2).clamp(GALLERY_MIN_PX, GALLERY_MAX_PX)
 }
 /// The gallery's height limit; longer lists scroll.
-const GALLERY_MAX_H: f32 = 320.0;
+const GALLERY_MAX_H: f32 = 700.0;
+/// One style tile in the gallery (points).
+const TILE_W: f32 = 250.0;
+const TILE_H: f32 = 46.0;
+
+/// One physical pixel's worth of rectangle on each of the chosen sides of `rect`, so the
+/// border is one crisp pixel wide wherever the tile sits on screen.
+fn crisp_border(p: &egui::Painter, rect: egui::Rect, col: Color32, top: bool, width_px: f32) {
+    let ppp = p.ctx().pixels_per_point();
+    let snap = |v: f32| (v * ppp).round() / ppp;
+    let w = width_px / ppp;
+    let (l, r, t, b) = (snap(rect.left()), snap(rect.right()), snap(rect.top()), snap(rect.bottom()));
+    let mut bars = vec![
+        egui::Rect::from_min_max(egui::pos2(l, t), egui::pos2(l + w, b)),
+        egui::Rect::from_min_max(egui::pos2(r - w, t), egui::pos2(r, b)),
+        egui::Rect::from_min_max(egui::pos2(l, b - w), egui::pos2(r, b)),
+    ];
+    if top {
+        bars.push(egui::Rect::from_min_max(egui::pos2(l, t), egui::pos2(r, t + w)));
+    }
+    for bar in bars {
+        p.rect_filled(bar, 0.0, col);
+    }
+}
 
 impl App {
     /// The style of the paragraph(s) the selection touches; `None` where they differ.
@@ -164,15 +188,6 @@ impl App {
         let Some((page, id, cell)) = self.format_target() else { return };
         self.sync_edit();
         self.exec(Command::ApplyStyle { page, id, cell, range: info.range, style });
-        self.refocus_edit();
-    }
-
-    /// Make the style of the selected paragraph match the selection.
-    pub fn update_style_from_selection(&mut self, ctx: &egui::Context) {
-        let Some(info) = self.format_info(ctx) else { return };
-        let Some((page, id, cell)) = self.format_target() else { return };
-        self.sync_edit();
-        self.exec(Command::UpdateStyleFromSelection { page, id, cell, range: info.range });
         self.refocus_edit();
     }
 
@@ -225,74 +240,237 @@ impl App {
 
     // ---- the Home > Styles gallery ----------------------------------------------------------
 
-    /// Home > Styles: a drop-down list of the styles, each drawn in its own font and size, the
-    /// selected paragraph's style highlighted; then the commands that make and manage styles.
+    /// Make `style` match the formatting of the selected text (Update Style to Match Selection).
+    fn update_style_to_selection(&mut self, ctx: &egui::Context, style: StyleId) {
+        let Some(info) = self.format_info(ctx) else { return };
+        let Some(paragraphs) = self.formatted_paragraphs() else { return };
+        let Some(at) = styles::first_touched(&paragraphs, &info.range) else { return };
+        let all = self.doc_styles();
+        let Some(mut st) = styles::find(&all, style).cloned() else { return };
+        let want = Resolved::of_paragraph(&paragraphs[at]);
+        let base = st.base.map(|b| styles::resolve(&all, b));
+        st.set_formatting(base.as_ref(), &want);
+        st.list = match &base {
+            Some(b) if b.list == want.list => None,
+            _ => want.list.clone(),
+        };
+        self.sync_edit();
+        self.exec(Command::ModifyStyle { style: st });
+        self.refocus_edit();
+    }
+
+    /// Add a copy of `style` under a new name ("Heading 1 Copy", "Heading 1 Copy 2", ...).
+    fn duplicate_style(&mut self, style: StyleId) {
+        let all = self.doc_styles();
+        let Some(orig) = styles::find(&all, style) else { return };
+        let mut copy = orig.clone();
+        copy.id = 0;
+        copy.next = if orig.next == orig.id { 0 } else { orig.next };
+        let stem: String = orig.name.chars().take(styles::MAX_NAME_CHARS - 8).collect();
+        let mut n = 1;
+        loop {
+            let name = if n == 1 { format!("{stem} Copy") } else { format!("{stem} Copy {n}") };
+            if styles::check_name(&all, &name, None).is_ok() {
+                copy.name = name;
+                break;
+            }
+            n += 1;
+        }
+        self.exec(Command::AddStyle { style: copy });
+    }
+
+    /// Ask for a `.pub` or `.kern` file and bring its styles into the publication.
+    pub fn import_styles(&mut self) {
+        if self.editor.is_none() {
+            return;
+        }
+        let picked = self.dialogs.pick_open(&OpenRequest {
+            title: "Import Styles".to_owned(),
+            filters: vec![
+                Filter::new("KernPage and Publisher files (*.kern;*.pub)", &["kern", "pub"]),
+                Filter::new("All files", &["*"]),
+            ],
+        });
+        let Some(path) = picked else { return };
+        let shown = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        match crate::app::load_document(&path) {
+            Ok(doc) => {
+                self.exec(Command::ImportStyles { styles: doc.styles });
+            }
+            Err(e) => self.error = Some(format!("KernPage cannot read the styles in \"{shown}\".\n\n{e}")),
+        }
+    }
+
+    // ---- the Home > Styles gallery ----------------------------------------------------------
+
+    /// Home > Styles: a drop-down list of the styles in two sections ("Styles in use" and
+    /// "Other styles"), each a tile with its name drawn in its own font and size, the selected
+    /// paragraph's style outlined. A right-click on a tile opens that style's commands; the
+    /// bottom has Import Styles and New Style.
     pub(crate) fn styles_gallery(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
-        let has_text = self.format_info(&ctx).is_some();
+        let has_text = self.format_info(&ctx).is_some() || self.edit.is_some();
         let styles = self.doc_styles();
+        let in_use = self.editor.as_ref().map(|e| styles::styles_in_use(e.doc())).unwrap_or_default();
         let current = if has_text { self.selection_style(&ctx) } else { None };
         let r = Btn::large(Icon::Styles, "Styles")
             .tip("Styles: apply a named text style")
             .dropdown()
             .enabled(has_text)
             .show(ui);
-        self.open_for_debug(ui, &r, "styles");
+        let dbg_tile = self.debug_menu.as_deref() == Some("styles-tile");
+        self.open_for_debug(ui, &r, if dbg_tile { "styles-tile" } else { "styles" });
         enum Act {
             Apply(StyleId),
-            New,
+            Update(StyleId),
+            Modify(StyleId),
+            Rename(StyleId),
+            Delete(StyleId),
+            Duplicate(StyleId),
+            Manage(StyleId),
             FromSelection,
-            Update,
-            Manage,
+            Import,
+            New,
         }
         let mut act = None;
         let fonts = &self.fonts;
-        Popup::menu(&r).show(|ui| {
-            ui.set_min_width(230.0);
-            egui::ScrollArea::vertical().max_height(GALLERY_MAX_H).show(ui, |ui| {
-                for st in styles::display_order(&styles) {
-                    let res = styles::resolve(&styles, st.id);
-                    let font = fonts.font_id(&res.font, res.bold, res.italic, name_px(res.size_pt));
-                    let mut text = RichText::new(&st.name).font(font);
-                    if res.underline {
-                        text = text.underline();
+        Popup::menu(&r).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+            ui.set_min_width(TILE_W + 14.0);
+            ui.spacing_mut().item_spacing.y = 0.0;
+            let ordered = styles::display_order(&styles);
+            let sections: [(&str, Vec<&Style>); 2] = [
+                ("Styles in use", ordered.iter().copied().filter(|s| in_use.contains(&s.id)).collect()),
+                ("Other styles", ordered.iter().copied().filter(|s| !in_use.contains(&s.id)).collect()),
+            ];
+            egui::ScrollArea::vertical()
+                .max_height(GALLERY_MAX_H)
+                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
+                .show(ui, |ui| {
+                    let ppp = ui.ctx().pixels_per_point();
+                    let tile_h = (TILE_H * ppp).round() / ppp;
+                    for (title, list) in &sections {
+                        if list.is_empty() {
+                            continue;
+                        }
+                        ui.add_space(4.0);
+                        ui.label(RichText::new(*title).strong());
+                        ui.add_space(4.0);
+                        for (i, st) in list.iter().enumerate() {
+                            let res = styles::resolve(&styles, st.id);
+                            let (rect, tile) = ui.allocate_exact_size(egui::vec2(TILE_W, tile_h), egui::Sense::click());
+                            let is_current = current == Some(st.id);
+                            tile.widget_info(|| {
+                                egui::WidgetInfo::selected(egui::Role::Button, true, is_current, st.name.clone())
+                            });
+                            if ui.is_rect_visible(rect) {
+                                let p = ui.painter();
+                                let fill = if tile.hovered() { crate::theme::accent_tint() } else { Color32::WHITE };
+                                p.rect_filled(rect, 0.0, fill);
+                                crisp_border(p, rect, Color32::from_gray(0xA8), i == 0, 1.0);
+                                if is_current {
+                                    crisp_border(p, rect, crate::theme::accent(), true, 2.0);
+                                }
+                                let font = fonts.font_id(&res.font, res.bold, res.italic, name_px(res.size_pt));
+                                let colour = Color32::from_rgb(res.color.0, res.color.1, res.color.2);
+                                let mut fmt = egui::TextFormat::simple(font, colour);
+                                if res.underline {
+                                    fmt.underline = Stroke::new(1.0, colour);
+                                }
+                                let mut job = egui::text::LayoutJob::single_section(st.name.clone(), fmt);
+                                job.wrap.max_width = TILE_W - 16.0;
+                                job.wrap.max_rows = 1;
+                                let galley = ui.painter().layout_job(job);
+                                ui.painter().galley(rect.min + egui::vec2(8.0, 4.0), galley, colour);
+                            }
+                            if tile.clicked() {
+                                act = Some(Act::Apply(st.id));
+                                ui.close();
+                            }
+                            // Not `context_menu`: that one keeps a single popup open and would close
+                            // the gallery it is in.
+                            let open_id = tile.id.with("tile_menu");
+                            let mut open = ui.data(|d| d.get_temp::<bool>(open_id)).unwrap_or(false);
+                            // Screenshot option `--menu styles-tile`: open the Heading 1 tile's menu.
+                            let shot = dbg_tile && st.name == "Heading 1" && !open;
+                            if shot && ui.data(|d| d.get_temp::<bool>(open_id.with("shot"))).is_none() {
+                                ui.data_mut(|d| d.insert_temp(open_id.with("shot"), true));
+                                ui.data_mut(|d| d.insert_temp(open_id.with("at"), rect.center()));
+                                open = true;
+                            }
+                            if tile.secondary_clicked() {
+                                open = true;
+                                let at = tile.interact_pointer_pos().unwrap_or(rect.center());
+                                ui.data_mut(|d| d.insert_temp(open_id.with("at"), at));
+                            }
+                            if open {
+                                Popup::menu(&tile)
+                                    .open_bool(&mut open)
+                                    .at_position(ui.data(|d| d.get_temp(open_id.with("at"))).unwrap_or(rect.center()))
+                                    .layout(egui::Layout::top_down_justified(egui::Align::Min))
+                                    .show(|ui| {
+                                        let mut item = |ui: &mut Ui, label: &str, on: bool, a: Act| {
+                                            if ui.add_enabled(on, egui::Button::new(label)).clicked() {
+                                                act = Some(a);
+                                                ui.close();
+                                            }
+                                        };
+                                        item(ui, "Apply Style", has_text, Act::Apply(st.id));
+                                        item(ui, "Update Style to Match Selection", has_text, Act::Update(st.id));
+                                        item(ui, "New Style from Selection...", has_text, Act::FromSelection);
+                                        item(ui, "Modify...", true, Act::Modify(st.id));
+                                        item(ui, "Rename...", !st.builtin, Act::Rename(st.id));
+                                        item(ui, "Duplicate", true, Act::Duplicate(st.id));
+                                        item(ui, "Delete", st.id != NORMAL, Act::Delete(st.id));
+                                        ui.separator();
+                                        item(ui, "Manage Styles...", true, Act::Manage(st.id));
+                                    });
+                            }
+                            ui.data_mut(|d| d.insert_temp(open_id, open));
+                        }
                     }
-                    let b = egui::Button::new(text).selected(Some(st.id) == current).min_size(egui::vec2(220.0, 0.0));
-                    if ui.add(b).clicked() {
-                        act = Some(Act::Apply(st.id));
-                        ui.close();
-                    }
-                }
-            });
+                });
+            ui.add_space(4.0);
             ui.separator();
+            if ui.button("Import Styles...").clicked() {
+                act = Some(Act::Import);
+                ui.close();
+            }
             if ui.button("New Style...").clicked() {
                 act = Some(Act::New);
                 ui.close();
             }
-            if ui.button("New Style from Selection...").clicked() {
-                act = Some(Act::FromSelection);
-                ui.close();
-            }
-            if ui.button("Update Style to Match Selection").clicked() {
-                act = Some(Act::Update);
-                ui.close();
-            }
-            if ui.button("Manage Styles...").clicked() {
-                act = Some(Act::Manage);
-                ui.close();
-            }
         });
-        match act {
-            Some(Act::Apply(id)) => self.apply_style(&ctx, id),
-            Some(Act::New) => self.open_style_dialog(&ctx, StyleDialogKind::New, current),
-            Some(Act::FromSelection) => {
+        let Some(a) = act else { return };
+        Popup::close_id(&ctx, Popup::default_response_id(&r));
+        match a {
+            Act::Apply(id) => self.apply_style(&ctx, id),
+            Act::Update(id) => self.update_style_to_selection(&ctx, id),
+            Act::Modify(id) => self.open_style_dialog(&ctx, StyleDialogKind::Modify, Some(id)),
+            Act::Rename(id) => {
+                self.open_manage_dialog(&ctx);
+                let name = styles::find(&styles, id).map(|s| s.name.clone());
+                if let Some(m) = self.manage_dialog.as_mut() {
+                    m.selected = id;
+                    m.rename = name;
+                }
+            }
+            Act::Delete(id) => {
+                self.exec(Command::DeleteStyle { style: id });
+            }
+            Act::Duplicate(id) => self.duplicate_style(id),
+            Act::Manage(id) => {
+                self.open_manage_dialog(&ctx);
+                if let Some(m) = self.manage_dialog.as_mut() {
+                    m.selected = id;
+                }
+            }
+            Act::FromSelection => {
                 let sample = Resolved::defaults();
                 let kind = StyleDialogKind::FromSelection { page: 0, id: 0, cell: None, range: 0..0, sample };
                 self.open_style_dialog(&ctx, kind, None);
             }
-            Some(Act::Update) => self.update_style_from_selection(&ctx),
-            Some(Act::Manage) => self.open_manage_dialog(&ctx),
-            None => {}
+            Act::Import => self.import_styles(),
+            Act::New => self.open_style_dialog(&ctx, StyleDialogKind::New, current),
         }
     }
 
@@ -333,11 +511,8 @@ impl App {
                 }
                 ui.label("Based on:");
                 let none = "(no style)";
-                let shown = d
-                    .draft
-                    .base
-                    .and_then(|b| styles::find(&styles, b))
-                    .map_or(none.to_owned(), |s| s.name.clone());
+                let shown =
+                    d.draft.base.and_then(|b| styles::find(&styles, b)).map_or(none.to_owned(), |s| s.name.clone());
                 egui::ComboBox::from_id_salt("style_base").selected_text(shown).width(250.0).show_ui(ui, |ui| {
                     if d.draft.id != NORMAL && ui.selectable_label(d.draft.base.is_none(), none).clicked() {
                         d.draft.base = None;
@@ -369,20 +544,21 @@ impl App {
                 });
                 ui.end_row();
                 ui.label("Font:");
-                egui::ComboBox::from_id_salt("style_font")
-                    .selected_text(want.font.clone())
-                    .width(250.0)
-                    .show_ui(ui, |ui| {
+                egui::ComboBox::from_id_salt("style_font").selected_text(want.font.clone()).width(250.0).show_ui(
+                    ui,
+                    |ui| {
                         egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
                             for fam in families {
                                 ui.selectable_value(&mut want.font, fam.clone(), fam);
                             }
                         });
-                    });
+                    },
+                );
                 ui.end_row();
                 ui.label("Size:");
                 ui.horizontal(|ui| {
-                    let r = ui.add(egui::DragValue::new(&mut want.size_pt).range(1.0..=1638.0).speed(0.25).suffix(" pt"));
+                    let r =
+                        ui.add(egui::DragValue::new(&mut want.size_pt).range(1.0..=1638.0).speed(0.25).suffix(" pt"));
                     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::SpinButton, true, "Style size"));
                     ui.checkbox(&mut want.bold, "Bold");
                     ui.checkbox(&mut want.italic, "Italic");
@@ -409,9 +585,11 @@ impl App {
                 ui.end_row();
                 ui.label("Space before / after:");
                 ui.horizontal(|ui| {
-                    let r = ui.add(egui::DragValue::new(&mut want.spacing.space_before_pt).range(0.0..=1584.0).suffix(" pt"));
+                    let r = ui
+                        .add(egui::DragValue::new(&mut want.spacing.space_before_pt).range(0.0..=1584.0).suffix(" pt"));
                     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::SpinButton, true, "Space before"));
-                    let r = ui.add(egui::DragValue::new(&mut want.spacing.space_after_pt).range(0.0..=1584.0).suffix(" pt"));
+                    let r = ui
+                        .add(egui::DragValue::new(&mut want.spacing.space_after_pt).range(0.0..=1584.0).suffix(" pt"));
                     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::SpinButton, true, "Space after"));
                 });
                 ui.end_row();
@@ -434,8 +612,7 @@ impl App {
                         ui.add(egui::DragValue::new(&mut value).range(0.1..=10.0).speed(0.05))
                     };
                     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::SpinButton, true, "Line spacing"));
-                    want.spacing.line =
-                        if exact { LineSpacing::Exactly(value) } else { LineSpacing::Multiple(value) };
+                    want.spacing.line = if exact { LineSpacing::Exactly(value) } else { LineSpacing::Multiple(value) };
                 });
                 ui.end_row();
                 ui.label("Indents (left, first line, right):");
@@ -471,9 +648,11 @@ impl App {
                     };
                     ui.with_layout(layout, |ui| {
                         let font = fonts.font_id(&res.font, res.bold, res.italic, res.size_pt.clamp(6.0, 28.0));
-                        let mut t = RichText::new("AaBbCc The quick brown fox")
-                            .font(font)
-                            .color(Color32::from_rgb(res.color.0, res.color.1, res.color.2));
+                        let mut t = RichText::new("AaBbCc The quick brown fox").font(font).color(Color32::from_rgb(
+                            res.color.0,
+                            res.color.1,
+                            res.color.2,
+                        ));
                         if res.underline {
                             t = t.underline();
                         }
@@ -564,7 +743,8 @@ impl App {
                     let r = ui.add(egui::TextEdit::singleline(text).desired_width(200.0));
                     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "New style name"));
                     r.request_focus();
-                    if ui.button("  Rename  ").clicked() || (r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))) {
+                    if ui.button("  Rename  ").clicked() || (r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)))
+                    {
                         act = Some(Act::Rename(text.clone()));
                     }
                     if ui.button("Cancel").clicked() {

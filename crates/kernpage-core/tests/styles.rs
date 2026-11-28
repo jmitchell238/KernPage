@@ -762,3 +762,72 @@ fn write_the_publisher_verification_files() {
     e.execute(Command::ApplyStyle { page, id, cell: None, range: 0..0, style: n }).unwrap();
     save("v10-larger-sample", &source, &e);
 }
+
+// ---- importing styles from another file -----------------------------------------------------
+
+/// A sheet like another publication's: Heading 1 changed, "Pull Quote" based on it, and a
+/// style "Aside" that this document does not have.
+fn other_sheet() -> Vec<Style> {
+    let mut s = styles::default_styles();
+    let h1 = s.iter().position(|x| x.name == "Heading 1").unwrap();
+    s[h1].size_pt = Some(33.0);
+    s[h1].italic = Some(true);
+    let h1_id = s[h1].id;
+    let q = styles::next_style_id(&s);
+    let mut quote = Style::new(q, "Pull Quote", Some(h1_id));
+    quote.color = Some(kernpage_core::Rgb(1, 2, 3));
+    quote.next = q;
+    s.push(quote);
+    let mut aside = Style::new(q + 1, "Aside", Some(q));
+    aside.size_pt = Some(9.0);
+    aside.next = NORMAL;
+    s.push(aside);
+    s
+}
+
+#[test]
+fn imported_styles_replace_same_named_ones_and_add_the_rest_in_one_undo_step() {
+    let mut e = three();
+    let h1 = id_of(&e, "Heading 1");
+    e.execute(apply(&e, 0..3, h1)).unwrap();
+    let before = e.doc().clone();
+    e.execute(Command::ImportStyles { styles: other_sheet() }).unwrap();
+    let d = e.doc();
+    assert_eq!(d.styles.len(), before.styles.len() + 2);
+    // Same name: same id, new formatting; the paragraphs in it follow.
+    assert_eq!(id_of(&e, "Heading 1"), h1);
+    let r = styles::resolve(&d.styles, h1);
+    assert_eq!((r.size_pt, r.italic), (33.0, true));
+    assert!(paras(&e)[0].runs.iter().all(|r| r.size_pt == 33.0 && r.italic));
+    // New ones keep their bases and next styles, by name.
+    let (q, a) = (id_of(&e, "Pull Quote"), id_of(&e, "Aside"));
+    let get = |id| d.styles.iter().find(|s| s.id == id).unwrap();
+    assert_eq!((get(q).base, get(q).next, get(a).base, get(a).next), (Some(h1), q, Some(q), NORMAL));
+    assert!(e.undo());
+    assert_eq!(e.doc(), &before);
+}
+
+#[test]
+fn styles_in_use_are_those_a_paragraph_is_in_plus_normal() {
+    let mut e = three();
+    let h1 = id_of(&e, "Heading 1");
+    e.execute(apply(&e, 0..3, h1)).unwrap();
+    let used = styles::styles_in_use(e.doc());
+    assert!(used.contains(&h1) && used.contains(&NORMAL));
+    assert_eq!(used.len(), 2);
+}
+
+#[test]
+fn an_imported_style_is_saved_into_the_pub_file_and_reads_back() {
+    let rel = "two-boxes.pub";
+    let Some((source, mut e, _)) = open_pub(rel) else {
+        println!("skipped: {rel}");
+        return;
+    };
+    e.execute(Command::ImportStyles { styles: other_sheet() }).unwrap();
+    let back = check_saves(&source, &e);
+    let find = |n: &str| back.styles.iter().find(|s| s.name == n).unwrap_or_else(|| panic!("no {n}")).id;
+    assert_eq!(styles::resolve(&back.styles, find("Pull Quote")).color, kernpage_core::Rgb(1, 2, 3));
+    assert_eq!(styles::resolve(&back.styles, find("Aside")).size_pt, 9.0);
+    assert_eq!(styles::resolve(&back.styles, find("Heading 1")).size_pt, 33.0);
+}

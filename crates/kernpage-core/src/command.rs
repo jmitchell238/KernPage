@@ -371,6 +371,11 @@ pub enum Command {
     DeleteStyle {
         style: StyleId,
     },
+    /// Add styles read from another publication. A style with the name of one the document has
+    /// replaces that style's formatting (and base and next style); the others are added.
+    ImportStyles {
+        styles: Vec<Style>,
+    },
     /// Make the style of the paragraph at the start of `range` match that paragraph's
     /// formatting (Update Style to Match Selection); other paragraphs in it follow.
     UpdateStyleFromSelection {
@@ -525,6 +530,7 @@ impl Command {
             Command::ModifyStyle { .. } | Command::UpdateStyleFromSelection { .. } => "Modify Style",
             Command::RenameStyle { .. } => "Rename Style",
             Command::DeleteStyle { .. } => "Delete Style",
+            Command::ImportStyles { .. } => "Import Styles",
         }
     }
 }
@@ -1005,6 +1011,57 @@ impl Editor {
     /// valid and unique, a base that exists and does not loop, a next style that exists. A
     /// built-in style keeps its name (the file does not store it); `name_only` leaves
     /// everything else as it was.
+    /// The document's styles with `import` merged in by name (see [`Command::ImportStyles`]).
+    fn imported_styles(&self, import: &[Style]) -> Vec<Style> {
+        let mut to = self.doc.styles.clone();
+        let mut next = next_style_id(&to);
+        // Where each imported style goes: the style with its name, or a new id.
+        let mut map: std::collections::HashMap<StyleId, StyleId> = std::collections::HashMap::new();
+        for s in import {
+            if check_name(&[], &s.name, None).is_err() || map.contains_key(&s.id) {
+                continue;
+            }
+            let lower = s.name.trim().to_lowercase();
+            match to.iter().find(|e| e.name.to_lowercase() == lower) {
+                Some(e) => {
+                    map.insert(s.id, e.id);
+                }
+                None => {
+                    map.insert(s.id, next);
+                    to.push(Style::new(next, s.name.trim(), None));
+                    next += 1;
+                }
+            }
+        }
+        for s in import {
+            let Some(&id) = map.get(&s.id) else { continue };
+            // Two imported styles with one name: the first one wins.
+            if import.iter().find(|o| map.get(&o.id) == Some(&id)).is_some_and(|o| o.id != s.id) {
+                continue;
+            }
+            let old = crate::styles::find(&to, id).cloned();
+            let mut new = s.clone();
+            new.id = id;
+            new.builtin = old.as_ref().is_some_and(|o| o.builtin);
+            new.name = old.map_or_else(|| s.name.trim().to_owned(), |o| o.name);
+            new.base = if id == NORMAL { None } else { s.base.and_then(|b| map.get(&b).copied()) };
+            new.next = map.get(&s.next).copied().unwrap_or(id);
+            if let Some(slot) = to.iter_mut().find(|x| x.id == id) {
+                *slot = new;
+            }
+        }
+        // A base chain that loops after the merge is cut.
+        for id in to.iter().map(|s| s.id).collect::<Vec<_>>() {
+            let base = crate::styles::find(&to, id).and_then(|s| s.base);
+            if base.is_some() && base_would_loop(&to, id, base) {
+                if let Some(slot) = to.iter_mut().find(|x| x.id == id) {
+                    slot.base = Some(NORMAL).filter(|_| id != NORMAL);
+                }
+            }
+        }
+        to
+    }
+
     fn styles_with(&self, style: Style, name_only: bool) -> Result<Vec<Style>, CommandError> {
         let old = crate::styles::find(&self.doc.styles, style.id).ok_or(StyleError::NoSuchStyle(style.id))?;
         let mut new = if name_only {
@@ -2270,6 +2327,12 @@ impl Editor {
             }
             Command::ModifyStyle { style } => {
                 let to = self.styles_with(style, false)?;
+                let rest = self.restyle_patches(&to, None);
+                patches.push(Patch::SetStyles { from: self.doc.styles.clone(), to });
+                patches.extend(rest);
+            }
+            Command::ImportStyles { styles } => {
+                let to = self.imported_styles(&styles);
                 let rest = self.restyle_patches(&to, None);
                 patches.push(Patch::SetStyles { from: self.doc.styles.clone(), to });
                 patches.extend(rest);

@@ -353,34 +353,20 @@ pub fn check_name(styles: &[Style], name: &str, except: Option<StyleId>) -> Resu
     Ok(name.to_owned())
 }
 
-/// The styles in the order the lists show them: Normal first, then the rest by name with
-/// numbers in order (`Heading 2` before `Heading 10`), ignoring case.
+/// The styles in the order the lists show them: a plain sort by name, ignoring case (so
+/// `Accent Text 10` comes right after `Accent Text`, not after `Accent Text 9`).
 pub fn display_order(styles: &[Style]) -> Vec<&Style> {
-    fn key(name: &str) -> Vec<(u8, String, u64)> {
-        let mut out = Vec::new();
-        let mut chars = name.chars().peekable();
-        while let Some(&c) = chars.peek() {
-            if c.is_ascii_digit() {
-                let mut n = 0u64;
-                while let Some(d) = chars.peek().and_then(|c| c.to_digit(10)) {
-                    n = n.saturating_mul(10).saturating_add(u64::from(d));
-                    chars.next();
-                }
-                out.push((0, String::new(), n));
-            } else {
-                let mut t = String::new();
-                while let Some(&c) = chars.peek().filter(|c| !c.is_ascii_digit()) {
-                    t.extend(c.to_lowercase());
-                    chars.next();
-                }
-                out.push((1, t, 0));
-            }
-        }
-        out
-    }
     let mut v: Vec<&Style> = styles.iter().collect();
-    v.sort_by(|a, b| (a.id != NORMAL).cmp(&(b.id != NORMAL)).then_with(|| key(&a.name).cmp(&key(&b.name))));
+    v.sort_by_cached_key(|s| (s.name.to_lowercase(), s.id));
     v
+}
+
+/// The ids of the styles at least one paragraph of the document is in, plus Normal (which the
+/// gallery always lists as in use).
+pub fn styles_in_use(doc: &Document) -> std::collections::BTreeSet<StyleId> {
+    let mut used: std::collections::BTreeSet<StyleId> = paragraphs_of(doc).map(|p| p.style).collect();
+    used.insert(NORMAL);
+    used
 }
 
 /// The first id no style uses.
@@ -764,15 +750,15 @@ mod tests {
     }
 
     #[test]
-    fn lists_show_normal_first_then_names_with_numbers_in_order() {
+    fn lists_are_a_plain_sort_by_name() {
         let mut s = default_styles();
         let a = next_style_id(&s);
         s.push(Style::new(a, "aardvark", None));
         let names: Vec<&str> = display_order(&s).iter().map(|x| x.name.as_str()).collect();
-        assert_eq!(names[0], "Normal");
-        assert_eq!(names[1], "aardvark");
+        assert_eq!(names[0], "aardvark");
         let pos = |n: &str| names.iter().position(|x| *x == n).unwrap();
-        assert!(pos("Accent Text 2") < pos("Accent Text 10"));
+        assert_eq!(pos("Accent Text 10"), pos("Accent Text") + 1);
+        assert!(pos("Accent Text 10") < pos("Accent Text 2"));
         assert!(pos("aardvark") < pos("Accent Text"));
         assert!(pos("Heading 1") < pos("Heading 2"));
     }

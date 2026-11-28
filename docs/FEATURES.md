@@ -62,7 +62,7 @@ Status is judged from the code and the ROADMAP. A row is ✅ only when all of it
 | [PDF and export](#pdf-and-export) | 15 | 1 |  |  |  | 14 |  | pw-og4 |
 | [Pages, masters, sections and guides](#pages-masters-sections-and-guides) | 47 | 7 | 10 | 30 |  |  |  | pw-2qn |
 | [Text and typography](#text-and-typography) | 60 | 9 | 3 | 48 |  |  |  | pw-9n1 |
-| [Styles](#styles) | 11 | 4 | 2 | 5 |  |  |  | pw-vlci |
+| [Styles](#styles) | 12 | 5 | 2 | 5 |  |  |  | pw-vlci |
 | [Text boxes and story flow](#text-boxes-and-story-flow) | 14 | 3 | 2 | 9 |  |  |  | pw-r8ph |
 | [Shapes and drawing](#shapes-and-drawing) | 41 | 8 | 4 | 29 |  |  |  | pw-3yvm |
 | [Fill, line and effects](#fill-line-and-effects) | 31 | 4 |  | 27 |  |  |  | pw-506i |
@@ -322,6 +322,7 @@ Status is judged from the code and the ROADMAP. A row is ✅ only when all of it
 | FONT-SCHEME-MANAGE | Duplicate and rename font schemes | Duplicate and rename font schemes | 🔬 | 🔬 | ⬜ | 🔬 | pw-xmzk |
 | FONT-SCHEME-OPTIONS | Choose whether a scheme change updates custom styles | Choose whether a scheme change updates custom styles, overrides applied formatting and adjusts sizes | 🔬 | 🔬 | ⬜ | 🔬 | pw-ehho |
 | TXT-STYLE-BYEXAMPLE | Create a style from the selection | Create a style from the selection *Note: a style made from a bulleted paragraph is not written into .pub yet.* | ✅ | 🟡 | ✅ | 🟡 | pw-o0d7 |
+| TXT-STYLE-IMPORT | Import styles from another publication | Import styles from another publication *Note: reads a .pub or .kern file; a style with the same name has its formatting replaced.* | ✅ | ✅ | ✅ | ✅ | — |
 | TXT-STYLE-RENAME | Rename a style | Rename a style | ✅ | ✅ | ✅ | ✅ | pw-jjh2 |
 | TXT-STYLE-REAPPLY | Choose between updating a style from the selection or returning the | Choose between updating a style from the selection or returning the selection to the style | ✅ | ✅ | ✅ | ✅ | pw-173b |
 | TXT-STYLE-SYNC | Auto-synchronise formatting of synchronised objects | Auto-synchronise formatting of synchronised objects; prompt to update styles | 🔬 | 🔬 | ⬜ | 🔬 | pw-kpru |
