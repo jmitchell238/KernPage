@@ -735,6 +735,7 @@ fn blank_like(src: &[pub_format::Paragraph]) -> Vec<pub_format::Paragraph> {
         spacing: p.spacing,
         list: None,
         indents: Default::default(),
+        style: p.style,
         continued: false,
     }]
 }

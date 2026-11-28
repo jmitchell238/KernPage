@@ -29,6 +29,7 @@ fn p(text: &str, font: &str, size: f32, bold: bool, italic: bool, color: Rgb, al
         spacing: Default::default(),
         list: None,
         indents: Default::default(),
+        style: Default::default(),
     }
 }
 

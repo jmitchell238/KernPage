@@ -919,6 +919,10 @@ impl SaveSource {
         for (page, editor_page) in model.pages.iter_mut().zip(&doc.pages) {
             page.id = editor_page.id;
         }
+        // A new publication starts with the built-in styles; a style the user changed or added
+        // shows as a difference from them (the blank's own style sheet is not the baseline,
+        // its list styles differ in small ways).
+        model.styles = crate::styles::default_styles();
         // The blank's master A is the editor's first master.
         for (m, editor_master) in model.masters.iter_mut().zip(&doc.masters) {
             m.uid = editor_master.uid;
@@ -1336,6 +1340,7 @@ impl SaveSource {
             self.plan_surface(bp, cp, bp_index, cp_index, &mut plan, &mut unsupported, &mut text_units);
         }
         self.plan_master_surfaces(doc, &mut plan, &mut unsupported, &mut text_units);
+        self.plan_styles(doc, &mut unsupported);
         // Chains: the file's links (items 39/40 of each frame) cannot be rewritten yet, so a
         // chain that lost a frame (deleted, or on a deleted page) or changed in any other
         // way is reported, never silently written differently.
@@ -1501,6 +1506,25 @@ impl SaveSource {
                 continue;
             };
             self.diff_shape(bs, cs, link, plan, unsupported, text_units);
+        }
+    }
+
+    /// Named text styles: a style that was added, changed, renamed or deleted, or a paragraph
+    /// put in another style. The style sheet and the paragraphs' style references cannot be
+    /// written into a `.pub` file yet, so such a change is reported (the file is never written
+    /// with only half of it). A document whose styles and style references are as they were
+    /// has no change. A paragraph that Enter added is not compared (only paragraphs of an
+    /// object that still has the paragraphs it had).
+    fn plan_styles(&self, doc: &Document, unsupported: &mut Unsupported) {
+        let base = &self.baseline;
+        let mut changed = doc.styles != base.styles;
+        if !changed {
+            let was = crate::styles::style_refs(base);
+            let now = crate::styles::style_refs(doc);
+            changed = now.iter().any(|(k, v)| was.get(k).is_some_and(|w| w.len() == v.len() && w != v));
+        }
+        if changed {
+            unsupported.add(STYLES_UNSUPPORTED);
         }
     }
 
@@ -3305,6 +3329,11 @@ fn baseline_shape_mut(doc: &mut Document, id: ShapeId) -> Option<&mut Shape> {
 
 #[derive(Default)]
 struct Unsupported(Vec<String>);
+
+/// What the save reports when named text styles changed (until they can be written into a
+/// `.pub` file).
+pub const STYLES_UNSUPPORTED: &str =
+    "named text styles (new, changed, renamed or deleted styles, and styles applied to text)";
 
 /// What the save reports when a linked text box was deleted.
 const LINKED_DELETE: &str = "changes to linked text boxes (deleting a linked text box)";

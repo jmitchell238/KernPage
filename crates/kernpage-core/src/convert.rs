@@ -54,6 +54,7 @@ pub(crate) fn paragraph(p: &pf::Paragraph, sch: Option<&pf::ColorScheme>) -> Par
         spacing: p.spacing,
         list: p.list.clone(),
         indents: p.indents,
+        style: p.style,
     }
 }
 
@@ -91,6 +92,7 @@ fn slice_paragraph(p: &pf::Paragraph, from: usize, to: usize) -> pf::Paragraph {
         spacing: p.spacing,
         list: p.list.clone(),
         indents: p.indents,
+        style: p.style,
         continued: false,
     }
 }
@@ -325,6 +327,7 @@ pub fn from_pub_flowed(name: &str, doc: &pf::Document, breaks: &[Vec<StoryPos>])
     }
     link_groups(&mut out, doc);
     out.sections = doc.sections.clone();
+    out.styles = crate::styles::from_pub(&doc.styles, sch);
     // Master shapes (spec 4T): converted like page shapes, with ids of their own.
     for (mi, m) in doc.masters.iter().enumerate() {
         let shapes = m

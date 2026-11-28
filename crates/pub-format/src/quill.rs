@@ -6,6 +6,7 @@ use crate::color::Color;
 use crate::error::PubError;
 use crate::items::{self, Item, Value};
 use crate::list::{ListInfo, ListType, ParaIndents, DEFAULT_LIST_INDENT_PT, SEPARATOR_PLAIN};
+use crate::styles::{self, StyleDef};
 use serde::{Deserialize, Serialize};
 
 const MAGIC: &[u8; 8] = b"CHNKINK ";
@@ -28,6 +29,8 @@ const PROP_FONT: u16 = 0x224;
 const PROP_COLOR: u16 = 0x244;
 /// Paragraph property id of alignment (spec 3.6).
 const PROP_ALIGNMENT: u16 = 0x204;
+/// Paragraph property: the index of the paragraph's named style (absent = Normal, index 0).
+const PROP_STYLE: u16 = 0x219;
 /// Paragraph property ids of space before, space after (EMU) and the packed line spacing
 /// (spec 3.6).
 const PROP_SPACE_BEFORE: u16 = 0x212;
@@ -136,6 +139,8 @@ pub struct Paragraph {
     /// `Some` exactly when the paragraph has the list descriptor `0x257`.
     pub list: Option<ListInfo>,
     pub indents: ParaIndents,
+    /// The index of the paragraph's named style in [`Quill::styles`]; 0 = Normal.
+    pub style: u32,
     /// Never set by the reader. Set by the editor's PDF export for the piece after a line
     /// break inside a paragraph: it continues the previous paragraph (no label, and it does
     /// not interrupt a numbering run).
@@ -159,6 +164,8 @@ pub struct Quill {
     /// ordinal of the table's story among all stories. Missing or unreadable instances
     /// are empty vectors.
     pub cell_ends: Vec<Vec<u32>>,
+    /// The style sheet (`STSH` 0, 1, 2); empty when the file has none.
+    pub styles: Vec<StyleDef>,
 }
 
 /// One text frame of the Quill `MCLD` chunk (spec 4G, 4I).
@@ -349,36 +356,63 @@ pub fn read(data: &[u8]) -> Result<Quill, PubError> {
         v.sort_by_key(|c| c.instance);
         v
     };
-    let Some(text_chunk) = find(b"TEXT") else {
-        return Ok(Quill::default());
-    };
-    let text = units(chunk_bytes(data, text_chunk)?);
     let fonts = match find(b"FONT") {
-        Some(c) => font_names(chunk_bytes(data, c)?, c)?,
+        Some(c) => font_names(chunk_bytes(data, c)?, c).unwrap_or_default(),
         None => Vec::new(),
     };
     let palette = match find(b"PL  ") {
         Some(c) => palette(chunk_bytes(data, c)?),
         None => Vec::new(),
     };
-    let mut fmts = vec![CharFmt::default(); text.len()];
+    // The style sheet; a file without one has the formatting of a blank publication's Normal.
+    let sheet_chunks = all(b"STSH");
+    let (styles, sheet) = if sheet_chunks.len() >= 3 {
+        let mut b: Vec<&[u8]> = Vec::new();
+        for c in sheet_chunks.iter().take(3) {
+            b.push(chunk_bytes(data, c)?);
+        }
+        read_styles(b[0], b[1], b[2], &fonts, &palette)
+    } else {
+        (Vec::new(), Vec::new())
+    };
+    let Some(text_chunk) = find(b"TEXT") else {
+        return Ok(Quill {
+            styles,
+            ..Quill::default()
+        });
+    };
+    let text = units(chunk_bytes(data, text_chunk)?);
+    let normal = StyleFmt::default();
+    let style_fmt = |k: u32| sheet.get(k as usize).unwrap_or(&normal);
+    // Paragraph formatting first: it names each paragraph's style, which is the base of the
+    // character formatting below.
+    let mut aligns = vec![Alignment::Left; text.len()];
+    let mut spacings = vec![ParaSpacing::default(); text.len()];
+    let mut lists = vec![(None, ParaIndents::default()); text.len()];
+    let mut style_at = vec![0u32; text.len()];
+    let mut next_run = text_chunk.offset;
+    for c in all(b"FDPP") {
+        for (from, to, record) in fdp_spans(data, c, text_chunk, text.len(), &mut next_run)? {
+            let k = items::find_int(&record, PROP_STYLE)
+                .map(|v| v as u32)
+                .filter(|&k| (k as usize) < sheet.len())
+                .unwrap_or(0);
+            let sf = style_fmt(k);
+            style_at[from..to].fill(k);
+            aligns[from..to].fill(alignment_over(&record, sf.align));
+            spacings[from..to].fill(spacing_over(&record, sf.spacing));
+            lists[from..to].fill(list_and_indents_over(&record, &fonts, &(sf.list.clone(), sf.indents)));
+        }
+    }
+    let mut fmts: Vec<CharFmt> = style_at.iter().map(|&k| style_fmt(k).c).collect();
     // Every instance is one more page of runs; apply them in instance order (spec 3.1).
     // Runs continue across pages: each page starts where the previous one ended.
     let mut next_run = text_chunk.offset;
     for c in all(b"FDPC") {
         for (from, to, record) in fdp_spans(data, c, text_chunk, text.len(), &mut next_run)? {
-            fmts[from..to].fill(char_fmt(&record));
-        }
-    }
-    let mut aligns = vec![Alignment::Left; text.len()];
-    let mut spacings = vec![ParaSpacing::default(); text.len()];
-    let mut lists = vec![(None, ParaIndents::default()); text.len()];
-    let mut next_run = text_chunk.offset;
-    for c in all(b"FDPP") {
-        for (from, to, record) in fdp_spans(data, c, text_chunk, text.len(), &mut next_run)? {
-            aligns[from..to].fill(alignment(&record));
-            spacings[from..to].fill(spacing(&record));
-            lists[from..to].fill(list_and_indents(&record, &fonts));
+            for i in from..to {
+                fmts[i] = char_fmt_over(&record, style_fmt(style_at[i]).c);
+            }
         }
     }
     let lengths = match find(b"STRS") {
@@ -427,6 +461,7 @@ pub fn read(data: &[u8]) -> Result<Quill, PubError> {
             &aligns[start..end],
             &spacings[start..end],
             &lists[start..end],
+            &style_at[start..end],
             &fonts,
             &palette,
         ));
@@ -462,7 +497,148 @@ pub fn read(data: &[u8]) -> Result<Quill, PubError> {
         stories,
         frames,
         cell_ends,
+        styles,
     })
+}
+
+/// What a style gives to the text of its paragraphs, in the reader's own terms.
+#[derive(Clone)]
+struct StyleFmt {
+    c: CharFmt,
+    align: Alignment,
+    spacing: ParaSpacing,
+    list: Option<ListInfo>,
+    indents: ParaIndents,
+}
+
+impl Default for StyleFmt {
+    /// A file with no style sheet: Publisher's Normal (10 pt, 6 pt after, 1.19 lines).
+    fn default() -> Self {
+        StyleFmt {
+            c: CharFmt::default(),
+            align: Alignment::Left,
+            spacing: ParaSpacing::default(),
+            list: None,
+            indents: ParaIndents::default(),
+        }
+    }
+}
+
+/// The entries of an `STSH` chunk: its 20-byte header, a table of offsets (relative to byte
+/// 20), then the entries back to back (spec 6.3.1).
+fn stsh_entries(b: &[u8]) -> Vec<&[u8]> {
+    const HEADER: usize = 20;
+    let n = (u32_at(b, 4).unwrap_or(0) as usize).min(b.len() / 4);
+    let starts: Vec<usize> = (0..n)
+        .map_while(|i| u32_at(b, HEADER + 4 * i).map(|o| HEADER.saturating_add(o as usize)))
+        .collect();
+    starts
+        .iter()
+        .enumerate()
+        .map(|(i, &s)| {
+            let e = starts.get(i + 1).copied().unwrap_or(b.len()).min(b.len());
+            b.get(s..e.max(s)).unwrap_or(&[])
+        })
+        .collect()
+}
+
+/// The item block at `at` of an `STSH` 1 entry (a `u16` word count, then the block) or an
+/// `STSH` 2 entry (word count, base, next, then the block); empty when it does not decode.
+fn stsh_block(entry: &[u8], at: usize) -> Vec<Item> {
+    if entry.len() < at + 4 {
+        return Vec::new();
+    }
+    items::decode_block(entry, at).unwrap_or_default()
+}
+
+/// Read the style sheet (research 2026-11-28 sections 1 and 2): names and identifiers from
+/// `STSH` 0, the full formatting from `STSH` 1 (entry 2k characters, 2k+1 paragraph), base,
+/// next and the override blocks from `STSH` 2.
+fn read_styles(
+    s0: &[u8],
+    s1: &[u8],
+    s2: &[u8],
+    fonts: &[String],
+    palette: &[Color],
+) -> (Vec<StyleDef>, Vec<StyleFmt>) {
+    let (e0, e1, e2) = (stsh_entries(s0), stsh_entries(s1), stsh_entries(s2));
+    let count = e0.len();
+    if count == 0 || e1.len() < 2 * count || e2.len() < 2 * count {
+        return (Vec::new(), Vec::new());
+    }
+    let mut defs = Vec::with_capacity(count);
+    let mut fmts = Vec::with_capacity(count);
+    let char_default = CharFmt {
+        size_pt: styles::STYLE_DEFAULT_SIZE_PT,
+        ..CharFmt::default()
+    };
+    let spacing_default = ParaSpacing {
+        space_before_pt: 0.0,
+        space_after_pt: 0.0,
+        line: LineSpacing::Multiple(1.19),
+    };
+    for k in 0..count {
+        // STSH0: u16 name length in characters, the name, i32 id.
+        let e = e0[k];
+        let n = e.get(..2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]) as usize);
+        let name_bytes = e.get(2..2 + 2 * n).unwrap_or(&[]);
+        let id = e
+            .get(2 + 2 * n..6 + 2 * n)
+            .map_or(0, |b| i32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+        let name = if n > 0 {
+            utf16le(name_bytes)
+        } else {
+            styles::builtin_name(id).map_or_else(|| format!("Style {}", k + 1), str::to_owned)
+        };
+        let crec = stsh_block(e1[2 * k], 2);
+        let prec = stsh_block(e1[2 * k + 1], 2);
+        let mut c = char_fmt_over(&crec, char_default);
+        // Colour index 0 is the automatic colour (black).
+        if c.color == Some(0) {
+            c.color = None;
+        }
+        let spacing = spacing_over(&prec, spacing_default);
+        let (list, indents) = list_and_indents_over(&prec, fonts, &(None, ParaIndents::default()));
+        let align = alignment_over(&prec, Alignment::Left);
+        let own = |entry: &[u8]| -> Vec<u16> { stsh_block(entry, 10).iter().map(|i| i.id).collect() };
+        let base = e2[2 * k]
+            .get(2..6)
+            .map(|b| i32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+            .filter(|&b| b >= 0 && (b as usize) < count && b as usize != k)
+            .map(|b| b as usize);
+        let next = e2[2 * k]
+            .get(6..10)
+            .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize)
+            .filter(|&b| b < count)
+            .unwrap_or(k);
+        defs.push(StyleDef {
+            id,
+            name,
+            builtin: id < 0,
+            base,
+            next,
+            font: fonts.get(c.font).cloned().unwrap_or_default(),
+            size_pt: c.size_pt,
+            bold: c.bold,
+            italic: c.italic,
+            underline: c.underline,
+            color: c.color.and_then(|i| palette.get(i).copied()),
+            align,
+            spacing,
+            indents,
+            list: list.clone(),
+            own_char: own(e2[2 * k]),
+            own_para: own(e2[2 * k + 1]),
+        });
+        fmts.push(StyleFmt {
+            c,
+            align,
+            spacing,
+            list,
+            indents,
+        });
+    }
+    (defs, fmts)
 }
 
 /// `TCD ` (spec 4E): 12-byte header (`u32` cell count - 1, then two more), then one `u32`
@@ -546,10 +722,6 @@ fn fdp_spans(
     Ok(out)
 }
 
-fn is_flag(record: &[Item], id: u16) -> bool {
-    items::find(record, id).is_some_and(|it| it.class == 1)
-}
-
 /// Item `id` of a record-valued item, e.g. the font record's sub-record or the colour
 /// record's item 0.
 fn inner_int(record: &[Item], id: u16, inner: u16) -> Option<u64> {
@@ -559,7 +731,9 @@ fn inner_int(record: &[Item], id: u16, inner: u16) -> Option<u64> {
     }
 }
 
-fn char_fmt(record: &[Item]) -> CharFmt {
+/// The character formatting `record` gives to text whose formatting is otherwise `base`: an
+/// item present replaces the base's value, an absent one keeps it.
+fn char_fmt_over(record: &[Item], base: CharFmt) -> CharFmt {
     // Font: item 0x24 is a record of per-script sub-records; sub-record 0 (Latin) holds
     // item 0 = FONT table index. Absent = index 0 (spec 3.5).
     let font = match items::find(record, PROP_FONT).map(|i| &i.value) {
@@ -570,40 +744,45 @@ fn char_fmt(record: &[Item]) -> CharFmt {
         },
         _ => None,
     };
+    let flag = |id, was: bool| items::find(record, id).map_or(was, |it| it.class == 1);
     CharFmt {
-        bold: is_flag(record, PROP_BOLD),
-        italic: is_flag(record, PROP_ITALIC),
-        size_pt: items::find_int(record, PROP_SIZE)
-            .map_or(DEFAULT_SIZE_PT, |emu| emu as f32 / EMU_PER_POINT),
-        font: font.unwrap_or(0) as usize,
+        bold: flag(PROP_BOLD, base.bold),
+        italic: flag(PROP_ITALIC, base.italic),
+        size_pt: items::find_int(record, PROP_SIZE).map_or(base.size_pt, |emu| emu as f32 / EMU_PER_POINT),
+        font: match items::find(record, PROP_FONT) {
+            Some(_) => font.unwrap_or(0) as usize,
+            None => base.font,
+        },
         // UNCONFIRMED: underline = item 0x1E present with a non-zero value (one sample,
         // value 0x0401 for single underline).
-        underline: items::find_int(record, PROP_UNDERLINE).is_some_and(|v| v != 0),
+        underline: items::find_int(record, PROP_UNDERLINE).map_or(base.underline, |v| v != 0),
         // Only the low byte counts: runs with an explicit size carry 0xE001 / 0xE002 (spec 4S.1).
         script: match items::find_int(record, PROP_SCRIPT).map(|v| v & 0xFF) {
             Some(1) => Script::Superscript,
             Some(2) => Script::Subscript,
-            _ => Script::Normal,
+            Some(_) => Script::Normal,
+            None => base.script,
         },
-        color: inner_int(record, PROP_COLOR, 0x200).map(|v| v as usize),
+        color: inner_int(record, PROP_COLOR, 0x200).map_or(base.color, |v| Some(v as usize)),
         field: false,
     }
 }
 
-fn alignment(record: &[Item]) -> Alignment {
-    // Spec 3.6: absent = left, 1 = centre, 3 = right, 4 = justify. UNCONFIRMED: value 2
-    // (never seen) and anything else map to left.
+/// Spec 3.6: absent = the style's (left for Normal), 1 = centre, 3 = right, 4 = justify.
+/// A style stores left as 2 (research 2026-11-28); anything else maps to left.
+fn alignment_over(record: &[Item], base: Alignment) -> Alignment {
     match items::find_int(record, PROP_ALIGNMENT) {
+        None => base,
         Some(1) => Alignment::Center,
         Some(3) => Alignment::Right,
         Some(4) => Alignment::Justify,
-        _ => Alignment::Left,
+        Some(_) => Alignment::Left,
     }
 }
 
-/// Spec 3.6: absent items take the style default (before 0, after 6 pt, 1.19 lines).
-fn spacing(record: &[Item]) -> ParaSpacing {
-    let mut out = ParaSpacing::default();
+/// Spec 3.6: absent items take the style's values.
+fn spacing_over(record: &[Item], base: ParaSpacing) -> ParaSpacing {
+    let mut out = base;
     if let Some(v) = items::find_int(record, PROP_SPACE_BEFORE) {
         out.space_before_pt = v as f32 / EMU_PER_POINT;
     }
@@ -624,13 +803,17 @@ fn spacing(record: &[Item]) -> ParaSpacing {
 /// The list descriptor and indents of a paragraph record (spec 4R.1). The list exists
 /// exactly when `0x257` does; leftover items (`0x202`, `0x206`, `0x258` after removing a
 /// list) are ignored then.
-fn list_and_indents(record: &[Item], fonts: &[String]) -> (Option<ListInfo>, ParaIndents) {
+fn list_and_indents_over(
+    record: &[Item],
+    fonts: &[String],
+    base: &(Option<ListInfo>, ParaIndents),
+) -> (Option<ListInfo>, ParaIndents) {
     let pt = |id| items::find_int(record, id).map(|v| v as u32 as f32 / EMU_PER_POINT);
     let indents = ParaIndents {
-        left_pt: pt(PROP_LEFT_INDENT).unwrap_or(0.0),
+        left_pt: pt(PROP_LEFT_INDENT).unwrap_or(base.1.left_pt),
         first_line_pt: items::find_int(record, PROP_FIRST_INDENT)
-            .map_or(0.0, |v| v as u32 as i32 as f32 / EMU_PER_POINT),
-        right_pt: pt(PROP_RIGHT_INDENT).unwrap_or(0.0),
+            .map_or(base.1.first_line_pt, |v| v as u32 as i32 as f32 / EMU_PER_POINT),
+        right_pt: pt(PROP_RIGHT_INDENT).unwrap_or(base.1.right_pt),
     };
     let list = match items::find(record, PROP_LIST).map(|i| &i.value) {
         Some(Value::Record(sub)) => {
@@ -658,7 +841,7 @@ fn list_and_indents(record: &[Item], fonts: &[String]) -> (Option<ListInfo>, Par
                 list_indent_pt: pt(PROP_LIST_INDENT).unwrap_or(DEFAULT_LIST_INDENT_PT),
             })
         }
-        _ => None,
+        _ => base.0.clone(),
     };
     (list, indents)
 }
@@ -727,6 +910,7 @@ fn paragraphs(
     aligns: &[Alignment],
     spacings: &[ParaSpacing],
     lists: &[(Option<ListInfo>, ParaIndents)],
+    style_at: &[u32],
     fonts: &[String],
     palette: &[Color],
 ) -> Vec<Paragraph> {
@@ -764,6 +948,7 @@ fn paragraphs(
             spacing: spacings[start],
             list: lists[start].0.clone(),
             indents: lists[start].1,
+            style: style_at[start],
             continued: false,
         });
         start = end;

@@ -124,6 +124,13 @@ pub struct Paragraph {
     /// Left, first-line and right indents in points.
     #[serde(default)]
     pub indents: ParaIndents,
+    /// The named style the paragraph is in ([`crate::styles::NORMAL`] = Normal).
+    #[serde(default, skip_serializing_if = "is_normal")]
+    pub style: crate::styles::StyleId,
+}
+
+fn is_normal(id: &crate::styles::StyleId) -> bool {
+    *id == crate::styles::NORMAL
 }
 
 impl Paragraph {
@@ -134,6 +141,7 @@ impl Paragraph {
             spacing: ParaSpacing::default(),
             list: None,
             indents: ParaIndents::default(),
+            style: crate::styles::NORMAL,
         }
     }
 
@@ -625,6 +633,10 @@ pub struct Document {
     /// Page-number sections of an opened file (spec 4T.4).
     #[serde(default)]
     pub sections: Vec<Section>,
+    /// The named text styles (the 36 built-in ones until changed). Written to a `.kern` file
+    /// only when they differ from the defaults.
+    #[serde(default = "crate::styles::default_styles", skip_serializing_if = "crate::styles::is_default")]
+    pub styles: Vec<crate::styles::Style>,
     #[serde(default)]
     next_id: ShapeId,
 }
@@ -636,6 +648,7 @@ impl PartialEq for Document {
             && self.pages == other.pages
             && self.stories == other.stories
             && self.masters == other.masters
+            && self.styles == other.styles
     }
 }
 
@@ -648,6 +661,7 @@ impl Document {
             stories: Vec::new(),
             masters: Vec::new(),
             sections: Vec::new(),
+            styles: crate::styles::default_styles(),
             next_id: 1,
         };
         // Give every shape that has no id a fresh one.
@@ -840,6 +854,14 @@ impl Document {
                 if !out.contains(&key) {
                     out.push(key);
                 }
+            }
+        }
+        // The styles too, so the Styles gallery can draw each name in its own font.
+        for st in &self.styles {
+            let r = crate::styles::resolve(&self.styles, st.id);
+            let key = (r.font, r.bold, r.italic);
+            if !out.contains(&key) {
+                out.push(key);
             }
         }
         out

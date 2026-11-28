@@ -277,6 +277,7 @@ pub fn decode(bytes: &[u8]) -> Result<Snapshot, SnapshotError> {
     let mut document = env.document;
     document.renew_page_ids();
     document.repair_masters();
+    crate::styles::repair(&mut document);
     Ok(Snapshot {
         meta: env.meta,
         document,
@@ -589,6 +590,7 @@ mod tests {
             },
             list: Some(ListInfo::numbered(ListType::LowerRoman)),
             indents: ParaIndents::for_list(18.0),
+            style: Default::default(),
         };
         let mut text = Shape::text_box(Rect::new(10, 20, 3_000_000, 1_000_000), vec![para]);
         text.columns = 2;

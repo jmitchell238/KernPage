@@ -93,6 +93,54 @@ fn print_document(doc: &Document) {
     for f in &doc.fonts {
         println!("  {f}");
     }
+    print_styles(doc);
+}
+
+/// The style sheet: index, name, id, base and next style, formatting, and which paragraphs
+/// (by story and paragraph number) use a style other than Normal.
+fn print_styles(doc: &Document) {
+    println!("styles: {}", doc.styles.len());
+    let name = |k: usize| doc.styles.get(k).map_or("?", |s| s.name.as_str());
+    for (k, s) in doc.styles.iter().enumerate() {
+        let mut attrs = Vec::new();
+        if s.bold {
+            attrs.push("bold");
+        }
+        if s.italic {
+            attrs.push("italic");
+        }
+        if s.underline {
+            attrs.push("underline");
+        }
+        println!(
+            "  {k:2} {:<22} id {:>5}{} base {} next {}: {} {} pt{}{}, after {} pt",
+            s.name,
+            s.id,
+            if s.builtin { "" } else { " (custom)" },
+            s.base.map_or("none", name),
+            name(s.next),
+            s.font,
+            s.size_pt,
+            if attrs.is_empty() { String::new() } else { format!(" {}", attrs.join(" ")) },
+            if s.own_char.is_empty() && s.own_para.is_empty() { "" } else { " (overrides its base)" },
+            s.spacing.space_after_pt,
+        );
+    }
+    for (pg, page) in doc.pages.iter().enumerate() {
+        for shape in &page.shapes {
+            for (pi, p) in shape.paragraphs.iter().enumerate() {
+                if p.style != 0 {
+                    println!(
+                        "  page {} shape #{} paragraph {pi}: style {} ({})",
+                        pg + 1,
+                        shape.object_number,
+                        p.style,
+                        name(p.style as usize)
+                    );
+                }
+            }
+        }
+    }
 }
 
 fn main() -> ExitCode {

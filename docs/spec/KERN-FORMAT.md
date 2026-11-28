@@ -1,7 +1,7 @@
 # The KernPage file format (.kern)
 
 `.kern` is KernPage's own document format. It is open: anyone may read or write it. This page
-describes version 1.1 (1.0 plus the master page fields below). The reference implementation is `crates/kernpage-core/src/native.rs`.
+describes version 1.2 (1.0 plus the master page fields and the text style fields below). The reference implementation is `crates/kernpage-core/src/native.rs`.
 
 ## What a .kern file is
 
@@ -34,7 +34,7 @@ Other entries may appear in later versions. A reader ignores entries it does not
 ```
 
 - `format` is always `KERN`.
-- `format_version` is `major.minor`. This page describes `1.1`. A file with no master pages is written as `1.0`; a file with master pages is written as `1.1` and lists the optional feature `master-pages` (its `minimum_reader_version` stays `1.0`).
+- `format_version` is `major.minor`. This page describes `1.2`. A file with no master pages and no text styles is written as `1.0`; a file with master pages is written as `1.1` and lists the optional feature `master-pages`; a file with text styles is written as `1.2` and lists the optional feature `styles` (as well as `master-pages` when it has masters). Their `minimum_reader_version` stays `1.0`.
 - `minimum_reader_version` is the oldest reader version that may open the file.
 - `document_id` is a random 128-bit value (32 hex digits, or a UUID) made when a document is first
   saved. It stays the same across later saves of the same document.
@@ -65,6 +65,8 @@ The document is one JSON object. The top-level fields are:
 - `stories`: linked text box chains.
 - `masters`: master pages (shapes drawn behind the pages that use them). Each has `id` (one character: `A`, `B`, ...; a file without it gets letters in order), `name` (e.g. `Master Page A`), `description` (at most 40 characters), `two_page` (true: `left_shapes` is the left half and `shapes` the right half; the right half is drawn on pages 1, 3, ... and the left half on pages 2, 4, ...), `margins_emu` (left, right, top, bottom) and `shapes`. A page's `master` is the index into this list and `ignore_master` hides it on that page. These fields are new in 1.1 and a missing one takes a default.
 - `sections`: page-number sections.
+- `styles`: the named text styles (new in 1.2; written only when the list differs from the 36 built-in styles every publication starts with; a file without it has the built-in styles. A file is 1.2 with the feature `styles` when this list is written or some paragraph is in a style other than Normal). Each style has `id` (a number, stable while the document is open; 0 is Normal, which always exists and cannot be deleted), `name` (1 to 31 characters, no `;`, unique when compared without regard to case), `base` (the id of the style it follows, or null), `next` (the id of the style of the paragraph typed after it), `builtin` (true for the 36 built-in styles; their names are kept), and the properties the style sets itself, each null (or missing) meaning "follow the base": `font`, `size_pt`, `bold`, `italic`, `underline`, `color`, `align`, `before_pt`, `after_pt`, `line` (the same form as a paragraph's `spacing.line`), `left_pt`, `first_line_pt`, `right_pt`, and `list` (bullets or numbering, as in a paragraph). A style based on nothing sets every property. Resolving the chain from the style up through its bases, the nearest style that sets a property wins; a style that sets nothing at all has a 12 pt Calibri black, left aligned, 1.19 lines, no spacing or indents.
+- Every paragraph (in text boxes, table cells, stories and masters) may have `style`: the id of its style (missing = 0, Normal; an id the file does not have is read as Normal). The runs and paragraph fields keep the concrete values the paragraph shows, so a reader that knows nothing of styles still draws the text right; a reader that knows styles lets a property that equals the style's value follow the style when the style changes, and keeps a property that differs as direct formatting.
 - `next_id`: the next unused shape number.
 
 Conventions used throughout:

@@ -86,6 +86,7 @@ fn paragraphs(p: &Paragraph) -> Vec<pf::Paragraph> {
                 spacing,
                 list: p.list.clone(),
                 indents,
+                style: p.style,
                 continued: i > 0 && p.list.is_some(),
             }
         })
@@ -107,6 +108,7 @@ pub(crate) fn flow_paragraphs(ps: &[Paragraph]) -> Vec<pf::Paragraph> {
             spacing: p.spacing,
             list: p.list.clone(),
             indents: p.indents,
+            style: p.style,
             continued: false,
         })
         .collect()
@@ -168,6 +170,7 @@ fn shape(s: &Shape, page_w: i64, page_h: i64, layout_only: bool) -> pf::Shape {
                         spacing: pf::ParaSpacing::default(),
                         list: None,
                         indents: Default::default(),
+                        style: 0,
                         continued: false,
                     })
                     .into_iter()
@@ -340,6 +343,7 @@ fn pub_document(doc: &Document, keep: impl Fn(usize) -> bool, layout_only: bool)
             out
         },
         sections: doc.sections.clone(),
+        styles: Vec::new(),
     }
 }
 

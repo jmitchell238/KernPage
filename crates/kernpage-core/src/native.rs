@@ -20,8 +20,13 @@ pub const FORMAT_VERSION: &str = "1.0";
 pub const FORMAT_VERSION_MASTERS: &str = "1.1";
 /// The optional feature named in the manifest of such a file.
 pub const FEATURE_MASTER_PAGES: &str = "master-pages";
+/// The version written when the document has named text styles (the style sheet and each
+/// paragraph's style; spec KERN-FORMAT.md, "Version 1.2").
+pub const FORMAT_VERSION_STYLES: &str = "1.2";
+/// The optional feature named in the manifest of such a file.
+pub const FEATURE_STYLES: &str = "styles";
 const MAJOR: u32 = 1;
-const MINOR: u32 = 1;
+const MINOR: u32 = 2;
 pub const MIMETYPE: &str = "application/vnd.kernpage.document+zip";
 const DOCUMENT_ENTRY: &str = "document.json";
 const IMAGE_DIR: &str = "assets/images/";
@@ -159,15 +164,31 @@ pub fn write_kern_with_id(doc: &Document, document_id: &str) -> Result<Vec<u8>> 
     // margins): such a file is 1.1 and says so in an optional feature, so a 1.0 reader still
     // opens it (and shows the shapes behind the pages, as before).
     let masters = !doc.masters.is_empty();
+    // Styles are the same kind of addition (a style sheet and a style on each paragraph): 1.2,
+    // optional feature `styles`; an older reader shows the text with the formatting it has.
+    let styles = crate::styles::document_uses_styles(doc);
+    let mut features: Vec<String> = Vec::new();
+    if masters {
+        features.push(FEATURE_MASTER_PAGES.to_owned());
+    }
+    if styles {
+        features.push(FEATURE_STYLES.to_owned());
+    }
     let manifest = serde_json::to_vec(&ManifestOut {
         format: "KERN",
-        format_version: if masters { FORMAT_VERSION_MASTERS } else { FORMAT_VERSION },
+        format_version: if styles {
+            FORMAT_VERSION_STYLES
+        } else if masters {
+            FORMAT_VERSION_MASTERS
+        } else {
+            FORMAT_VERSION
+        },
         minimum_reader_version: FORMAT_VERSION,
         document_id,
         generator: GeneratorOut { application: "KernPage", version: env!("CARGO_PKG_VERSION") },
         document: DOCUMENT_ENTRY,
         required_features: Vec::new(),
-        optional_features: if masters { vec![FEATURE_MASTER_PAGES.to_owned()] } else { Vec::new() },
+        optional_features: features,
     })
     .map_err(damaged)?;
 
@@ -311,6 +332,7 @@ pub fn read_kern_with_id(bytes: &[u8]) -> Result<(Document, String)> {
     doc.renew_page_ids();
     doc.repair_next_id();
     doc.repair_masters();
+    crate::styles::repair(&mut doc);
     let id = if manifest.document_id.is_empty() { new_document_id() } else { manifest.document_id };
     Ok((doc, id))
 }

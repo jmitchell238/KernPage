@@ -3,6 +3,10 @@
 
 use crate::geometry::Rect;
 use crate::model::*;
+use crate::styles::{
+    base_would_loop, check_name, follow_style, next_style_id, resolve, Resolved, Style, StyleError, StyleId,
+    NORMAL,
+};
 use crate::table::Axis;
 use std::fmt;
 use std::sync::Arc;
@@ -329,6 +333,52 @@ pub enum Command {
     /// Make sure the document has a master: a document made in the editor has none until
     /// the Master Page view is first opened. Gives master A to every page without one.
     EnsureMaster,
+    /// Apply a named style to the paragraphs that `range` touches (a caret touches its
+    /// paragraph). Their paragraph formatting becomes the style's; character formatting
+    /// that covers a whole paragraph goes too, a part of one stays.
+    ApplyStyle {
+        page: usize,
+        id: ShapeId,
+        cell: Option<usize>,
+        range: std::ops::Range<usize>,
+        style: StyleId,
+    },
+    /// Add a style. The editor gives it the next free id and, when `style.next` is not an
+    /// existing style, makes it its own next style.
+    AddStyle {
+        style: Style,
+    },
+    /// Add a style that has the formatting of the paragraph at the start of `range`, and put
+    /// the paragraphs that `range` touches in it (Create Style from selection).
+    AddStyleFromSelection {
+        page: usize,
+        id: ShapeId,
+        cell: Option<usize>,
+        range: std::ops::Range<usize>,
+        name: String,
+    },
+    /// Replace the style that has `style.id`: name, base, next and formatting. Every paragraph
+    /// in the style follows the change.
+    ModifyStyle {
+        style: Style,
+    },
+    /// Rename a style (1 to 31 characters, no `;`, not used by another style).
+    RenameStyle {
+        style: StyleId,
+        name: String,
+    },
+    /// Delete a style: its paragraphs go to Normal, styles based on it are based on its base.
+    DeleteStyle {
+        style: StyleId,
+    },
+    /// Make the style of the paragraph at the start of `range` match that paragraph's
+    /// formatting (Update Style to Match Selection); other paragraphs in it follow.
+    UpdateStyleFromSelection {
+        page: usize,
+        id: ShapeId,
+        cell: Option<usize>,
+        range: std::ops::Range<usize>,
+    },
 }
 
 impl Command {
@@ -354,6 +404,9 @@ impl Command {
             | Command::FormatParagraphs { page, .. }
             | Command::SpacingParagraphs { page, .. }
             | Command::ListParagraphs { page, .. }
+            | Command::ApplyStyle { page, .. }
+            | Command::AddStyleFromSelection { page, .. }
+            | Command::UpdateStyleFromSelection { page, .. }
             | Command::StyleShapes { page, .. }
             | Command::BringForward { page, .. }
             | Command::SendBackward { page, .. }
@@ -388,6 +441,9 @@ impl Command {
             | Command::FormatParagraphs { page, .. }
             | Command::SpacingParagraphs { page, .. }
             | Command::ListParagraphs { page, .. }
+            | Command::ApplyStyle { page, .. }
+            | Command::AddStyleFromSelection { page, .. }
+            | Command::UpdateStyleFromSelection { page, .. }
             | Command::StyleShapes { page, .. }
             | Command::BringForward { page, .. }
             | Command::SendBackward { page, .. }
@@ -464,6 +520,11 @@ impl Command {
             Command::SetTwoPageMaster { .. } => "Two-Page Master",
             Command::ApplyMaster { .. } => "Apply Master Page",
             Command::EnsureMaster => "Master Page",
+            Command::ApplyStyle { .. } => "Apply Style",
+            Command::AddStyle { .. } | Command::AddStyleFromSelection { .. } => "New Style",
+            Command::ModifyStyle { .. } | Command::UpdateStyleFromSelection { .. } => "Modify Style",
+            Command::RenameStyle { .. } => "Rename Style",
+            Command::DeleteStyle { .. } => "Delete Style",
         }
     }
 }
@@ -504,6 +565,14 @@ pub enum CommandError {
     BadMasterId(char),
     /// Every id letter is in use.
     NoMasterIdLeft,
+    /// A style command was refused.
+    Style(crate::styles::StyleError),
+}
+
+impl From<crate::styles::StyleError> for CommandError {
+    fn from(e: crate::styles::StyleError) -> Self {
+        CommandError::Style(e)
+    }
 }
 
 impl fmt::Display for CommandError {
@@ -547,6 +616,7 @@ impl fmt::Display for CommandError {
                 write!(f, "{c:?} cannot be a master page ID (use one letter or digit)")
             }
             CommandError::NoMasterIdLeft => write!(f, "there is no free master page ID left"),
+            CommandError::Style(e) => write!(f, "{e}"),
             CommandError::CannotDeleteLastPage => {
                 write!(f, "a publication needs at least one page")
             }
@@ -632,6 +702,11 @@ enum Patch {
         from: Vec<(Option<usize>, bool)>,
         to: Vec<(Option<usize>, bool)>,
     },
+    /// The whole style list before and after.
+    SetStyles {
+        from: Vec<Style>,
+        to: Vec<Style>,
+    },
 }
 
 impl Patch {
@@ -670,6 +745,7 @@ impl Patch {
             Patch::SetSections { from, to } => Patch::SetSections { from: to, to: from },
             Patch::SetMasters { from, to } => Patch::SetMasters { from: to, to: from },
             Patch::SetPageMasters { from, to } => Patch::SetPageMasters { from: to, to: from },
+            Patch::SetStyles { from, to } => Patch::SetStyles { from: to, to: from },
         }
     }
 
@@ -700,6 +776,7 @@ impl Patch {
                 }
             }
             Patch::SetMasters { to, .. } => doc.masters = to.clone(),
+            Patch::SetStyles { to, .. } => doc.styles = to.clone(),
             Patch::SetPageMasters { to, .. } => {
                 for (p, (m, ignore)) in doc.pages.iter_mut().zip(to) {
                     (p.master, p.ignore_master) = (*m, *ignore);
@@ -906,6 +983,122 @@ impl Editor {
                 to,
             });
         }
+    }
+
+    /// The first paragraph that `range` touches in a text box or table cell.
+    fn selected_paragraph(
+        &self,
+        page: usize,
+        id: ShapeId,
+        cell: Option<usize>,
+        range: &std::ops::Range<usize>,
+    ) -> Result<Paragraph, CommandError> {
+        let ix = self.index_of(page, id)?;
+        let mut shape = self.doc.pages[page].shapes[ix].clone();
+        let sid = shape.id;
+        let paras = paragraphs_mut(&mut shape.kind, sid, cell)?;
+        let at = crate::styles::first_touched(paras, range).ok_or(StyleError::NothingSelected)?;
+        Ok(paras[at].clone())
+    }
+
+    /// The style list with `style` replacing the style of the same id, checked: a name that is
+    /// valid and unique, a base that exists and does not loop, a next style that exists. A
+    /// built-in style keeps its name (the file does not store it); `name_only` leaves
+    /// everything else as it was.
+    fn styles_with(&self, style: Style, name_only: bool) -> Result<Vec<Style>, CommandError> {
+        let old = crate::styles::find(&self.doc.styles, style.id).ok_or(StyleError::NoSuchStyle(style.id))?;
+        let mut new = if name_only {
+            Style { name: style.name.clone(), ..old.clone() }
+        } else {
+            style
+        };
+        new.builtin = old.builtin;
+        if old.builtin && new.name != old.name {
+            return Err(StyleError::CannotRenameBuiltin.into());
+        }
+        new.name = check_name(&self.doc.styles, &new.name, Some(new.id))?;
+        if new.id == NORMAL {
+            new.base = None;
+        }
+        if let Some(b) = new.base {
+            if crate::styles::find(&self.doc.styles, b).is_none() {
+                return Err(StyleError::NoSuchStyle(b).into());
+            }
+            if base_would_loop(&self.doc.styles, new.id, Some(b)) {
+                return Err(StyleError::BaseLoop.into());
+            }
+        }
+        if crate::styles::find(&self.doc.styles, new.next).is_none() {
+            new.next = new.id;
+        }
+        let mut to = self.doc.styles.clone();
+        if let Some(slot) = to.iter_mut().find(|s| s.id == new.id) {
+            *slot = new;
+        }
+        Ok(to)
+    }
+
+    /// The patches that make every paragraph follow a change of the style sheet from the
+    /// document's to `new`. Paragraphs in `deleted` go to Normal.
+    fn restyle_patches(&self, new: &[Style], deleted: Option<StyleId>) -> Vec<Patch> {
+        let old = &self.doc.styles;
+        let mut changed_ids: Vec<StyleId> = Vec::new();
+        for s in old {
+            if deleted == Some(s.id) || resolve(old, s.id) != resolve(new, s.id) {
+                changed_ids.push(s.id);
+            }
+        }
+        let mut out = Vec::new();
+        if changed_ids.is_empty() {
+            return out;
+        }
+        let restyle = |paras: &mut Vec<Paragraph>| -> bool {
+            let mut any = false;
+            for p in paras.iter_mut() {
+                if !changed_ids.contains(&p.style) {
+                    continue;
+                }
+                let target = if deleted == Some(p.style) { NORMAL } else { p.style };
+                let (o, n) = (resolve(old, p.style), resolve(new, target));
+                let was = p.style;
+                p.style = target;
+                any |= follow_style(p, &o, &n) || was != target;
+            }
+            any
+        };
+        let mut surfaces: Vec<(usize, &Shape)> = Vec::new();
+        for (i, p) in self.doc.pages.iter().enumerate() {
+            surfaces.extend(p.shapes.iter().map(|s| (i, s)));
+        }
+        for (mi, m) in self.doc.masters.iter().enumerate() {
+            surfaces.extend(m.shapes.iter().map(|s| (master_surface(mi, false), s)));
+            surfaces.extend(m.left_shapes.iter().map(|s| (master_surface(mi, true), s)));
+        }
+        for (page, shape) in surfaces {
+            let mut to = shape.clone();
+            let changed = match &mut to.kind {
+                ShapeKind::TextBox { paragraphs } => restyle(paragraphs),
+                ShapeKind::Table { cells, .. } => {
+                    let mut any = false;
+                    for c in cells.iter_mut() {
+                        any |= restyle(&mut c.paragraphs);
+                    }
+                    any
+                }
+                _ => false,
+            };
+            if changed {
+                crate::table::fit_rows(&mut to);
+                out.push(Patch::Replace { page, from: shape.clone(), to });
+            }
+        }
+        for story in &self.doc.stories {
+            let mut to = story.clone();
+            if restyle(&mut to.paragraphs) {
+                out.push(Patch::SetStory { from: story.clone(), to });
+            }
+        }
+        out
     }
 
     /// The master each page uses and whether it ignores it.
@@ -2028,6 +2221,100 @@ impl Editor {
                     self.push_page_masters(&mut patches, pages);
                 }
             }
+            Command::ApplyStyle { page, id, cell, range, style } => {
+                if crate::styles::find(&self.doc.styles, style).is_none() {
+                    return Err(StyleError::NoSuchStyle(style).into());
+                }
+                let styles = self.doc.styles.clone();
+                patches.extend(self.modify(page, id, |s| {
+                    let sid = s.id;
+                    let paras = paragraphs_mut(&mut s.kind, sid, cell)?;
+                    crate::styles::apply_range(paras, range, &styles, style);
+                    crate::table::fit_rows(s);
+                    Ok(())
+                })?);
+            }
+            Command::AddStyle { mut style } => {
+                let name = check_name(&self.doc.styles, &style.name, None)?;
+                if let Some(b) = style.base {
+                    if crate::styles::find(&self.doc.styles, b).is_none() {
+                        return Err(StyleError::NoSuchStyle(b).into());
+                    }
+                }
+                let id = next_style_id(&self.doc.styles);
+                if style.next == style.id || crate::styles::find(&self.doc.styles, style.next).is_none() {
+                    style.next = id;
+                }
+                style.id = id;
+                style.name = name;
+                style.builtin = false;
+                let mut to = self.doc.styles.clone();
+                to.push(style);
+                patches.push(Patch::SetStyles { from: self.doc.styles.clone(), to });
+            }
+            Command::AddStyleFromSelection { page, id, cell, range, name } => {
+                let name = check_name(&self.doc.styles, &name, None)?;
+                let first = self.selected_paragraph(page, id, cell, &range)?;
+                let new_id = next_style_id(&self.doc.styles);
+                let style = Style::from_resolved(new_id, &name, &Resolved::of_paragraph(&first));
+                let mut to = self.doc.styles.clone();
+                to.push(style);
+                patches.push(Patch::SetStyles { from: self.doc.styles.clone(), to: to.clone() });
+                patches.extend(self.modify(page, id, |s| {
+                    let sid = s.id;
+                    let paras = paragraphs_mut(&mut s.kind, sid, cell)?;
+                    crate::styles::apply_range(paras, range, &to, new_id);
+                    crate::table::fit_rows(s);
+                    Ok(())
+                })?);
+            }
+            Command::ModifyStyle { style } => {
+                let to = self.styles_with(style, false)?;
+                let rest = self.restyle_patches(&to, None);
+                patches.push(Patch::SetStyles { from: self.doc.styles.clone(), to });
+                patches.extend(rest);
+            }
+            Command::RenameStyle { style, name } => {
+                let mut s = crate::styles::find(&self.doc.styles, style)
+                    .cloned()
+                    .ok_or(StyleError::NoSuchStyle(style))?;
+                s.name = name;
+                let to = self.styles_with(s, true)?;
+                patches.push(Patch::SetStyles { from: self.doc.styles.clone(), to });
+            }
+            Command::DeleteStyle { style } => {
+                if style == NORMAL {
+                    return Err(StyleError::CannotDeleteNormal.into());
+                }
+                if crate::styles::find(&self.doc.styles, style).is_none() {
+                    return Err(StyleError::NoSuchStyle(style).into());
+                }
+                let to = crate::styles::without_style(&self.doc.styles, style);
+                let rest = self.restyle_patches(&to, Some(style));
+                patches.push(Patch::SetStyles { from: self.doc.styles.clone(), to });
+                patches.extend(rest);
+            }
+            Command::UpdateStyleFromSelection { page, id, cell, range } => {
+                let first = self.selected_paragraph(page, id, cell, &range)?;
+                let sid = first.style;
+                let mut s = crate::styles::find(&self.doc.styles, sid)
+                    .cloned()
+                    .ok_or(StyleError::NoSuchStyle(sid))?;
+                let want = Resolved::of_paragraph(&first);
+                let base = s.base.map(|b| resolve(&self.doc.styles, b));
+                s.set_formatting(base.as_ref(), &want);
+                s.list = match &base {
+                    Some(b) if b.list == want.list => None,
+                    _ => want.list.clone(),
+                };
+                let mut to = self.doc.styles.clone();
+                if let Some(slot) = to.iter_mut().find(|x| x.id == sid) {
+                    *slot = s;
+                }
+                let rest = self.restyle_patches(&to, None);
+                patches.push(Patch::SetStyles { from: self.doc.styles.clone(), to });
+                patches.extend(rest);
+            }
         }
         if patches.is_empty() {
             return Ok(created);
@@ -2097,6 +2384,7 @@ impl Editor {
                     | Patch::RemoveStory { .. }
                     | Patch::SetSections { .. }
                     | Patch::SetMasters { .. }
+                    | Patch::SetStyles { .. }
                     | Patch::SetPageMasters { .. } => false,
                     // Only a command (SetStoryText) gets here; a re-flow's own patch is
                     // never passed back in.
