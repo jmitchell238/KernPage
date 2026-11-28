@@ -980,7 +980,7 @@ fn flip_is_available_for_lines_only_and_more_rotation_options_is_greyed() {
 fn every_coming_soon_control_on_home_is_disabled_and_does_nothing() {
     let mut ui = text_ui();
     select(&mut ui, A);
-    let named = ["Copy Formatting", "Styles", "Find", "Replace", "Select"];
+    let named = ["Copy Formatting", "Find", "Replace", "Select"];
     for n in named {
         assert!(disabled(&ui, n), "{n} is greyed");
     }
@@ -1014,6 +1014,7 @@ fn every_coming_soon_control_on_home_is_disabled_and_does_nothing() {
 
 #[test]
 fn the_coming_soon_controls_stay_disabled_with_no_selection_too() {
+    // (Styles is live; with no text selected it is greyed like the others.)
     let ui = three_rects();
     for n in ["Copy Formatting", "Styles", "Find", "Replace", "Select"] {
         assert!(disabled(&ui, n), "{n}");

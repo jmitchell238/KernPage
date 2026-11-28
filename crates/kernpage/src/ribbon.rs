@@ -499,9 +499,7 @@ impl App {
                 });
             });
         });
-        group(ui, "Styles", false, |ui| {
-            soon_dd(ui, Icon::Styles, "Styles", true)
-        });
+        group(ui, "Styles", false, |ui| self.styles_gallery(ui));
         group(ui, "Objects", false, |ui| {
             if Btn::large(Icon::TextBox, "Draw\nText Box")
                 .enabled(has_doc)

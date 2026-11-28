@@ -30,6 +30,7 @@ mod render;
 mod ribbon;
 mod ribbon_fit;
 mod status;
+mod styles_ui;
 mod table_ui;
 mod theme;
 mod thumbs;
@@ -43,7 +44,7 @@ use app::{App, Options};
 use std::path::PathBuf;
 
 const USAGE: &str =
-    "Usage: kernpage [file.pub] [--screenshot out.png] [--open file.pub] [--page N] [--tab name] [--file-screen home|new|open|info|saveas|print|share|export|about|feedback|options] [--edit-cell shape-index,cell] [--edit-text shape-index[,start-end]] [--spacing-dialog] [--dialog page-setup|custom-margins] [--menu wrap|columns|margins|orientation|size] [--select i,j,...] [--window-size WxH] [--scale F] [--open-group name] [--print-layout one|copies|pages|booklet] [--print-sheet N] [--theme light|dark|system] [--accent teal|blue|purple|graphite|orange] [--demo] [--master]";
+    "Usage: kernpage [file.pub] [--screenshot out.png] [--open file.pub] [--page N] [--tab name] [--file-screen home|new|open|info|saveas|print|share|export|about|feedback|options] [--edit-cell shape-index,cell] [--edit-text shape-index[,start-end]] [--spacing-dialog] [--dialog page-setup|custom-margins|manage-styles|style|style:<name>] [--menu wrap|columns|margins|orientation|size|styles] [--select i,j,...] [--window-size WxH] [--scale F] [--open-group name] [--print-layout one|copies|pages|booklet] [--print-sheet N] [--theme light|dark|system] [--accent teal|blue|purple|graphite|orange] [--demo] [--master]";
 
 fn parse_args() -> Result<Options, String> {
     let mut opts = Options::default();
@@ -85,8 +86,12 @@ fn parse_args() -> Result<Options, String> {
             "--spacing-dialog" => opts.spacing_dialog = true,
             "--dialog" => {
                 let v = value("--dialog")?;
-                if v != "page-setup" && v != "custom-margins" {
-                    return Err(format!("--dialog needs page-setup or custom-margins, got {v:?}"));
+                if !matches!(v.as_str(), "page-setup" | "custom-margins" | "manage-styles")
+                    && !v.starts_with("style")
+                {
+                    return Err(format!(
+                        "--dialog needs page-setup, custom-margins, manage-styles, style or style:<name>, got {v:?}"
+                    ));
                 }
                 opts.dialog = Some(v);
             }

@@ -141,7 +141,7 @@ Spacing menu + "Line Spacing Options..."), Objects (Rectangle/Oval/Line/Text Box
 menu, Pictures, Group, Ungroup), Arrange (Align menu incl. Relative to Margin Guides, Distribute
 H/V, Text Wrapping menu: Square/Tight/Through/Top and Bottom/None, Columns One/Two/Three,
 Rotate/Flip, Bring Forward/to Front, Send Backward/to Back), Pages group.
-Greyed ➖: Copy Formatting, Styles, Find, Replace, Select, Subscript, Superscript, Edit Wrap Points,
+Greyed ➖: Copy Formatting, Find, Replace, Select, Subscript, Superscript, Edit Wrap Points,
 More Layout Options..., More Columns..., More Rotation Options..., Insert Blank/Duplicate Page live in Page group.
 
 | Feature | Behaviour | Test | Status |
@@ -283,6 +283,21 @@ The Master Page view (View > Master Page, Ctrl+M), its tab, the Add / Duplicate 
 | Insert > Page Number (six positions, field box on the master, pages show 1, 2, 3, in the view it selects the box, Insert in Current Text Box); Header / Footer | `insert_page_number_bottom_center_puts_a_field_box_on_the_master_and_pages_show_their_number`, `page_number_positions_follow_the_menu_choice`, `page_number_in_the_master_page_view_selects_the_new_box`, `insert_in_current_text_box_puts_the_field_at_the_caret`, `insert_in_current_text_box_is_greyed_when_not_editing_text`, `header_and_footer_open_the_master_view_with_boxes_and_select_the_one_to_type_in` | ✅ |
 | Undo steps; a .pub with master changes lists what cannot be saved, an untouched one asks nothing | `each_master_command_is_one_undo_step`, `saving_a_pub_with_master_changes_names_what_cannot_be_saved`, `opening_and_saving_a_pub_without_master_changes_asks_nothing` | ✅ |
 | Not built: Format Page Numbers... (greyed, there is no sections dialog yet) | n/a | ➖ |
+
+## 7e. Named text styles (module `styles`; core: `crates/kernpage-core/tests/styles.rs`) 13 UI tests, 22 core tests
+
+The Home > Styles gallery (names drawn in their own font and size, capped height, the selection's style marked), the Style dialog (new, modify, from the selection), the Manage Styles dialog (modify, rename, delete) and what the `.pub` save planner writes or refuses (styles are saved into `.pub` files; bullets in styles are refused).
+
+| Feature | Test | Status |
+|---|---|---|
+| Styles is live only with text selected | `the_styles_button_is_live_only_with_text_selected` | ✅ |
+| Gallery lists the styles, a click applies one (one undo step); the selection's style is marked; the list has a capped height | `the_gallery_lists_the_styles_and_a_click_applies_one`, `the_gallery_marks_the_style_the_selection_is_in`, `the_gallery_has_a_capped_height` | ✅ |
+| New Style dialog: name, bold, alignment, one-line description; no name or a name already used or with `;` keeps the dialog open | `a_new_style_is_made_in_the_dialog_and_applied_later`, `a_duplicate_or_bad_name_is_refused_in_the_dialog` | ✅ |
+| New Style from Selection asks only for a name and takes the selection's formatting | `a_style_from_the_selection_needs_only_a_name` | ✅ |
+| Manage Styles: Modify (paragraphs follow, one undo), Rename (built-ins refuse, a used name is refused), Delete (paragraphs go to Normal, Normal has no Delete) | `manage_styles_modifies_a_style_and_its_paragraphs_follow`, `a_built_in_style_cannot_be_renamed_but_a_new_one_can`, `deleting_a_style_in_manage_styles_puts_its_paragraphs_back_in_normal` | ✅ |
+| Style names are drawn at their own size kept between 13 and 22 px | `style_names_are_drawn_at_a_readable_size` | ✅ |
+| Update Style to Match Selection; Esc closes the dialogs without a change | `update_style_to_match_selection_changes_the_style`, `the_dialogs_own_the_keyboard_and_escape_closes_them` | ✅ |
+| Not built: a Style submenu in the right-click menu; auto-synchronising styles (TXT-STYLE-SYNC) | n/a | ➖ |
 
 ## 8. Dialogs and prompts (module `dialogs`) ~ 18 tests
 

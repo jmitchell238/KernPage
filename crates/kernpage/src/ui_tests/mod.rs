@@ -24,6 +24,7 @@ mod page_setup;
 mod view_chrome;
 mod ribbon_home;
 mod shortcuts;
+mod styles;
 mod support;
 mod tables;
 mod update_notice;

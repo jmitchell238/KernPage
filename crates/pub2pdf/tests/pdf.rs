@@ -349,6 +349,7 @@ fn justify_spreads_words_but_not_the_last_line() {
                     spacing: Default::default(),
                     list: None,
                     indents: Default::default(),
+                    style: 0,
                     continued: false,
                 }],
                 picture: None,
@@ -370,6 +371,7 @@ fn justify_spreads_words_but_not_the_last_line() {
         shapes_without_anchor: 0,
         masters: Vec::new(),
         sections: Vec::new(),
+        styles: Vec::new(),
     };
     let left = render(&doc(Alignment::Left), &std_opts());
     let justified = render(&doc(Alignment::Justify), &std_opts());
@@ -665,6 +667,7 @@ fn wmf_picture_is_drawn_as_vector_paths() {
         shapes_without_anchor: 0,
         masters: Vec::new(),
         sections: Vec::new(),
+        styles: Vec::new(),
     };
     let pdf = render(&doc, &std_opts());
     let text = String::from_utf8_lossy(&pdf);

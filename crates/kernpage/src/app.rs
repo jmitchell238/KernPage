@@ -547,6 +547,8 @@ pub struct App {
     pub master_view: Option<crate::masters::MasterView>,
     /// The Add / Duplicate / Rename Master Page dialog.
     pub master_dialog: Option<crate::masters::MasterDialog>,
+    pub style_dialog: Option<crate::styles_ui::StyleDialog>,
+    pub manage_dialog: Option<crate::styles_ui::ManageDialog>,
     /// The Apply Master Page dialog.
     pub apply_dialog: Option<crate::masters::ApplyDialog>,
     /// The Create Table dialog (Insert > Table > Insert Table...).
@@ -665,6 +667,8 @@ impl App {
             page_dialog: None,
             master_view: None,
             master_dialog: None,
+            style_dialog: None,
+            manage_dialog: None,
             apply_dialog: None,
             table_dialog: None,
             list_dialog: None,
@@ -790,6 +794,23 @@ impl App {
             Some("custom-margins") => {
                 app.open_page_dialog(crate::page_dialog::DialogKind::CustomMargins)
             }
+            Some("manage-styles") => {
+                let ctx = egui::Context::default();
+                app.open_manage_dialog(&ctx);
+            }
+            Some(d) if d.starts_with("style") => {
+                // `style` = a new style; `style:<name>` = change the style of that name.
+                let ctx = egui::Context::default();
+                let id = d.strip_prefix("style:").and_then(|n| {
+                    app.editor.as_ref()?.doc().styles.iter().find(|s| s.name == n).map(|s| s.id)
+                });
+                let kind = if id.is_some() {
+                    crate::styles_ui::StyleDialogKind::Modify
+                } else {
+                    crate::styles_ui::StyleDialogKind::New
+                };
+                app.open_style_dialog(&ctx, kind, id);
+            }
             _ => {}
         }
         if opts.spacing_dialog {
@@ -854,6 +875,8 @@ impl App {
         self.page = 0;
         self.master_view = None;
         self.master_dialog = None;
+        self.style_dialog = None;
+        self.manage_dialog = None;
         self.apply_dialog = None;
         self.selection = None;
         self.edit = None;
@@ -1049,6 +1072,8 @@ impl App {
         self.selection = None;
         self.master_view = None;
         self.master_dialog = None;
+        self.style_dialog = None;
+        self.manage_dialog = None;
         self.apply_dialog = None;
         self.pics.clear();
         self.backstage = true;
@@ -1589,6 +1614,13 @@ It is not a PNG or JPEG picture it can read."));
                 | Command::FormatParagraphs { .. }
                 | Command::SpacingParagraphs { .. }
                 | Command::ListParagraphs { .. }
+                | Command::ApplyStyle { .. }
+                | Command::AddStyleFromSelection { .. }
+                | Command::UpdateStyleFromSelection { .. }
+                | Command::AddStyle { .. }
+                | Command::ModifyStyle { .. }
+                | Command::RenameStyle { .. }
+                | Command::DeleteStyle { .. }
         );
         if !text_cmd {
             self.commit_edit();
@@ -1610,6 +1642,13 @@ It is not a PNG or JPEG picture it can read."));
                 Vec::new()
             }
         }
+    }
+
+    /// Run `cmd` and report why it was refused instead of showing an error message (the Manage
+    /// Styles dialog shows it itself).
+    pub fn try_exec(&mut self, cmd: Command) -> Result<(), String> {
+        let Some(ed) = &mut self.editor else { return Ok(()) };
+        ed.execute(cmd).map(|_| ()).map_err(|e| e.to_string())
     }
 
     pub fn add_shape(&mut self, shape: Shape) -> Option<ShapeId> {
@@ -1671,10 +1710,11 @@ It is not a PNG or JPEG picture it can read."));
     /// The command that stores the text being edited in the document, if it changed.
     fn edit_command(&self) -> Option<Command> {
         let edit = self.edit.as_ref()?;
-        let shape = self.editor.as_ref()?.doc().shape(edit.page, edit.id)?;
+        let doc = self.editor.as_ref()?.doc();
+        let shape = doc.shape(edit.page, edit.id)?;
         match (&shape.kind, edit.cell) {
             (ShapeKind::TextBox { paragraphs }, None) => {
-                let new = kernpage_core::text::rebuild_paragraphs(paragraphs, &edit.text);
+                let new = kernpage_core::text::rebuild_paragraphs_styled(paragraphs, &edit.text, &doc.styles);
                 (&new != paragraphs).then_some(Command::SetText {
                     page: edit.page,
                     id: edit.id,
@@ -1682,7 +1722,7 @@ It is not a PNG or JPEG picture it can read."));
                 })
             }
             (ShapeKind::Table { cells, .. }, Some(cell)) => cells.get(cell).and_then(|c| {
-                let new = kernpage_core::text::rebuild_paragraphs(&c.paragraphs, &edit.text);
+                let new = kernpage_core::text::rebuild_paragraphs_styled(&c.paragraphs, &edit.text, &doc.styles);
                 (new != c.paragraphs).then_some(Command::SetCellText {
                     page: edit.page,
                     id: edit.id,
@@ -1951,7 +1991,7 @@ It is not a PNG or JPEG picture it can read."));
         let rebuilt;
         let paras: &[Paragraph] = match typed {
             Some(t) if doc.story_of(id).is_none() => {
-                rebuilt = kernpage_core::text::rebuild_paragraphs(paragraphs, t);
+                rebuilt = kernpage_core::text::rebuild_paragraphs_styled(paragraphs, t, &doc.styles);
                 &rebuilt
             }
             _ => paragraphs,
@@ -2054,7 +2094,7 @@ It is not a PNG or JPEG picture it can read."));
                 (ShapeKind::Table { cells, .. }, Some(c)) => &cells.get(c)?.paragraphs,
                 _ => return None,
             };
-            return Some(kernpage_core::text::rebuild_paragraphs(base, &edit.text));
+            return Some(kernpage_core::text::rebuild_paragraphs_styled(base, &edit.text, &ed.doc().styles));
         }
         match &self.selected()?.kind {
             ShapeKind::TextBox { paragraphs } => Some(paragraphs.clone()),
@@ -2095,7 +2135,7 @@ It is not a PNG or JPEG picture it can read."));
     }
 
     /// The text box (and table cell) that formatting applies to.
-    fn format_target(&self) -> Option<(usize, ShapeId, Option<usize>)> {
+    pub(crate) fn format_target(&self) -> Option<(usize, ShapeId, Option<usize>)> {
         match &self.edit {
             Some(e) => Some((e.page, e.id, e.cell)),
             None => Some((self.page, self.selected()?.id, None)),
@@ -2322,7 +2362,7 @@ It is not a PNG or JPEG picture it can read."));
     }
 
     /// Give the keyboard back to the in-place editor after a ribbon click.
-    fn refocus_edit(&mut self) {
+    pub(crate) fn refocus_edit(&mut self) {
         if let Some(e) = &mut self.edit {
             e.fresh = true;
         }
@@ -2676,6 +2716,8 @@ It is not a PNG or JPEG picture it can read."));
             || self.spacing_dialog.is_some()
             || self.page_dialog.is_some()
             || self.master_dialog.is_some()
+            || self.style_dialog.is_some()
+            || self.manage_dialog.is_some()
             || self.apply_dialog.is_some()
             || self.table_dialog.is_some()
             || self.list_dialog.is_some()
@@ -3483,6 +3525,8 @@ impl eframe::App for App {
         self.spacing_dialog_ui(&ctx);
         self.page_dialog_ui(&ctx);
         self.master_dialog_ui(&ctx);
+        self.manage_dialog_ui(&ctx);
+        self.style_dialog_ui(&ctx);
         self.apply_dialog_ui(&ctx);
         self.table_dialog_ui(&ctx);
         self.list_dialog_ui(&ctx);

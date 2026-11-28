@@ -109,6 +109,7 @@ pub fn canonical(paragraphs: &[Paragraph]) -> Vec<Paragraph> {
             spacing: p.spacing,
             list: p.list.clone(),
             indents: p.indents,
+            style: p.style,
         })
         .collect()
 }
@@ -124,7 +125,7 @@ pub fn text_len(paragraphs: &[Paragraph]) -> usize {
 
 /// `[start, end]` character span of each paragraph in the editable text (`end` is the
 /// position of the paragraph break after it, or the end of the text).
-fn para_spans(paragraphs: &[Paragraph]) -> Vec<(usize, usize)> {
+pub(crate) fn para_spans(paragraphs: &[Paragraph]) -> Vec<(usize, usize)> {
     let mut at = 0;
     paragraphs
         .iter()
@@ -211,7 +212,7 @@ pub fn format_range(
 /// Whether paragraph `(ps, pe)` is touched by the selection `range`: a caret touches the
 /// paragraph it is in; a selection touches every paragraph it covers at least one
 /// character or break of.
-fn touches(range: &Range<usize>, ps: usize, pe: usize) -> bool {
+pub(crate) fn touches(range: &Range<usize>, ps: usize, pe: usize) -> bool {
     if range.start >= range.end {
         ps <= range.start && range.start <= pe
     } else {
@@ -504,6 +505,42 @@ pub fn selection_format(paragraphs: &[Paragraph], range: Range<usize>) -> Select
 /// inherits the style at the caret. Paragraph alignment and spacing follow the old
 /// paragraph the line came from; new lines inherit from the line they were split from.
 pub fn rebuild_paragraphs(old: &[Paragraph], new_text: &str) -> Vec<Paragraph> {
+    rebuild_with_info(old, new_text).0
+}
+
+/// [`rebuild_paragraphs`] for a document with named styles: a paragraph that Enter added
+/// after the end of a paragraph (so it is empty) gets the `next` style of the paragraph
+/// before it.
+pub fn rebuild_paragraphs_styled(
+    old: &[Paragraph],
+    new_text: &str,
+    styles: &[crate::styles::Style],
+) -> Vec<Paragraph> {
+    let (mut out, (prefix, new_mid, old_mid)) = rebuild_with_info(old, new_text);
+    if new_mid > old_mid {
+        for j in prefix.max(1)..(prefix + new_mid).min(out.len()) {
+            if j == prefix && old_mid > 0 {
+                continue;
+            }
+            if !out[j].text().is_empty() {
+                continue;
+            }
+            let prev = out[j - 1].style;
+            let Some(next) = crate::styles::find(styles, prev).map(|s| s.next) else {
+                continue;
+            };
+            if next != prev && crate::styles::find(styles, next).is_some() {
+                let (o, n) = (crate::styles::resolve(styles, prev), crate::styles::resolve(styles, next));
+                crate::styles::apply_style(&mut out[j], next, &o, &n);
+            }
+        }
+    }
+    out
+}
+
+/// The paragraphs of [`rebuild_paragraphs`] and (unchanged leading paragraphs, lines in the
+/// changed middle, old paragraphs there).
+fn rebuild_with_info(old: &[Paragraph], new_text: &str) -> (Vec<Paragraph>, (usize, usize, usize)) {
     let lines: Vec<&str> = new_text
         .split('\n')
         .map(|l| l.strip_suffix('\r').unwrap_or(l))
@@ -542,6 +579,7 @@ pub fn rebuild_paragraphs(old: &[Paragraph], new_text: &str) -> Vec<Paragraph> {
                         spacing: p.spacing,
                         list: p.list.clone(),
                         indents: p.indents,
+                        style: p.style,
                     },
                 )];
             &neighbour
@@ -554,7 +592,7 @@ pub fn rebuild_paragraphs(old: &[Paragraph], new_text: &str) -> Vec<Paragraph> {
     if out.is_empty() {
         out.push(Paragraph::plain(""));
     }
-    out
+    (out, (prefix, new_mid.len(), old_mid.len()))
 }
 
 /// The character-level part of [`rebuild_paragraphs`].
@@ -656,6 +694,7 @@ fn rebuild_middle(old: &[Paragraph], new_lines: &[&str]) -> Vec<Paragraph> {
             spacing: src.spacing,
             list: src.list.clone(),
             indents: src.indents,
+            style: src.style,
         });
         at += n + 1;
     }
@@ -676,6 +715,7 @@ mod tests {
             spacing: Default::default(),
             list: None,
             indents: Default::default(),
+            style: Default::default(),
         }
     }
 
@@ -727,6 +767,7 @@ mod tests {
                 spacing: Default::default(),
                 list: None,
                 indents: Default::default(),
+                style: Default::default(),
             },
             Paragraph::plain("Second"),
         ]
@@ -801,6 +842,7 @@ mod tests {
             spacing: Default::default(),
             list: None,
             indents: Default::default(),
+            style: Default::default(),
         };
         let b = Paragraph::plain("abcd");
         assert_ne!(a, b);

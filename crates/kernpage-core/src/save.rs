@@ -137,6 +137,16 @@ pub struct FormatChange {
     /// Bullets, numbering and indents of the edited paragraphs (spec 4R); written after
     /// `paras`. Empty for tables.
     pub lists: Vec<pub_write::ListSpan>,
+    /// The named style of each edited paragraph (written first), and the style each one is
+    /// formatted on top of.
+    pub styled: Vec<pub_write::ParaStyleSpan>,
+    pub bases: Vec<pub_write::ParaBase>,
+}
+
+/// The style sheet to write (spec 6.3.2): every style in its final order.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StyleSheetChange {
+    pub styles: Vec<pub_write::StyleOut>,
 }
 
 /// A new stacking order for the shapes of one page.
@@ -442,6 +452,11 @@ pub struct SavePlan {
     /// `(record in the file, new start page)`, in order; records not listed are dropped.
     /// Empty = the sections are as in the file. Applied after the page operations.
     pub sections: Vec<(usize, u32)>,
+    /// The style sheet, when styles were added, deleted, renamed or changed; written first.
+    pub styles: Option<StyleSheetChange>,
+    /// The document's styles at planning time (formatting of table cells is planned
+    /// against them); not part of what is written.
+    pub(crate) sheet_now: Vec<crate::styles::Style>,
     /// Human-readable descriptions of changes that cannot be saved yet.
     pub unsupported: Vec<String>,
 }
@@ -472,6 +487,7 @@ impl SavePlan {
             && self.renamed_masters.is_empty()
             && self.new_masters.is_empty()
             && self.page_masters.is_empty()
+            && self.styles.is_none()
             && self.unsupported.is_empty()
     }
 }
@@ -487,6 +503,8 @@ pub struct SaveSource {
     tables: HashMap<ShapeId, usize>,
     /// The document save counter was already raised for this opened file (spec 4M).
     counter_bumped: bool,
+    /// The file has a style sheet (`STSH` chunks) that can be rewritten.
+    sheet_in_file: bool,
 }
 
 /// Map the editor's sections onto the records of the file's sections: the editor's list is
@@ -591,21 +609,55 @@ fn changed_flags(before: &[Paragraph], after: &[Paragraph]) -> Vec<bool> {
         .collect()
 }
 
+/// What `format_spans` makes of the edited paragraphs of a story.
+#[derive(Default)]
+struct FormatSpans {
+    chars: Vec<pub_write::CharSpan>,
+    paras: Vec<pub_write::ParaSpan>,
+    lists: Vec<pub_write::ListSpan>,
+    /// The style of each edited paragraph (file numbering: its place in the sheet).
+    styled: Vec<pub_write::ParaStyleSpan>,
+    /// The style each edited paragraph is formatted on top of.
+    bases: Vec<pub_write::ParaBase>,
+    /// Some edited paragraph is in a style with bullets or numbering but has none itself.
+    list_removed_from_style: bool,
+}
+
+/// The look of a resolved style, in the writer's terms.
+fn style_look(r: &crate::styles::Resolved) -> pub_write::StyleLook {
+    pub_write::StyleLook {
+        font: r.font.clone(),
+        size_pt: r.size_pt,
+        bold: r.bold,
+        italic: r.italic,
+        underline: r.underline,
+        color: [r.color.0, r.color.1, r.color.2],
+        align: para_align(r.align),
+        before_pt: r.spacing.space_before_pt,
+        after_pt: r.spacing.space_after_pt,
+        line: match r.spacing.line {
+            crate::model::LineSpacing::Multiple(m) => Some(pub_write::LineRule::Multiple(m)),
+            crate::model::LineSpacing::Exactly(pt) => Some(pub_write::LineRule::Exactly(pt)),
+            crate::model::LineSpacing::Unknown(_) => None,
+        },
+        left_pt: r.indents.left_pt,
+        first_pt: r.indents.first_line_pt,
+        right_pt: r.indents.right_pt,
+    }
+}
+
 /// The formatting spans of the `changed` paragraphs of a story made of `paras` (each
 /// followed by its break). A paragraph that is a single run also formats its break, as
-/// formatting a whole paragraph in Publisher does.
+/// formatting a whole paragraph in Publisher does. Each changed paragraph is written on top
+/// of its named style (`styles`, whose order is the file's): only what differs from the
+/// style is written, and its style is recorded.
 fn format_spans(
     before: &[Paragraph],
     paras: &[Paragraph],
     changed: &[bool],
-) -> (
-    Vec<pub_write::CharSpan>,
-    Vec<pub_write::ParaSpan>,
-    Vec<pub_write::ListSpan>,
-) {
-    let mut chars = Vec::new();
-    let mut aligns = Vec::new();
-    let mut lists = Vec::new();
+    styles: &[crate::styles::Style],
+) -> FormatSpans {
+    let mut out = FormatSpans::default();
     let has_list_state =
         |p: &Paragraph| p.list.is_some() || p.indents != crate::model::ParaIndents::default();
     let mut pos = 0;
@@ -617,11 +669,25 @@ fn format_spans(
         let color = |r: &crate::model::Run| recolor.then_some([r.color.0, r.color.1, r.color.2]);
         let len = utf16_len(&p.text());
         if ch {
+            let resolved = crate::styles::resolve(styles, p.style);
+            let style_index = styles.iter().position(|s| s.id == p.style).unwrap_or(0) as u32;
+            out.styled.push(pub_write::ParaStyleSpan {
+                start: pos,
+                end: pos + len + 1,
+                style: style_index,
+            });
+            out.bases.push(pub_write::ParaBase {
+                start: pos,
+                end: pos + len + 1,
+                look: style_look(&resolved),
+                list: resolved.list.clone(),
+                restyled: before.get(i).is_none_or(|b| b.style != p.style),
+            });
             let mut at = pos;
             let uniform = runs.len() == 1;
             for r in runs.iter().filter(|r| !r.text.is_empty()) {
                 let n = utf16_len(&r.text);
-                chars.push(pub_write::CharSpan {
+                out.chars.push(pub_write::CharSpan {
                     start: at,
                     end: at + n + usize::from(uniform),
                     format: pub_write::CharFormat {
@@ -640,7 +706,7 @@ fn format_spans(
             if len == 0 {
                 // An empty paragraph: only its break carries the style.
                 let r = &runs[0];
-                chars.push(pub_write::CharSpan {
+                out.chars.push(pub_write::CharSpan {
                     start: pos,
                     end: pos + 1,
                     format: pub_write::CharFormat {
@@ -655,7 +721,7 @@ fn format_spans(
                     },
                 });
             }
-            aligns.push(pub_write::ParaSpan {
+            out.paras.push(pub_write::ParaSpan {
                 start: pos,
                 end: pos + len + 1,
                 align: para_align(p.align),
@@ -663,12 +729,17 @@ fn format_spans(
             });
             // List items are written for list paragraphs, paragraphs with indents, and
             // paragraphs that were in a list or had indents (the same position from the
-            // start or from the end); other paragraphs keep whatever they have.
+            // start or from the end) or whose style has them; other paragraphs keep
+            // whatever they have.
             let from_end = paras.len() - 1 - i;
             let was = before.get(i).is_some_and(has_list_state)
                 || from_end < before.len() && has_list_state(&before[before.len() - 1 - from_end]);
-            if has_list_state(p) || was {
-                lists.push(pub_write::ListSpan {
+            let style_has = resolved.list.is_some() || resolved.indents != crate::model::ParaIndents::default();
+            if resolved.list.is_some() && p.list.is_none() {
+                out.list_removed_from_style = true;
+            }
+            if has_list_state(p) || was || style_has {
+                out.lists.push(pub_write::ListSpan {
                     start: pos,
                     end: pos + len + 1,
                     list: p.list.clone(),
@@ -678,7 +749,7 @@ fn format_spans(
         }
         pos += len + 1;
     }
-    (chars, aligns, lists)
+    out
 }
 
 /// The distinct colours of a paragraph's text.
@@ -894,6 +965,7 @@ impl SaveSource {
             units,
             tables,
             counter_bumped: false,
+            sheet_in_file: !source.styles.is_empty(),
         }
     }
 
@@ -919,6 +991,10 @@ impl SaveSource {
         for (page, editor_page) in model.pages.iter_mut().zip(&doc.pages) {
             page.id = editor_page.id;
         }
+        // A new publication starts with the built-in styles; a style the user changed or added
+        // shows as a difference from them (the blank's own style sheet is not the baseline,
+        // its list styles differ in small ways).
+        model.styles = crate::styles::default_styles();
         // The blank's master A is the editor's first master.
         for (m, editor_master) in model.masters.iter_mut().zip(&doc.masters) {
             m.uid = editor_master.uid;
@@ -1305,7 +1381,10 @@ impl SaveSource {
     }
 
     fn plan_effective(&self, doc: &Document) -> SavePlan {
-        let mut plan = SavePlan::default();
+        let mut plan = SavePlan {
+            sheet_now: doc.styles.clone(),
+            ..SavePlan::default()
+        };
         let mut unsupported = Unsupported::default();
         let base = &self.baseline;
 
@@ -1336,6 +1415,7 @@ impl SaveSource {
             self.plan_surface(bp, cp, bp_index, cp_index, &mut plan, &mut unsupported, &mut text_units);
         }
         self.plan_master_surfaces(doc, &mut plan, &mut unsupported, &mut text_units);
+        self.plan_styles(doc, &mut plan, &mut unsupported);
         // Chains: the file's links (items 39/40 of each frame) cannot be rewritten yet, so a
         // chain that lost a frame (deleted, or on a deleted page) or changed in any other
         // way is reported, never silently written differently.
@@ -1365,13 +1445,18 @@ impl SaveSource {
             let same_text = before_text == after_text;
             let flags = changed_flags(&before, &after);
             if flags.iter().any(|&c| c) {
-                let (chars, paras, lists) = format_spans(&before, &after, &flags);
+                let f = format_spans(&before, &after, &flags, &doc.styles);
+                if f.list_removed_from_style {
+                    unsupported.add(STYLE_LIST_UNSUPPORTED);
+                }
                 plan.formats.push(FormatChange {
                     story_index: unit.story_index,
                     table: None,
-                    chars,
-                    paras,
-                    lists,
+                    chars: f.chars,
+                    paras: f.paras,
+                    lists: f.lists,
+                    styled: f.styled,
+                    bases: f.bases,
                 });
             }
             if !same_text {
@@ -1393,6 +1478,7 @@ impl SaveSource {
             }
         }
         plan.unsupported = unsupported.into_list();
+        plan.sheet_now = Vec::new();
         plan
     }
 
@@ -1502,6 +1588,90 @@ impl SaveSource {
             };
             self.diff_shape(bs, cs, link, plan, unsupported, text_units);
         }
+    }
+
+    /// Named text styles (spec 6.3.2): when the style sheet changed (styles added, changed,
+    /// renamed, re-based or deleted) it is written (`plan.styles`); the paragraphs' styles
+    /// are written with the formatting of the paragraphs that changed. What the file cannot
+    /// hold is reported: bullets or numbering that a style would have to carry, and a file
+    /// that has no style sheet at all.
+    fn plan_styles(&self, doc: &Document, plan: &mut SavePlan, unsupported: &mut Unsupported) {
+        let (old, new) = (&self.baseline.styles, &doc.styles);
+        if old == new {
+            return;
+        }
+        if !self.sheet_in_file {
+            unsupported.add(STYLE_SHEET_UNSUPPORTED);
+            return;
+        }
+        if new.first().map(|s| s.id) != Some(crate::styles::NORMAL)
+            || old.first().map(|s| s.id) != Some(crate::styles::NORMAL)
+        {
+            unsupported.add(STYLE_SHEET_ODD);
+            return;
+        }
+        use crate::styles::{resolve, Style};
+        use pf::styles::*;
+        let index_of = |id: crate::styles::StyleId| new.iter().position(|s| s.id == id);
+        // The style of the file that `s` is, when it is one (same id, same kind).
+        let old_of = |s: &Style| -> Option<usize> {
+            old.iter().position(|o| o.id == s.id && o.builtin == s.builtin)
+        };
+        let mut outs = Vec::with_capacity(new.len());
+        for (j, s) in new.iter().enumerate() {
+            let look = style_look(&resolve(new, s.id));
+            let oi = old_of(s);
+            let was = oi.map(|k| style_look(&resolve(old, old[k].id)));
+            let base = s.base.and_then(index_of).filter(|&b| b != j);
+            // What the sheet entries will carry for the list of this style: new styles copy
+            // their base's (Normal's) entries and the file's own entries stay.
+            let want_list = resolve(new, s.id).list;
+            let have_list = match oi {
+                Some(k) => resolve(old, old[k].id).list,
+                None => resolve(new, new[base.unwrap_or(0)].id).list,
+            };
+            if want_list != have_list {
+                unsupported.add(STYLE_LIST_UNSUPPORTED);
+            }
+            let mut own_char = Vec::new();
+            for (on, id) in [
+                (s.font.is_some(), OWN_FONT),
+                (s.size_pt.is_some(), OWN_SIZE),
+                (s.bold.is_some(), OWN_BOLD),
+                (s.italic.is_some(), OWN_ITALIC),
+                (s.underline.is_some(), OWN_UNDERLINE),
+                (s.color.is_some(), OWN_COLOR),
+            ] {
+                if on {
+                    own_char.push(id);
+                }
+            }
+            let mut own_para = Vec::new();
+            for (on, id) in [
+                (s.align.is_some(), OWN_ALIGN),
+                (s.before_pt.is_some(), OWN_BEFORE),
+                (s.after_pt.is_some(), OWN_AFTER),
+                (s.line.is_some(), OWN_LINE),
+                (s.left_pt.is_some(), OWN_LEFT),
+                (s.first_line_pt.is_some(), OWN_FIRST),
+                (s.right_pt.is_some(), OWN_RIGHT),
+            ] {
+                if on {
+                    own_para.push(id);
+                }
+            }
+            outs.push(pub_write::StyleOut {
+                old: oi,
+                name: s.name.clone(),
+                base,
+                next: index_of(s.next).unwrap_or(j),
+                look,
+                was,
+                own_char,
+                own_para,
+            });
+        }
+        plan.styles = Some(StyleSheetChange { styles: outs });
     }
 
     /// Master page changes (spec 4T.8 to 4T.12): masters added, deleted and renamed, the
@@ -2036,13 +2206,15 @@ impl SaveSource {
             .flat_map(|(x, y)| changed_flags(&x.paragraphs, &y.paragraphs))
             .collect();
         if flags.iter().any(|&c| c) {
-            let (chars, paras, _) = format_spans(&bp, &ap, &flags);
+            let f = format_spans(&bp, &ap, &flags, &plan.sheet_now);
             plan.formats.push(FormatChange {
                 story_index,
                 table: Some(id),
-                chars,
-                paras,
+                chars: f.chars,
+                paras: f.paras,
                 lists: Vec::new(),
+                styled: f.styled,
+                bases: f.bases,
             });
         }
         if bt != at {
@@ -2116,6 +2288,7 @@ impl SaveSource {
         let rebased = self.rebased(doc);
         let eff = self.without_blocked_duplicates(&rebased).0;
         let doc = &*eff;
+        let model_styles = doc.styles.clone();
         let mut bytes: Vec<u8> = self.original.as_ref().clone();
         for c in &plan.picture_changes {
             let source = pub_write::PictureSource {
@@ -2158,6 +2331,12 @@ impl SaveSource {
                 to_u32(f.rect.h)?,
             )?;
         }
+        // The style sheet goes first: it renumbers the paragraphs' styles in the whole file, so
+        // everything below (copied paragraph records, formatting on top of a style) sees the
+        // final numbers.
+        if let Some(sheet) = &plan.styles {
+            bytes = pub_write::set_style_sheet(&bytes, &sheet.styles)?;
+        }
         for s in &plan.stories {
             bytes = pub_write::set_story_text_with_fields(&bytes, s.story_index, &s.text, &s.fields)?;
         }
@@ -2165,9 +2344,12 @@ impl SaveSource {
             bytes = pub_write::set_table_text(&bytes, t.story_index, &t.cells)?;
         }
         for f in &plan.formats {
-            bytes = pub_write::set_story_format(&bytes, f.story_index, &f.chars, &f.paras)?;
+            if !f.styled.is_empty() {
+                bytes = pub_write::set_paragraph_styles(&bytes, f.story_index, &f.styled)?;
+            }
+            bytes = pub_write::set_story_format_based(&bytes, f.story_index, &f.chars, &f.paras, &f.bases)?;
             if !f.lists.is_empty() {
-                bytes = pub_write::set_story_lists(&bytes, f.story_index, &f.lists)?;
+                bytes = pub_write::set_story_lists_based(&bytes, f.story_index, &f.lists, &f.bases)?;
             }
         }
         for o in &plan.orders {
@@ -2359,10 +2541,13 @@ impl SaveSource {
                 }
                 if b.paragraphs.iter().any(|p| !is_plain_para(p)) {
                     let flags = vec![true; b.paragraphs.len()];
-                    let (chars, paras, lists) = format_spans(&[], &b.paragraphs, &flags);
-                    bytes = pub_write::set_story_format(&bytes, story_index, &chars, &paras)?;
-                    if !lists.is_empty() {
-                        bytes = pub_write::set_story_lists(&bytes, story_index, &lists)?;
+                    let f = format_spans(&[], &b.paragraphs, &flags, &model_styles);
+                    if f.styled.iter().any(|s| s.style != 0) {
+                        bytes = pub_write::set_paragraph_styles(&bytes, story_index, &f.styled)?;
+                    }
+                    bytes = pub_write::set_story_format_based(&bytes, story_index, &f.chars, &f.paras, &f.bases)?;
+                    if !f.lists.is_empty() {
+                        bytes = pub_write::set_story_lists_based(&bytes, story_index, &f.lists, &f.bases)?;
                     }
                 }
             }
@@ -3079,6 +3264,9 @@ fn table_parts(s: &Shape) -> Result<TableParts, &'static str> {
     if cells.iter().any(|c| c.merged) {
         return Err("tables with merged cells");
     }
+    if cells.iter().flat_map(|c| &c.paragraphs).any(|p| p.style != crate::styles::NORMAL) {
+        return Err("named text styles in new or rebuilt tables");
+    }
     if cells
         .iter()
         .any(|c| c.margins_emu != [TableCell::DEFAULT_MARGIN_EMU; 4])
@@ -3159,8 +3347,8 @@ fn write_table_format(
         .and_then(|s| s.story)
         .and_then(|n| numbers.iter().position(|&x| x == n))
         .ok_or_else(|| SaveError::Verify("the table has no story".into()))?;
-    let (chars, paras, _) = format_spans(&[], paragraphs, &flags);
-    Ok(pub_write::set_story_format(&bytes, story_index, &chars, &paras)?)
+    let f = format_spans(&[], paragraphs, &flags, &[]);
+    Ok(pub_write::set_story_format(&bytes, story_index, &f.chars, &f.paras)?)
 }
 
 fn picture_kind(f: PictureFormat) -> Option<pub_write::PictureKind> {
@@ -3227,7 +3415,8 @@ fn new_picture(s: &Shape, page_index: usize, seq: usize) -> Result<NewPicture, &
 /// A paragraph with no formatting beyond the editor's defaults (what a new box starts with).
 fn is_plain_para(p: &Paragraph) -> bool {
     let d = Run::plain("");
-    p.align == Align::Left
+    p.style == crate::styles::NORMAL
+        && p.align == Align::Left
         && p.spacing == ParaSpacing::default()
         && p.list.is_none()
         && p.indents == crate::model::ParaIndents::default()
@@ -3305,6 +3494,16 @@ fn baseline_shape_mut(doc: &mut Document, id: ShapeId) -> Option<&mut Shape> {
 
 #[derive(Default)]
 struct Unsupported(Vec<String>);
+
+/// What the save reports when a style with bullets or numbering would have to be written.
+pub const STYLE_LIST_UNSUPPORTED: &str =
+    "bullets or numbering in a named text style (new or changed styles, or taking a style's bullets off a paragraph)";
+
+/// What the save reports when the file has no style sheet to write into.
+pub const STYLE_SHEET_UNSUPPORTED: &str = "named text styles in a file that has no style sheet";
+
+/// What the save reports for a style sheet it cannot express.
+pub const STYLE_SHEET_ODD: &str = "named text styles whose sheet is not in the usual order (Normal first)";
 
 /// What the save reports when a linked text box was deleted.
 const LINKED_DELETE: &str = "changes to linked text boxes (deleting a linked text box)";

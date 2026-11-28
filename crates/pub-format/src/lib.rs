@@ -9,6 +9,7 @@ use escher::unrotated_frame;
 pub mod items;
 pub mod list;
 mod quill;
+pub mod styles;
 
 use serde::{Deserialize, Serialize};
 use std::io::{Cursor, Read, Seek};
@@ -23,6 +24,7 @@ pub use list::{
     bullet_display_char, is_symbol_font, line_starts, symbol_unicode, list_labels, list_labels_for, number_text, LineStarts, ListInfo,
     ListType, ParaIndents,
 };
+pub use styles::StyleDef;
 pub use quill::{Alignment, Field, Frame, LineSpacing, ParaSpacing, Paragraph, Script, TextRun};
 
 const KIND_PAGE: u16 = 67;
@@ -93,6 +95,9 @@ pub struct Document {
     pub masters: Vec<MasterPage>,
     /// Page-number sections (spec 4T.4); empty = one Arabic section starting at 1.
     pub sections: Vec<Section>,
+    /// The style sheet (`STSH` 0, 1, 2); empty when the file has none. A paragraph's
+    /// [`Paragraph::style`] indexes this list.
+    pub styles: Vec<StyleDef>,
 }
 
 /// A master page (spec 4T): shapes drawn behind the shapes of every page that uses it.
@@ -799,6 +804,7 @@ pub fn assemble(streams: &Streams) -> Result<Document, PubError> {
         shapes_without_anchor: escher.anchorless,
         masters,
         sections: sections(&contents)?,
+        styles: quill.styles,
     })
 }
 
@@ -828,6 +834,7 @@ fn attach_columns(
         shapes_without_anchor: 0,
         masters: Vec::new(),
         sections: Vec::new(),
+        styles: Vec::new(),
     };
     let (mut mapped, mut unmapped) = (0, 0);
     for chain in doc.chains() {

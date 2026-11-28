@@ -714,6 +714,133 @@ pub fn set_story_lists(input: &[u8], story_index: usize, spans: &[ListSpan]) -> 
     install_quill(input, &quill)
 }
 
+/// What a named style gives: its resolved values (research 2026-11-28).
+#[derive(Debug, Clone, PartialEq)]
+pub struct StyleLook {
+    pub font: String,
+    pub size_pt: f32,
+    pub bold: bool,
+    pub italic: bool,
+    pub underline: bool,
+    pub color: [u8; 3],
+    pub align: ParaAlign,
+    pub before_pt: f32,
+    pub after_pt: f32,
+    /// `None` = a line spacing the model does not know; the file's is kept.
+    pub line: Option<LineRule>,
+    pub left_pt: f32,
+    pub first_pt: f32,
+    pub right_pt: f32,
+}
+
+/// One style of the sheet to write ([`set_style_sheet`]), in the final order (index 0 is Normal).
+#[derive(Debug, Clone, PartialEq)]
+pub struct StyleOut {
+    /// Index of the style in the opened file's sheet; `None` = a new style.
+    pub old: Option<usize>,
+    /// The name of a style the user made (built-in names are not stored).
+    pub name: String,
+    /// Final index of the base style and of the next style.
+    pub base: Option<usize>,
+    pub next: usize,
+    /// The look the style must have, and the look the file's entries give now (`old` only).
+    pub look: StyleLook,
+    pub was: Option<StyleLook>,
+    /// Ids of the character and paragraph properties the style sets itself (they differ from
+    /// its base); ignored for a style with no base.
+    pub own_char: Vec<u16>,
+    pub own_para: Vec<u16>,
+}
+
+/// Write the style sheet (`STSH` 0, 1, 2) so that it holds exactly `styles`: styles added,
+/// deleted, renamed, re-based or changed; every paragraph's style item is renumbered
+/// (paragraphs of a deleted style become Normal). Bullets and numbering of a style are not
+/// written. Text and the other formatting do not change.
+pub fn set_style_sheet(input: &[u8], styles: &[StyleOut]) -> Result<Vec<u8>> {
+    let streams = Streams::from_cfb(input)?;
+    let quill = quill::set_style_sheet(&streams.quill, styles)?;
+    install_quill(input, &quill)
+}
+
+/// A paragraph `[start, end)` (UTF-16 units of the story, including its break) in the style
+/// with this index (0 = Normal).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ParaStyleSpan {
+    pub start: usize,
+    pub end: usize,
+    pub style: u32,
+}
+
+/// Put paragraphs in their named styles (the style item of their paragraph records).
+pub fn set_paragraph_styles(
+    input: &[u8],
+    story_index: usize,
+    spans: &[ParaStyleSpan],
+) -> Result<Vec<u8>> {
+    let doc = pub_format::read_bytes(input)?;
+    if story_index >= doc.stories.len() {
+        return Err(WriteError::NoSuchStory {
+            index: story_index,
+            count: doc.stories.len(),
+        });
+    }
+    let streams = Streams::from_cfb(input)?;
+    let quill = quill::set_paragraph_styles(&streams.quill, story_index, spans)?;
+    install_quill(input, &quill)
+}
+
+/// The style of a paragraph `[start, end)` (UTF-16 units of the story), for the formatting
+/// functions: what the paragraph gets from its style, so only differences are written.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ParaBase {
+    pub start: usize,
+    pub end: usize,
+    pub look: StyleLook,
+    /// The style's bullets or numbering.
+    pub list: Option<pub_format::ListInfo>,
+    /// The paragraph was put in another style: items equal to the style's are removed.
+    pub restyled: bool,
+}
+
+/// [`set_story_format`] where each paragraph in `bases` is formatted on top of its style.
+pub fn set_story_format_based(
+    input: &[u8],
+    story_index: usize,
+    chars: &[CharSpan],
+    paras: &[ParaSpan],
+    bases: &[ParaBase],
+) -> Result<Vec<u8>> {
+    let doc = pub_format::read_bytes(input)?;
+    if story_index >= doc.stories.len() {
+        return Err(WriteError::NoSuchStory {
+            index: story_index,
+            count: doc.stories.len(),
+        });
+    }
+    let streams = Streams::from_cfb(input)?;
+    let quill = quill::set_story_format_based(&streams.quill, story_index, chars, paras, bases)?;
+    install_quill(input, &quill)
+}
+
+/// [`set_story_lists`] where each paragraph in `bases` is formatted on top of its style.
+pub fn set_story_lists_based(
+    input: &[u8],
+    story_index: usize,
+    spans: &[ListSpan],
+    bases: &[ParaBase],
+) -> Result<Vec<u8>> {
+    let doc = pub_format::read_bytes(input)?;
+    if story_index >= doc.stories.len() {
+        return Err(WriteError::NoSuchStory {
+            index: story_index,
+            count: doc.stories.len(),
+        });
+    }
+    let streams = Streams::from_cfb(input)?;
+    let quill = quill::set_story_lists_based(&streams.quill, story_index, spans, bases)?;
+    install_quill(input, &quill)
+}
+
 /// Replace the text of story `story_index` by explicit paragraphs, each made of runs that
 /// reference the story's original property records (see [`story_records`]). The page count
 /// of the character/paragraph formatting tables must not change.
