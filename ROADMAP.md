@@ -29,7 +29,7 @@ for our own sample files; open only files you made yourself in Publisher. Never 
 
 ## Where we are
 
-**Status: version 0.2.5 is released (public GitHub release, signed updates). Overall about 10% of the 742 catalogued Publisher 2021 features** (48 done, 55 partly done, counted at half; see [`docs/FEATURES.md`](docs/FEATURES.md)). KernPage already opens, edits and saves real `.pub` files, so the everyday basics are there; counting every feature one by one is deliberately strict, which is why the percentage is low. The area percentages below are rough estimates of the main file-reading, saving and look-and-feel work. **Next up:** master pages (headers, footers, page numbers), styles, text box margins and autofit, more of the greyed-out ribbon commands, then more 0.x releases.
+**Status: version 0.2.6 is released (public GitHub release, signed updates). Overall about 10% of the 742 catalogued Publisher 2021 features** (48 done, 55 partly done, counted at half; see [`docs/FEATURES.md`](docs/FEATURES.md)). KernPage already opens, edits and saves real `.pub` files, so the everyday basics are there; counting every feature one by one is deliberately strict, which is why the percentage is low. The area percentages below are rough estimates of the main file-reading, saving and look-and-feel work. **Next up:** text box margins and autofit, more of the greyed-out ribbon commands, then more 0.x releases.
 
 | Area | Done | Summary |
 |---|---|---|
@@ -63,9 +63,9 @@ for our own sample files; open only files you made yourself in Publisher. Never 
 | Document save counter | ✅ | |
 | Insert, replace and delete pictures | ✅ | Linked pictures and cropping 🔬 |
 | Insert tables; add/delete rows and columns; resize | ✅ | Merge and split cells 🔬, borders and shading 🔬 |
-| Master pages (headers, footers, page numbers) | 🟡 | Shown, printed and kept when saving (0.2.0); editing them is 🔬, high priority |
+| Master pages (headers, footers, page numbers) | ✅ | Editing released in 0.2.5; two-page masters not yet saved to `.pub` |
 | Bullets and numbering | ✅ | Bullet picker, numbering styles, indent buttons |
-| Styles (apply, create, edit) | 🔬 | |
+| Styles (apply, create, edit) | ✅ | Released in 0.2.6; bullets inside styles and styles in new tables not yet saved to `.pub` |
 | Linking text boxes (create and break links), text overflow | 🟡 | Linked text flows between frames and shows overflow marks; see FEATURES.md for what is left |
 | Text box margins, vertical alignment, text direction, autofit | 🔬 | |
 | Colour schemes and font schemes (apply) | 🔬 | |
@@ -166,7 +166,7 @@ These ideas are catalogued, with issues, in the "Beyond Publisher" and "Launcher
 
 ## Releases
 
-**0.2.5 is released** on [GitHub](https://github.com/jmitchell238/KernPage/releases/latest): master pages, headers and footers, and page numbers, saved in .pub and .kern files ([`docs/release-notes/0.2.5.md`](docs/release-notes/0.2.5.md)). 0.2.4 brought print preview, print layouts (copies or pages per sheet, booklets) and two-sided printing ([`docs/release-notes/0.2.4.md`](docs/release-notes/0.2.4.md)). 0.2.3 brought one bar at the top of the window and a new File screen ([`docs/release-notes/0.2.3.md`](docs/release-notes/0.2.3.md)). Before that, 0.2.2 fixed desktop shortcuts after updates and brought a sharper ribbon, a backup interface font and the new logo ([`docs/release-notes/0.2.2.md`](docs/release-notes/0.2.2.md)).
+**0.2.6 is released** on [GitHub](https://github.com/jmitchell238/KernPage/releases/latest): text styles (apply, create, change, rename, delete, import), saved in .pub and .kern files ([`docs/release-notes/0.2.6.md`](docs/release-notes/0.2.6.md)). 0.2.5 brought master pages, headers and footers, and page numbers ([`docs/release-notes/0.2.5.md`](docs/release-notes/0.2.5.md)). 0.2.4 brought print preview, print layouts (copies or pages per sheet, booklets) and two-sided printing ([`docs/release-notes/0.2.4.md`](docs/release-notes/0.2.4.md)). 0.2.3 brought one bar at the top of the window and a new File screen ([`docs/release-notes/0.2.3.md`](docs/release-notes/0.2.3.md)). Before that, 0.2.2 fixed desktop shortcuts after updates and brought a sharper ribbon, a backup interface font and the new logo ([`docs/release-notes/0.2.2.md`](docs/release-notes/0.2.2.md)).
 
 0.2.1 moved KernPage to the GPL-3.0 licence (with a contributor licence agreement, see [CLA.md](CLA.md)) and to the fonts that come with Windows for its own text. Versions up to and including 0.2.0 stay available under MIT OR Apache-2.0 at the `v0.2.0` tag. See [`docs/release-notes/0.2.1.md`](docs/release-notes/0.2.1.md).
 

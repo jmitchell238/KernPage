@@ -59,10 +59,10 @@ KernPage is an independent project. It is not affiliated with, endorsed by or sp
 - **KernPage Launcher**, a small companion program that opens KernPage and your recent files, checks
   for signed updates and can go back to an older version.
 
-- Master pages and page numbers from opened files are shown, printed and kept when you save
-  (editing master pages comes later).
+- Master pages (headers, footers, page numbers) and text styles: create, edit and apply them, and
+  save them in `.pub` and `.kern` files.
 
-**Not there yet:** editing master pages, styles, text box margins and autofit, spell check, data-driven publishing (the Data tab is shown as a mock-up), more templates, fill effects, Package for Printing, and many ribbon commands that are shown greyed out. Every feature we track
+**Not there yet:** text box margins and autofit, spell check, data-driven publishing (the Data tab is shown as a mock-up), more templates, fill effects, Package for Printing, and many ribbon commands that are shown greyed out. Every feature we track
 is listed in [docs/FEATURES.md](docs/FEATURES.md), and [ROADMAP.md](ROADMAP.md) shows the plan.
 
 ## Screenshots
@@ -133,7 +133,7 @@ To regenerate the sample newsletter: `cargo run -p kernpage-core --example make_
 
 ## Project status
 
-Early development: version 0.2.5 is released (see the [latest release](https://github.com/jmitchell238/KernPage/releases/latest) and [docs/release-notes/0.2.5.md](docs/release-notes/0.2.5.md)). See
+Early development: version 0.2.6 is released (see the [latest release](https://github.com/jmitchell238/KernPage/releases/latest) and [docs/release-notes/0.2.6.md](docs/release-notes/0.2.6.md)). See
 [ROADMAP.md](ROADMAP.md) for what is done and what is next, and [docs/FEATURES.md](docs/FEATURES.md)
 for the feature-by-feature list. Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
 Security reports: [SECURITY.md](SECURITY.md). Privacy: [PRIVACY.md](PRIVACY.md).
