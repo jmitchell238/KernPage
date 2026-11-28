@@ -414,42 +414,174 @@ fn a_blank_publication_has_the_36_builtin_styles_and_text_is_in_normal() {
 }
 
 #[kernpage_samples::test]
-fn an_untouched_pub_saves_as_before_and_a_style_change_is_reported() {
+fn an_untouched_pub_saves_as_before() {
     let (source, e, bytes) = open_pub("gen/formatting.pub").unwrap();
     let plan = source.plan(e.doc());
     assert!(plan.unsupported.is_empty(), "{:?}", plan.unsupported);
     let (out, plan) = source.build(e.doc()).unwrap();
     assert!(plan.unsupported.is_empty());
     assert_eq!(out.len(), bytes.len());
+    assert!(plan.styles.is_none());
+}
 
-    let says = |source: &SaveSource, e: &Editor| {
-        source.plan(e.doc()).unsupported.iter().any(|u| u == kernpage_core::save::STYLES_UNSUPPORTED)
-    };
-    // A new style.
-    let (source, mut e, _) = open_pub("gen/formatting.pub").unwrap();
-    new_style(&mut e, "Quote", None, |_| {});
-    assert!(says(&source, &e));
-    // A built-in changed.
-    let (source, mut e, _) = open_pub("gen/formatting.pub").unwrap();
-    let mut s = e.doc().styles[0].clone();
-    s.size_pt = Some(11.0);
-    e.execute(Command::ModifyStyle { style: s }).unwrap();
-    assert!(says(&source, &e));
-    // A style applied to a paragraph.
-    let (source, mut e, _) = open_pub("gen/formatting.pub").unwrap();
-    let h1 = id_of(&e, "Heading 1");
-    let (page, shape) = e
-        .doc()
+/// Save `e` through `source`, check nothing is reported, and read the file back as a document.
+fn save_and_reopen(source: &SaveSource, e: &Editor) -> (Document, Vec<u8>) {
+    let (out, plan) = source.build(e.doc()).unwrap();
+    assert!(plan.unsupported.is_empty(), "{:?}", plan.unsupported);
+    let src = pub_format::read_bytes(&out).unwrap();
+    let breaks = pub2pdf::chain_breaks(&src, &pub2pdf::Options::default());
+    (from_pub_flowed("t.pub", &src, &breaks), out)
+}
+
+/// Every paragraph of a document as (style name, paragraph with the style cleared), in order.
+fn named_paragraphs(d: &Document) -> Vec<(String, Paragraph)> {
+    styles::paragraphs_of(d)
+        .map(|p| {
+            let name = d.styles.iter().find(|s| s.id == p.style).map_or("?".to_owned(), |s| s.name.clone());
+            let mut q = kernpage_core::text::canonical(std::slice::from_ref(p)).remove(0);
+            q.style = NORMAL;
+            (name, q)
+        })
+        .collect()
+}
+
+/// The styles of two documents agree: same names in the same order, same resolved looks, same
+/// base and next names.
+fn assert_same_sheet(a: &Document, b: &Document) {
+    let names = |d: &Document| d.styles.iter().map(|s| s.name.clone()).collect::<Vec<_>>();
+    assert_eq!(names(a), names(b));
+    let name_of = |d: &Document, id: StyleId| d.styles.iter().find(|s| s.id == id).map(|s| s.name.clone());
+    for (x, y) in a.styles.iter().zip(&b.styles) {
+        assert_eq!(styles::resolve(&a.styles, x.id), styles::resolve(&b.styles, y.id), "{}", x.name);
+        assert_eq!(x.base.and_then(|i| name_of(a, i)), y.base.and_then(|i| name_of(b, i)), "base of {}", x.name);
+        assert_eq!(name_of(a, x.next), name_of(b, y.next), "next of {}", x.name);
+    }
+}
+
+fn first_text_box(e: &Editor) -> (usize, u64) {
+    e.doc()
         .pages
         .iter()
         .enumerate()
         .find_map(|(i, p)| p.shapes.iter().find(|s| s.is_text_box()).map(|s| (i, s.id)))
-        .unwrap();
-    e.execute(Command::ApplyStyle { page, id: shape, cell: None, range: 0..0, style: h1 }).unwrap();
-    assert!(says(&source, &e));
-    // ... and undoing it brings the file back to saveable.
-    e.undo();
-    assert!(!says(&source, &e));
+        .unwrap()
+}
+
+/// The same checks after one kind of edit: nothing reported, the sheet and the paragraphs
+/// come back the same.
+fn check_saves(source: &SaveSource, e: &Editor) -> Document {
+    let (back, _) = save_and_reopen(source, e);
+    assert_same_sheet(e.doc(), &back);
+    assert_eq!(named_paragraphs(e.doc()), named_paragraphs(&back));
+    back
+}
+
+const SHEET_FILES: [&str; 9] = [
+    "gen/formatting.pub",
+    "gen/bulletin.pub",
+    "styles/f4-apply-then-direct-par.pub",
+    "styles/b2-apply-custom.pub",
+    "two-boxes.pub",
+    "styles/base-text.pub",
+    "styles/a3-add-child.pub",
+    "styles/b2c-apply-child.pub",
+    "styles/h1-all-36-styles-applied.pub",
+];
+
+#[test]
+fn applying_styles_is_saved_and_reopened() {
+    for rel in SHEET_FILES {
+        let Some((source, mut e, _)) = open_pub(rel) else {
+            println!("skipped: {rel}");
+            continue;
+        };
+        let (page, id) = first_text_box(&e);
+        let h1 = id_of(&e, "Heading 1");
+        e.execute(Command::ApplyStyle { page, id, cell: None, range: 0..0, style: h1 }).unwrap();
+        let back = check_saves(&source, &e);
+        let first = styles::paragraphs_of(&back).next().unwrap();
+        assert_eq!(back.styles.iter().find(|s| s.id == first.style).unwrap().name, "Heading 1", "{rel}");
+        // and back to Normal
+        e.execute(Command::ApplyStyle { page, id, cell: None, range: 0..0, style: NORMAL }).unwrap();
+        check_saves(&source, &e);
+    }
+}
+
+#[test]
+fn new_modified_renamed_and_deleted_styles_are_saved_and_reopened() {
+    for rel in SHEET_FILES {
+        let Some((source, mut e, _)) = open_pub(rel) else {
+            println!("skipped: {rel}");
+            continue;
+        };
+        let (page, id) = first_text_box(&e);
+        // add two styles (the second based on the first), apply the second
+        let a = new_style(&mut e, "Quote", Some(NORMAL), |s| {
+            s.size_pt = Some(15.0);
+            s.italic = Some(true);
+            s.font = Some("Georgia".into());
+            s.color = Some(kernpage_core::Rgb(0x20, 0x40, 0x90));
+            s.align = Some(Align::Center);
+            s.after_pt = Some(11.0);
+        });
+        let b = new_style(&mut e, "Quote Bold", Some(a), |s| s.bold = Some(true));
+        e.execute(Command::ApplyStyle { page, id, cell: None, range: 0..0, style: b }).unwrap();
+        let back = check_saves(&source, &e);
+        assert_eq!(back.styles.len(), e.doc().styles.len());
+        // a built-in changes
+        let h2 = id_of(&e, "Heading 2");
+        let mut s = e.doc().styles.iter().find(|s| s.id == h2).unwrap().clone();
+        s.size_pt = Some(23.0);
+        s.bold = Some(true);
+        e.execute(Command::ModifyStyle { style: s }).unwrap();
+        check_saves(&source, &e);
+        // the base changes: the child follows
+        let mut q = e.doc().styles.iter().find(|s| s.id == a).unwrap().clone();
+        q.size_pt = Some(19.0);
+        e.execute(Command::ModifyStyle { style: q }).unwrap();
+        check_saves(&source, &e);
+        // renamed to a longer name
+        e.execute(Command::RenameStyle { style: a, name: "Block quotation, indented".into() }).unwrap();
+        check_saves(&source, &e);
+        // the base is deleted while paragraphs use the child
+        e.execute(Command::DeleteStyle { style: a }).unwrap();
+        let back = check_saves(&source, &e);
+        assert!(back.styles.iter().all(|s| s.name != "Block quotation, indented"));
+        // the style the paragraph is in is deleted too
+        e.execute(Command::DeleteStyle { style: b }).unwrap();
+        check_saves(&source, &e);
+    }
+}
+
+#[test]
+fn a_built_in_style_that_paragraphs_use_can_be_deleted() {
+    let Some((source, mut e, _)) = open_pub("styles/h1-all-36-styles-applied.pub") else {
+        println!("skipped: styles/h1-all-36-styles-applied.pub");
+        return;
+    };
+    let h1 = id_of(&e, "Heading 1");
+    e.execute(Command::DeleteStyle { style: h1 }).unwrap();
+    let back = check_saves(&source, &e);
+    assert_eq!(back.styles.len(), 35);
+}
+
+#[test]
+fn a_style_with_a_list_is_reported() {
+    let (source, mut e, _) = open_pub("gen/formatting.pub").unwrap();
+    let id = new_style(&mut e, "Bulleted", None, |s| {
+        s.list = Some(pub_format::ListInfo {
+            kind: pub_format::ListType::Bullet,
+            bullet_char: 183,
+            bullet_font: "Symbol".into(),
+            bullet_size_pt: Some(10.0),
+            separator: 3,
+            start: 1,
+            list_indent_pt: 10.8,
+        });
+    });
+    let _ = id;
+    let plan = source.plan(e.doc());
+    assert!(plan.unsupported.iter().any(|u| u == kernpage_core::save::STYLE_LIST_UNSUPPORTED), "{:?}", plan.unsupported);
 }
 
 /// More files, when `KERNPAGE_EXTRA_SAMPLES` has them (research 2026-11-28 style samples under
@@ -519,4 +651,114 @@ fn write_the_screenshot_document() {
     let mut d = e.doc().clone();
     d.pages[0].shapes[0].rect = Rect::new(914_400, 914_400, 5_486_400, 4_114_800);
     std::fs::write(path, write_kern(&d).unwrap()).unwrap();
+}
+
+/// Writes the files that research 2026-11-28 `verify/` opens in Publisher 2021 through COM.
+/// `KERNPAGE_STYLE_VERIFY_OUT` names the folder; the test does nothing without it.
+#[test]
+#[ignore = "writes files for the Publisher check"]
+fn write_the_publisher_verification_files() {
+    let Some(out) = std::env::var_os("KERNPAGE_STYLE_VERIFY_OUT") else { return };
+    let out = std::path::PathBuf::from(out);
+    std::fs::create_dir_all(&out).unwrap();
+    let save = |name: &str, source: &SaveSource, e: &Editor| {
+        let (bytes, plan) = source.build(e.doc()).unwrap();
+        assert!(plan.unsupported.is_empty(), "{name}: {:?}", plan.unsupported);
+        std::fs::write(out.join(format!("{name}.pub")), bytes).unwrap();
+    };
+    let apply_to = |e: &mut Editor, k: usize, style: StyleId| {
+        let (page, id) = first_text_box(e);
+        // paragraph k of "First paragraph\nSecond paragraph\nThird paragraph"
+        let starts = [0usize, 16, 33];
+        let r = starts[k]..starts[k];
+        e.execute(Command::ApplyStyle { page, id, cell: None, range: r, style }).unwrap();
+    };
+    let modify = |e: &mut Editor, name: &str, f: &dyn Fn(&mut Style)| {
+        let id = id_of(e, name);
+        let mut s = e.doc().styles.iter().find(|s| s.id == id).unwrap().clone();
+        f(&mut s);
+        e.execute(Command::ModifyStyle { style: s }).unwrap();
+    };
+
+    // 1. apply a built-in style
+    let (source, mut e, _) = open_pub("styles/base-text.pub").unwrap();
+    let h1 = id_of(&e, "Heading 1");
+    apply_to(&mut e, 1, h1);
+    save("v01-apply-builtin", &source, &e);
+    // 2. apply a custom style (MyStyle of a2-add-props) to the third paragraph
+    let (source, mut e, _) = open_pub("styles/a2-add-props.pub").unwrap();
+    let my = id_of(&e, "MyStyle");
+    apply_to(&mut e, 2, my);
+    save("v02-apply-custom", &source, &e);
+    // 3. modify a built-in that a paragraph uses
+    let (source, mut e, _) = open_pub("styles/base-text.pub").unwrap();
+    let h1 = id_of(&e, "Heading 1");
+    apply_to(&mut e, 1, h1);
+    modify(&mut e, "Heading 1", &|s| {
+        s.size_pt = Some(26.0);
+        s.bold = Some(true);
+        s.color = Some(kernpage_core::Rgb(0xC0, 0x20, 0x20));
+    });
+    save("v03-modify-builtin", &source, &e);
+    // 4. modify a custom style that a paragraph uses
+    let (source, mut e, _) = open_pub("styles/b2-apply-custom.pub").unwrap();
+    modify(&mut e, "MyStyle", &|s| {
+        s.size_pt = Some(20.0);
+        s.italic = Some(true);
+        s.after_pt = Some(3.0);
+    });
+    save("v04-modify-custom", &source, &e);
+    // 5. rename a custom style
+    let (source, mut e, _) = open_pub("styles/b2-apply-custom.pub").unwrap();
+    let my = id_of(&e, "MyStyle");
+    e.execute(Command::RenameStyle { style: my, name: "Renamed Longer Style".into() }).unwrap();
+    save("v05-rename-custom", &source, &e);
+    // 6. add one style, based on Normal, next style Heading 1; apply it
+    let (source, mut e, _) = open_pub("styles/base-text.pub").unwrap();
+    let h1 = id_of(&e, "Heading 1");
+    let q = new_style(&mut e, "KernPage Quote", Some(NORMAL), |s| {
+        s.font = Some("Georgia".into());
+        s.size_pt = Some(15.0);
+        s.italic = Some(true);
+        s.color = Some(kernpage_core::Rgb(0x20, 0x40, 0x90));
+        s.align = Some(Align::Center);
+        s.after_pt = Some(11.0);
+        s.next = h1;
+    });
+    apply_to(&mut e, 1, q);
+    save("v06-add-one", &source, &e);
+    // 7. add three: A (base Normal, next B), B (base A, next C), C (base B, next A)
+    let (source, mut e, _) = open_pub("styles/base-text.pub").unwrap();
+    let a = new_style(&mut e, "Chain A", Some(NORMAL), |s| s.size_pt = Some(18.0));
+    let b = new_style(&mut e, "Chain B", Some(a), |s| s.bold = Some(true));
+    let c = new_style(&mut e, "Chain C", Some(b), |s| s.italic = Some(true));
+    for (id, next) in [(a, b), (b, c), (c, a)] {
+        let mut s = e.doc().styles.iter().find(|s| s.id == id).unwrap().clone();
+        s.next = next;
+        e.execute(Command::ModifyStyle { style: s }).unwrap();
+    }
+    apply_to(&mut e, 0, a);
+    apply_to(&mut e, 1, b);
+    apply_to(&mut e, 2, c);
+    save("v07-add-three", &source, &e);
+    // 8. delete a custom style that paragraphs use (the middle one of d2: Second)
+    let (source, mut e, _) = open_pub("styles/b2d-apply-second.pub").unwrap();
+    let second = id_of(&e, "Second");
+    e.execute(Command::DeleteStyle { style: second }).unwrap();
+    save("v08-delete-custom-used", &source, &e);
+    // 9. delete a base style (MyStyle, the base of Child; a paragraph is in Child)
+    let (source, mut e, _) = open_pub("styles/b2c-apply-child.pub").unwrap();
+    let my = id_of(&e, "MyStyle");
+    e.execute(Command::DeleteStyle { style: my }).unwrap();
+    save("v09-delete-base", &source, &e);
+    // 10. a larger real sample with a style added and applied to its first text box
+    let (source, mut e, _) = open_pub("external/poi/60685.pub").unwrap();
+    let n = new_style(&mut e, "KernPage Note", Some(NORMAL), |s| {
+        s.size_pt = Some(13.0);
+        s.bold = Some(true);
+        s.color = Some(kernpage_core::Rgb(0x10, 0x70, 0x40));
+    });
+    let (page, id) = first_text_box(&e);
+    e.execute(Command::ApplyStyle { page, id, cell: None, range: 0..0, style: n }).unwrap();
+    save("v10-larger-sample", &source, &e);
 }

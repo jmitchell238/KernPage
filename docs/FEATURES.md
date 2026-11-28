@@ -53,7 +53,7 @@ Status is judged from the code and the ROADMAP. A row is ✅ only when all of it
 
 ## Counts
 
-**742 catalogued features** (plus 4 rows marked not planned). Done: 49. Partly done: 60. Needs research: 377. Ready to build: 0. Not started: 256. Rough overall progress: 11% (done rows plus half credit for partly done rows, out of 742).
+**742 catalogued features** (plus 4 rows marked not planned). Done: 52. Partly done: 57. Needs research: 377. Ready to build: 0. Not started: 256. Rough overall progress: 11% (done rows plus half credit for partly done rows, out of 742).
 
 | Area | Total | ✅ | 🟡 | 🔬 | 🛠️ | ⬜ | — | Epic |
 |---|---|---|---|---|---|---|---|---|
@@ -62,7 +62,7 @@ Status is judged from the code and the ROADMAP. A row is ✅ only when all of it
 | [PDF and export](#pdf-and-export) | 15 | 1 |  |  |  | 14 |  | pw-og4 |
 | [Pages, masters, sections and guides](#pages-masters-sections-and-guides) | 47 | 7 | 10 | 30 |  |  |  | pw-2qn |
 | [Text and typography](#text-and-typography) | 60 | 9 | 3 | 48 |  |  |  | pw-9n1 |
-| [Styles](#styles) | 11 | 1 | 5 | 5 |  |  |  | pw-vlci |
+| [Styles](#styles) | 11 | 4 | 2 | 5 |  |  |  | pw-vlci |
 | [Text boxes and story flow](#text-boxes-and-story-flow) | 14 | 3 | 2 | 9 |  |  |  | pw-r8ph |
 | [Shapes and drawing](#shapes-and-drawing) | 41 | 8 | 4 | 29 |  |  |  | pw-3yvm |
 | [Fill, line and effects](#fill-line-and-effects) | 31 | 4 |  | 27 |  |  |  | pw-506i |
@@ -314,16 +314,16 @@ Status is judged from the code and the ROADMAP. A row is ✅ only when all of it
 
 | ID | Feature | Publisher behaviour | Read | Save | UI | Status | Bead |
 |---|---|---|---|---|---|---|---|
-| TXT-STYLE-APPLY | Apply a named style | Apply a named style | ✅ | 🟡 | ✅ | 🟡 | pw-zxk7 |
-| TXT-STYLE-CREATE | Create, edit, delete styles with base and next style | Create, edit, delete styles with base and next style | ✅ | 🟡 | ✅ | 🟡 | pw-1zqn |
+| TXT-STYLE-APPLY | Apply a named style | Apply a named style | ✅ | ✅ | ✅ | ✅ | pw-zxk7 |
+| TXT-STYLE-CREATE | Create, edit, delete styles with base and next style | Create, edit, delete styles with base and next style *Note: written into .pub files (new, changed, deleted, re-based styles); styles with bullets or numbering are not written yet.* | ✅ | 🟡 | ✅ | 🟡 | pw-1zqn |
 | TXT-STYLE-DESCR | Style description text | Style description text | — | — | ✅ | ✅ | pw-qde5 |
 | FONT-SCHEME-APPLY | Font schemes | Font schemes: heading and body fonts per script, applied publication-wide | 🔬 | 🔬 | ⬜ | 🔬 | pw-f0el |
 | FONT-SCHEME-CREATE | Create a custom font scheme | Create a custom font scheme (Latin, East Asian, complex script) | 🔬 | 🔬 | ⬜ | 🔬 | pw-9t11 |
 | FONT-SCHEME-MANAGE | Duplicate and rename font schemes | Duplicate and rename font schemes | 🔬 | 🔬 | ⬜ | 🔬 | pw-xmzk |
 | FONT-SCHEME-OPTIONS | Choose whether a scheme change updates custom styles | Choose whether a scheme change updates custom styles, overrides applied formatting and adjusts sizes | 🔬 | 🔬 | ⬜ | 🔬 | pw-ehho |
-| TXT-STYLE-BYEXAMPLE | Create a style from the selection | Create a style from the selection | ✅ | 🟡 | ✅ | 🟡 | pw-o0d7 |
-| TXT-STYLE-RENAME | Rename a style | Rename a style | ✅ | 🟡 | ✅ | 🟡 | pw-jjh2 |
-| TXT-STYLE-REAPPLY | Choose between updating a style from the selection or returning the | Choose between updating a style from the selection or returning the selection to the style | ✅ | 🟡 | ✅ | 🟡 | pw-173b |
+| TXT-STYLE-BYEXAMPLE | Create a style from the selection | Create a style from the selection *Note: a style made from a bulleted paragraph is not written into .pub yet.* | ✅ | 🟡 | ✅ | 🟡 | pw-o0d7 |
+| TXT-STYLE-RENAME | Rename a style | Rename a style | ✅ | ✅ | ✅ | ✅ | pw-jjh2 |
+| TXT-STYLE-REAPPLY | Choose between updating a style from the selection or returning the | Choose between updating a style from the selection or returning the selection to the style | ✅ | ✅ | ✅ | ✅ | pw-173b |
 | TXT-STYLE-SYNC | Auto-synchronise formatting of synchronised objects | Auto-synchronise formatting of synchronised objects; prompt to update styles | 🔬 | 🔬 | ⬜ | 🔬 | pw-kpru |
 
 ## Text boxes and story flow

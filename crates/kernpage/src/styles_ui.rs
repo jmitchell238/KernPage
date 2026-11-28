@@ -138,8 +138,15 @@ pub struct ManageDialog {
 }
 
 const ERROR_RED: Color32 = Color32::from_rgb(0xC0, 0x30, 0x30);
-/// Most points a style name is drawn at in the gallery and the list.
-const GALLERY_MAX_PT: f32 = 20.0;
+/// A style name is drawn at its own size clamped to this range (px) so small styles stay readable.
+const GALLERY_MIN_PX: f32 = 13.0;
+const GALLERY_MAX_PX: f32 = 22.0;
+
+/// The size a style's name is drawn at in the gallery and the Manage Styles list: its own
+/// size, kept within a readable range (an 8 pt style is not drawn at 8).
+pub(crate) fn name_px(size_pt: f32) -> f32 {
+    size_pt.clamp(GALLERY_MIN_PX, GALLERY_MAX_PX)
+}
 /// The gallery's height limit; longer lists scroll.
 const GALLERY_MAX_H: f32 = 320.0;
 
@@ -245,7 +252,7 @@ impl App {
             egui::ScrollArea::vertical().max_height(GALLERY_MAX_H).show(ui, |ui| {
                 for st in styles::display_order(&styles) {
                     let res = styles::resolve(&styles, st.id);
-                    let font = fonts.font_id(&res.font, res.bold, res.italic, res.size_pt.clamp(8.0, GALLERY_MAX_PT));
+                    let font = fonts.font_id(&res.font, res.bold, res.italic, name_px(res.size_pt));
                     let mut text = RichText::new(&st.name).font(font);
                     if res.underline {
                         text = text.underline();
@@ -535,7 +542,7 @@ impl App {
             egui::ScrollArea::vertical().max_height(240.0).id_salt("manage_list").show(ui, |ui| {
                 for st in styles::display_order(&styles) {
                     let res = styles::resolve(&styles, st.id);
-                    let font = fonts.font_id(&res.font, res.bold, res.italic, res.size_pt.clamp(8.0, GALLERY_MAX_PT));
+                    let font = fonts.font_id(&res.font, res.bold, res.italic, name_px(res.size_pt));
                     let r = ui.selectable_label(m.selected == st.id, RichText::new(&st.name).font(font));
                     if r.clicked() {
                         m.selected = st.id;

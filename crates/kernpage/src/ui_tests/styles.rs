@@ -306,3 +306,12 @@ fn the_dialogs_own_the_keyboard_and_escape_closes_them() {
     assert!(ui.app().style_dialog.is_none());
     assert_eq!(ui.revision(), before);
 }
+
+#[test]
+fn style_names_are_drawn_at_a_readable_size() {
+    use crate::styles_ui::name_px;
+    assert_eq!(name_px(8.0), 13.0);
+    assert_eq!(name_px(9.5), 13.0);
+    assert_eq!(name_px(16.0), 16.0);
+    assert_eq!(name_px(48.0), 22.0);
+}

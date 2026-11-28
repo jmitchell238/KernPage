@@ -3,6 +3,9 @@
 
 use crate::{Result, WriteError};
 
+mod stylesheet;
+pub(crate) use stylesheet::{set_paragraph_styles, set_style_sheet};
+
 const TEXT_OFFSET: usize = 0x200;
 const PAGE: usize = 512;
 const HEADER_END_OFFSET: usize = 0x14;
@@ -680,10 +683,6 @@ const UNDERLINE_SINGLE: [u8; 2] = [0x01, 0x04];
 const FONT_SUBRECORDS: [u8; 8] = [0, 1, 2, 3, 4, 5, 0x2A, 0x2C];
 const DEFAULT_SIZE_PT: f32 = 10.0;
 
-fn is_flag(items: &[RawItem], id: u16) -> bool {
-    items.iter().any(|i| i.id == id && i.bytes[1] >> 3 == 1)
-}
-
 /// Index into the FONT table of a record's Latin font (0 when absent).
 fn font_index(items: &[RawItem]) -> usize {
     let Some(it) = items.iter().find(|i| i.id == ITEM_FONT) else {
@@ -828,12 +827,19 @@ fn emu_item(id: u16, v: u64) -> Vec<u8> {
     b
 }
 
-/// Set item `id` to `want` when the effective value (`default` when absent) differs.
-fn set_emu(items: &mut Vec<RawItem>, id: u16, want: u64, default: u64) -> bool {
-    if item_int(items, id).unwrap_or(default) == want {
+/// Make item `id` give `want` on top of a style value `base`: nothing is written when they
+/// are equal (an item that was there is removed when `restyled`, else left alone), the value
+/// otherwise.
+fn set_emu(items: &mut Vec<RawItem>, id: u16, want: u64, base: u64, restyled: bool) -> bool {
+    let cur = item_int(items, id);
+    if cur.unwrap_or(base) == want && !(restyled && cur.is_some() && want == base) {
         return false;
     }
-    put_item(items, id, emu_item(id, want));
+    if want == base {
+        drop_item(items, id);
+    } else {
+        put_item(items, id, emu_item(id, want));
+    }
     true
 }
 
@@ -880,6 +886,44 @@ pub(crate) fn set_story_format(
     chars: &[crate::CharSpan],
     paras: &[crate::ParaSpan],
 ) -> Result<Vec<u8>> {
+    set_story_format_based(q, story_index, chars, paras, &[])
+}
+
+/// Replace `items[id]` by `desired` (or remove it when `None`); whether anything changed.
+fn set_or_drop(items: &mut Vec<RawItem>, id: u16, desired: Option<Vec<u8>>) -> bool {
+    let cur = items.iter().find(|i| i.id == id).map(|i| &i.bytes);
+    if cur == desired.as_ref() {
+        return false;
+    }
+    drop_item(items, id);
+    if let Some(d) = desired {
+        put_item(items, id, d);
+    }
+    true
+}
+
+/// The item that makes a flag `want` on top of a style that has `base`: nothing when they
+/// agree, the flag when set, an explicit "off" otherwise.
+fn flag_desired(id: u16, want: bool, base: bool) -> Option<Vec<u8>> {
+    if want == base {
+        None
+    } else if want {
+        Some(ih(id, 0x0A).to_vec())
+    } else {
+        Some(ih(id, 0x00).to_vec())
+    }
+}
+
+/// [`set_story_format`] on top of the styles of the paragraphs: a property that equals the
+/// style's value is not written (an item that was there is removed); one that differs is.
+/// Text outside every `bases` entry is formatted against Publisher's blank Normal.
+pub(crate) fn set_story_format_based(
+    q: &[u8],
+    story_index: usize,
+    chars: &[crate::CharSpan],
+    paras: &[crate::ParaSpan],
+    bases: &[crate::ParaBase],
+) -> Result<Vec<u8>> {
     let dir = read_directory(q)?;
     let loc = locate(q, &dir, story_index)?;
     let (s, e) = (loc.s, loc.e);
@@ -911,32 +955,38 @@ pub(crate) fn set_story_format(
             return Ok(rec.to_vec());
         };
         let want = &span.format;
+        let base = bases.iter().find(|b| abs(b.start) <= x && y <= abs(b.end));
+        let bl = base.map(|b| &b.look);
+        let restyled = base.is_some_and(|b| b.restyled);
         let mut items = split_items(rec)?;
         let mut changed = false;
-        if is_flag(&items, ITEM_BOLD) != want.bold {
-            drop_item(&mut items, ITEM_BOLD);
-            if want.bold {
-                put_item(&mut items, ITEM_BOLD, ih(ITEM_BOLD, 0x0A).to_vec());
-            }
-            changed = true;
+        let eff_flag = |items: &[RawItem], id: u16, dflt: bool| {
+            items
+                .iter()
+                .find(|i| i.id == id)
+                .map_or(dflt, |i| i.bytes[1] >> 3 == 1)
+        };
+        let (base_bold, base_italic) = bl.map_or((false, false), |l| (l.bold, l.italic));
+        if eff_flag(&items, ITEM_BOLD, base_bold) != want.bold || restyled {
+            changed |= set_or_drop(&mut items, ITEM_BOLD, flag_desired(ITEM_BOLD, want.bold, base_bold));
         }
-        if is_flag(&items, ITEM_ITALIC) != want.italic {
-            drop_item(&mut items, ITEM_ITALIC);
-            if want.italic {
-                put_item(&mut items, ITEM_ITALIC, ih(ITEM_ITALIC, 0x0A).to_vec());
-            }
-            changed = true;
+        if eff_flag(&items, ITEM_ITALIC, base_italic) != want.italic || restyled {
+            changed |= set_or_drop(
+                &mut items,
+                ITEM_ITALIC,
+                flag_desired(ITEM_ITALIC, want.italic, base_italic),
+            );
         }
-        if item_int(&items, ITEM_UNDERLINE).is_some_and(|v| v != 0) != want.underline {
-            drop_item(&mut items, ITEM_UNDERLINE);
-            if want.underline {
-                put_item(
-                    &mut items,
-                    ITEM_UNDERLINE,
-                    [&ih(ITEM_UNDERLINE, 0x12)[..], &UNDERLINE_SINGLE[..]].concat(),
-                );
-            }
-            changed = true;
+        let base_ul = bl.is_some_and(|l| l.underline);
+        if item_int(&items, ITEM_UNDERLINE).map_or(base_ul, |v| v != 0) != want.underline || restyled {
+            let d = if want.underline == base_ul {
+                None
+            } else if want.underline {
+                Some([&ih(ITEM_UNDERLINE, 0x12)[..], &UNDERLINE_SINGLE[..]].concat())
+            } else {
+                Some([&ih(ITEM_UNDERLINE, 0x12)[..], &[0, 0][..]].concat())
+            };
+            changed |= set_or_drop(&mut items, ITEM_UNDERLINE, d);
         }
         let want_script: u64 = match want.script {
             pub_format::Script::Normal => 0,
@@ -952,40 +1002,51 @@ pub(crate) fn set_story_format(
             }
             changed = true;
         }
-        let cur_size = item_int(&items, ITEM_SIZE).map_or(DEFAULT_SIZE_PT, |v| v as f32 / 12_700.0);
-        if (cur_size - want.size_pt).abs() > 0.01 {
-            if (want.size_pt - DEFAULT_SIZE_PT).abs() <= 0.01 {
-                // The default size is the absence of the item (what Publisher writes).
-                drop_item(&mut items, ITEM_SIZE);
+        let base_size = bl.map_or(DEFAULT_SIZE_PT, |l| l.size_pt);
+        let cur_size = item_int(&items, ITEM_SIZE).map_or(base_size, |v| v as f32 / 12_700.0);
+        if (cur_size - want.size_pt).abs() > 0.01 || restyled {
+            let d = if (want.size_pt - base_size).abs() <= 0.01 {
+                // The style's size is the absence of the item (what Publisher writes).
+                None
             } else {
                 let emu = (f64::from(want.size_pt) * 12_700.0).round() as u32;
                 let mut b = ih(ITEM_SIZE, 0x22).to_vec();
                 b.extend_from_slice(&emu.to_le_bytes());
-                put_item(&mut items, ITEM_SIZE, b);
-            }
-            changed = true;
+                Some(b)
+            };
+            changed |= set_or_drop(&mut items, ITEM_SIZE, d);
         }
-        let cur_font = names.get(font_index(&items));
-        if cur_font.map(String::as_str) != Some(want.font.as_str()) && !want.font.is_empty() {
-            let index = match names
-                .iter()
-                .position(|n| n.eq_ignore_ascii_case(&want.font))
-            {
-                Some(i) => i,
-                None => {
-                    font_bytes = font_table_with(&font_bytes, &want.font)?;
-                    names.push(want.font.clone());
-                    font_changed = true;
-                    names.len() - 1
+        let base_font = bl.map_or_else(|| names.first().cloned().unwrap_or_default(), |l| l.font.clone());
+        let has_font = items.iter().any(|i| i.id == ITEM_FONT);
+        let cur_font = if has_font {
+            names.get(font_index(&items)).cloned()
+        } else {
+            Some(base_font.clone())
+        };
+        if (cur_font.as_deref() != Some(want.font.as_str()) || restyled) && !want.font.is_empty() {
+            let d = if want.font.eq_ignore_ascii_case(&base_font) {
+                None
+            } else {
+                let index = match names
+                    .iter()
+                    .position(|n| n.eq_ignore_ascii_case(&want.font))
+                {
+                    Some(i) => i,
+                    None => {
+                        font_bytes = font_table_with(&font_bytes, &want.font)?;
+                        names.push(want.font.clone());
+                        font_changed = true;
+                        names.len() - 1
+                    }
+                };
+                // (with no style given, font table entry 0 is the default: the item is absent)
+                if index == 0 && bl.is_none() {
+                    None
+                } else {
+                    Some(font_item(index))
                 }
             };
-            if index == 0 {
-                // Font table entry 0 is the default: the item is simply absent.
-                drop_item(&mut items, ITEM_FONT);
-            } else {
-                put_item(&mut items, ITEM_FONT, font_item(index));
-            }
-            changed = true;
+            changed |= set_or_drop(&mut items, ITEM_FONT, d);
         }
         // The wanted colour as a stored colour value R, G, B, flag (a scheme colour: index,
         // 0, 0, 0x08, spec 4D).
@@ -1004,25 +1065,31 @@ pub(crate) fn set_story_format(
                 Some(Some(c)) if c[3] == 0 || c[3] == 8 => Some(*c),
                 _ => None,
             };
+            let base4 = bl.map_or([0, 0, 0, 0], |l| [l.color[0], l.color[1], l.color[2], 0]);
+            let has_color = color_index(&items).is_some();
             let cur = match color_index(&items) {
-                None => Some([0, 0, 0, 0]),
+                None => Some(base4),
                 Some(i) => stored(i),
             };
-            if cur != Some(want4) {
-                if want4 == [0, 0, 0, 0] {
+            if cur != Some(want4) || (restyled && has_color) {
+                if want4 == base4 {
                     drop_item(&mut items, ITEM_COLOR);
                 } else {
-                    let index = match (0..entries.len()).find(|&i| stored(i) == Some(want4)) {
-                        Some(i) => i,
-                        None => {
-                            if pl_bytes.is_empty() {
-                                return Err(bad("no PL chunk to add a colour to"));
+                    let index = if want4 == [0, 0, 0, 0] {
+                        0
+                    } else {
+                        match (0..entries.len()).find(|&i| stored(i) == Some(want4)) {
+                            Some(i) => i,
+                            None => {
+                                if pl_bytes.is_empty() {
+                                    return Err(bad("no PL chunk to add a colour to"));
+                                }
+                                pl_bytes.extend_from_slice(&pl_entry(want4));
+                                let n = u32_at(&pl_bytes, 0)? + 1;
+                                put_u32(&mut pl_bytes, 0, n);
+                                pl_changed = true;
+                                entries.len()
                             }
-                            pl_bytes.extend_from_slice(&pl_entry(want4));
-                            let n = u32_at(&pl_bytes, 0)? + 1;
-                            put_u32(&mut pl_bytes, 0, n);
-                            pl_changed = true;
-                            entries.len()
                         }
                     };
                     put_item(&mut items, ITEM_COLOR, color_item(index));
@@ -1049,40 +1116,47 @@ pub(crate) fn set_story_format(
         let Some(span) = paras.iter().find(|p| abs(p.start) <= x && y <= abs(p.end)) else {
             return Ok(rec.to_vec());
         };
+        let pb = bases.iter().find(|b| abs(b.start) <= x && y <= abs(b.end));
+        let restyled = pb.is_some_and(|b| b.restyled);
+        let base_align = pb.map_or(crate::ParaAlign::Left, |b| b.look.align);
         let mut items = split_items(rec)?;
         let mut changed = false;
         let cur = match item_int(&items, ITEM_ALIGN) {
+            None => base_align,
             Some(1) => crate::ParaAlign::Center,
             Some(3) => crate::ParaAlign::Right,
             Some(4) => crate::ParaAlign::Justify,
-            _ => crate::ParaAlign::Left,
+            Some(_) => crate::ParaAlign::Left,
         };
-        if cur != span.align {
-            drop_item(&mut items, ITEM_ALIGN);
-            let v: Option<u8> = match span.align {
-                crate::ParaAlign::Left => None,
-                crate::ParaAlign::Center => Some(1),
-                crate::ParaAlign::Right => Some(3),
-                crate::ParaAlign::Justify => Some(4),
+        if cur != span.align || restyled {
+            let v: Option<u8> = if span.align == base_align {
+                None
+            } else {
+                Some(match span.align {
+                    crate::ParaAlign::Left => 2,
+                    crate::ParaAlign::Center => 1,
+                    crate::ParaAlign::Right => 3,
+                    crate::ParaAlign::Justify => 4,
+                })
             };
-            if let Some(v) = v {
-                put_item(
-                    &mut items,
-                    ITEM_ALIGN,
-                    [&ih(ITEM_ALIGN, 0x12)[..], &[v, 0][..]].concat(),
-                );
-            }
-            changed = true;
+            let d = v.map(|v| [&ih(ITEM_ALIGN, 0x12)[..], &[v, 0][..]].concat());
+            changed |= set_or_drop(&mut items, ITEM_ALIGN, d);
         }
         if let Some(sp) = span.spacing {
             let emu = |pt: f32| (f64::from(pt) * EMU_PT).round() as u64;
-            changed |= set_emu(&mut items, ITEM_SPACE_BEFORE, emu(sp.space_before_pt), 0);
-            changed |= set_emu(
-                &mut items,
-                ITEM_SPACE_AFTER,
-                emu(sp.space_after_pt),
-                DEFAULT_AFTER_EMU,
-            );
+            let (b_before, b_after, b_line) = match pb {
+                Some(b) => (
+                    emu(b.look.before_pt),
+                    emu(b.look.after_pt),
+                    b.look.line.map_or(DEFAULT_LINE, |l| match l {
+                        crate::LineRule::Multiple(m) => (((f64::from(m) * EMU_LINE).round() as u64) << 3) | 2,
+                        crate::LineRule::Exactly(pt) => (emu(pt) << 3) | 1,
+                    }),
+                ),
+                None => (0, DEFAULT_AFTER_EMU, DEFAULT_LINE),
+            };
+            changed |= set_emu(&mut items, ITEM_SPACE_BEFORE, emu(sp.space_before_pt), b_before, restyled);
+            changed |= set_emu(&mut items, ITEM_SPACE_AFTER, emu(sp.space_after_pt), b_after, restyled);
             let packed = match sp.line {
                 Some(crate::LineRule::Multiple(m)) => {
                     Some((((f64::from(m) * EMU_LINE).round() as u64) << 3) | 2)
@@ -1091,7 +1165,7 @@ pub(crate) fn set_story_format(
                 None => None,
             };
             if let Some(v) = packed {
-                changed |= set_emu(&mut items, ITEM_LINE, v, DEFAULT_LINE);
+                changed |= set_emu(&mut items, ITEM_LINE, v, b_line, restyled);
             }
         }
         Ok(if changed {
@@ -1157,6 +1231,17 @@ pub(crate) fn set_story_lists(
     story_index: usize,
     spans: &[crate::ListSpan],
 ) -> Result<Vec<u8>> {
+    set_story_lists_based(q, story_index, spans, &[])
+}
+
+/// [`set_story_lists`] on top of the styles of the paragraphs: indents equal to the style's
+/// are not written, and a list that is the style's own is left to the style.
+pub(crate) fn set_story_lists_based(
+    q: &[u8],
+    story_index: usize,
+    spans: &[crate::ListSpan],
+    bases: &[crate::ParaBase],
+) -> Result<Vec<u8>> {
     use pub_format::list::{DEFAULT_BULLET_FONT, DEFAULT_BULLET_SIZE_PT, SEPARATOR_PLAIN};
     let dir = read_directory(q)?;
     let loc = locate(q, &dir, story_index)?;
@@ -1181,6 +1266,8 @@ pub(crate) fn set_story_lists(
         let Some(span) = spans.iter().find(|p| abs(p.start) <= x && y <= abs(p.end)) else {
             return Ok(rec.to_vec());
         };
+        let pb = bases.iter().find(|b| abs(b.start) <= x && y <= abs(b.end));
+        let follow = pb.is_some_and(|b| b.list.is_some() && b.list == span.list);
         let mut items = split_items(rec)?;
         let prior_kind = items
             .iter()
@@ -1189,7 +1276,21 @@ pub(crate) fn set_story_lists(
         for id in [ITEM_LEFT, ITEM_FIRST, ITEM_RIGHT] {
             drop_item(&mut items, id);
         }
+        if follow {
+            // The paragraph is in the style's list: the style carries every list item.
+            for id in [
+                ITEM_LIST,
+                ITEM_LIST_SEP,
+                ITEM_LIST_START,
+                ITEM_BULLET_FONT,
+                ITEM_LIST_INDENT,
+                ITEM_BULLET_SIZE,
+            ] {
+                drop_item(&mut items, id);
+            }
+        }
         match &span.list {
+            _ if follow => {}
             Some(l) => {
                 let bullet = l.kind.is_bullet();
                 for id in [
@@ -1272,12 +1373,19 @@ pub(crate) fn set_story_lists(
             }
         }
         let ind = span.indents;
-        for (id, pt) in [
-            (ITEM_FIRST, ind.first_line_pt),
-            (ITEM_LEFT, ind.left_pt),
-            (ITEM_RIGHT, ind.right_pt),
+        let bi = pb.map_or_else(Default::default, |b| {
+            pub_format::ParaIndents {
+                left_pt: b.look.left_pt,
+                first_line_pt: b.look.first_pt,
+                right_pt: b.look.right_pt,
+            }
+        });
+        for (id, pt, base_pt) in [
+            (ITEM_FIRST, ind.first_line_pt, bi.first_line_pt),
+            (ITEM_LEFT, ind.left_pt, bi.left_pt),
+            (ITEM_RIGHT, ind.right_pt, bi.right_pt),
         ] {
-            if emu_of(pt) != 0 {
+            if emu_of(pt) != emu_of(base_pt) {
                 put_item(&mut items, id, signed_emu_item(id, emu_of(pt)));
             }
         }
@@ -1332,6 +1440,8 @@ struct DirEdit {
     drop: Vec<[u8; 4]>,
     /// Changes to the `TOKN` field tables (spec 4T.3).
     tokn: TokEdit,
+    /// Chunks (tag, instance) whose whole payload is replaced (the three `STSH` chunks).
+    replace: Vec<([u8; 4], u16, Vec<u8>)>,
 }
 
 /// Changes to the `TOKN` chunks: there is one per story that has page-number fields, its
@@ -1448,8 +1558,14 @@ fn rebuild_with(
             .iter()
             .find(|(t, _)| *t == c.tag && c.instance == 0)
             .map(|(_, d)| d.clone());
+        let replaced = edit
+            .replace
+            .iter()
+            .find(|(t, i, _)| *t == c.tag && *i == c.instance)
+            .map(|(_, _, d)| d.clone());
         let payload = match (&c.tag, fdp) {
             _ if dropped => None,
+            _ if replaced.is_some() => replaced,
             _ if repl.is_some() => repl,
             (_, Some(packed)) => packed.get(rank(c)).map(|p| p.to_vec()),
             (b"TEXT", _) => Some(new_text_bytes.clone()),
@@ -1596,33 +1712,34 @@ fn rebuild_with(
         cursor = start + it.payload.as_ref().map_or(0, Vec::len) + it.trailer.len();
         prev_old_end = it.old_offset + it.old_len;
     }
-    let new_btep = bte(
-        data(
-            q,
-            find(dir, b"BTEP", 0).ok_or_else(|| bad("no BTEP chunk"))?,
-        )?,
-        new_pruns,
-        &per_page(&ppacked),
-        &page_offsets_of(&items, &new_off, b"FDPP"),
-        text_end,
-    )?;
-    let new_btec = bte(
-        data(
-            q,
-            find(dir, b"BTEC", 0).ok_or_else(|| bad("no BTEC chunk"))?,
-        )?,
-        new_cruns,
-        &per_page(&cpacked),
-        &page_offsets_of(&items, &new_off, b"FDPC"),
-        text_end,
-    )?;
+    // (a publication with no text has no BTEP/BTEC chunks)
+    let new_btep = match find(dir, b"BTEP", 0) {
+        Some(c) => Some(bte(
+            data(q, c)?,
+            new_pruns,
+            &per_page(&ppacked),
+            &page_offsets_of(&items, &new_off, b"FDPP"),
+            text_end,
+        )?),
+        None => None,
+    };
+    let new_btec = match find(dir, b"BTEC", 0) {
+        Some(c) => Some(bte(
+            data(q, c)?,
+            new_cruns,
+            &per_page(&cpacked),
+            &page_offsets_of(&items, &new_off, b"FDPC"),
+            text_end,
+        )?),
+        None => None,
+    };
     for it in items
         .iter_mut()
         .filter(|it| it.instance == 0 && it.payload.is_some())
     {
         match &it.tag {
-            b"BTEP" => it.payload = Some(new_btep.clone()),
-            b"BTEC" => it.payload = Some(new_btec.clone()),
+            b"BTEP" => it.payload = new_btep.clone(),
+            b"BTEC" => it.payload = new_btec.clone(),
             _ => {}
         }
     }
@@ -2380,6 +2497,7 @@ fn add_story_impl(
             },
             drop: Vec::new(),
             tokn: TokEdit::default(),
+            replace: Vec::new(),
         },
     )?;
     Ok((out, story))
@@ -2670,6 +2788,7 @@ pub(crate) fn remove_story(q: &[u8], story_number: u32) -> Result<(Vec<u8>, usiz
                 remove: Some(u16::try_from(idx).map_err(|_| bad("story index too large"))?),
                 set: Vec::new(),
             },
+            replace: Vec::new(),
         },
     )?;
     Ok((out, count - 1))

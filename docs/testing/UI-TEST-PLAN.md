@@ -284,9 +284,9 @@ The Master Page view (View > Master Page, Ctrl+M), its tab, the Add / Duplicate 
 | Undo steps; a .pub with master changes lists what cannot be saved, an untouched one asks nothing | `each_master_command_is_one_undo_step`, `saving_a_pub_with_master_changes_names_what_cannot_be_saved`, `opening_and_saving_a_pub_without_master_changes_asks_nothing` | ✅ |
 | Not built: Format Page Numbers... (greyed, there is no sections dialog yet) | n/a | ➖ |
 
-## 7e. Named text styles (module `styles`; core: `crates/kernpage-core/tests/styles.rs`) 12 UI tests, 18 core tests
+## 7e. Named text styles (module `styles`; core: `crates/kernpage-core/tests/styles.rs`) 13 UI tests, 22 core tests
 
-The Home > Styles gallery (names drawn in their own font and size, capped height, the selection's style marked), the Style dialog (new, modify, from the selection), the Manage Styles dialog (modify, rename, delete) and what the `.pub` save planner refuses.
+The Home > Styles gallery (names drawn in their own font and size, capped height, the selection's style marked), the Style dialog (new, modify, from the selection), the Manage Styles dialog (modify, rename, delete) and what the `.pub` save planner writes or refuses (styles are saved into `.pub` files; bullets in styles are refused).
 
 | Feature | Test | Status |
 |---|---|---|
@@ -295,6 +295,7 @@ The Home > Styles gallery (names drawn in their own font and size, capped height
 | New Style dialog: name, bold, alignment, one-line description; no name or a name already used or with `;` keeps the dialog open | `a_new_style_is_made_in_the_dialog_and_applied_later`, `a_duplicate_or_bad_name_is_refused_in_the_dialog` | ✅ |
 | New Style from Selection asks only for a name and takes the selection's formatting | `a_style_from_the_selection_needs_only_a_name` | ✅ |
 | Manage Styles: Modify (paragraphs follow, one undo), Rename (built-ins refuse, a used name is refused), Delete (paragraphs go to Normal, Normal has no Delete) | `manage_styles_modifies_a_style_and_its_paragraphs_follow`, `a_built_in_style_cannot_be_renamed_but_a_new_one_can`, `deleting_a_style_in_manage_styles_puts_its_paragraphs_back_in_normal` | ✅ |
+| Style names are drawn at their own size kept between 13 and 22 px | `style_names_are_drawn_at_a_readable_size` | ✅ |
 | Update Style to Match Selection; Esc closes the dialogs without a change | `update_style_to_match_selection_changes_the_style`, `the_dialogs_own_the_keyboard_and_escape_closes_them` | ✅ |
 | Not built: a Style submenu in the right-click menu; auto-synchronising styles (TXT-STYLE-SYNC) | n/a | ➖ |
 
