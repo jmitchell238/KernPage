@@ -359,9 +359,16 @@ impl PageView<'_> {
                 let ys = edges(row_heights_emu, rows, rect.height());
                 for r in 0..rows {
                     for c in 0..cols {
+                        // A cell that spans rows (a filled repeating table) covers the rows
+                        // below it; the cells it covers draw nothing.
+                        let span = cells.get(r * cols + c).map_or(1, |c| c.row_span);
+                        if span == 0 {
+                            continue;
+                        }
+                        let last = (r + span as usize).min(rows);
                         let cell_rect = egui::Rect::from_min_max(
                             rect.min + Vec2::new(xs[c], ys[r]),
-                            rect.min + Vec2::new(xs[c + 1], ys[r + 1]),
+                            rect.min + Vec2::new(xs[c + 1], ys[last]),
                         );
                         self.stroke_rect(turn, cell_rect, grid);
                         if hide_text && self.editing_cell.is_none_or(|e| e == r * cols + c) {

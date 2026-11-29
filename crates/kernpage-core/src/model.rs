@@ -284,6 +284,19 @@ pub struct TableCell {
     /// such a table as plain cells; row and column commands refuse it.
     #[serde(default)]
     pub merged: bool,
+    /// How many rows this cell covers going down (1 = an ordinary cell; more = the cell
+    /// spans the rows below it, as in a filled repeating table, spec KERN 1.4); 0 = the cell
+    /// is covered by the one above it and shows nothing.
+    #[serde(default = "one_span", skip_serializing_if = "is_one_span")]
+    pub row_span: u32,
+}
+
+fn one_span() -> u32 {
+    1
+}
+
+fn is_one_span(v: &u32) -> bool {
+    *v == 1
 }
 
 impl TableCell {
@@ -294,6 +307,7 @@ impl TableCell {
             paragraphs: vec![Paragraph::plain(text)],
             margins_emu: [Self::DEFAULT_MARGIN_EMU; 4],
             merged: false,
+            row_span: 1,
         }
     }
 }
@@ -703,6 +717,9 @@ pub struct Document {
     /// The data source the data fields of the text read their values from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub data_source: Option<crate::data::DataSource>,
+    /// Tables that repeat a row for each data row (new in .kern 1.4; see `crate::repeat`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub table_repeats: Vec<crate::repeat::TableRepeat>,
     #[serde(default)]
     next_id: ShapeId,
 }
@@ -716,6 +733,7 @@ impl PartialEq for Document {
             && self.masters == other.masters
             && self.styles == other.styles
             && self.data_source == other.data_source
+            && self.table_repeats == other.table_repeats
     }
 }
 
@@ -730,6 +748,7 @@ impl Document {
             sections: Vec::new(),
             styles: crate::styles::default_styles(),
             data_source: None,
+            table_repeats: Vec::new(),
             next_id: 1,
         };
         // Give every shape that has no id a fresh one.

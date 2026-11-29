@@ -807,6 +807,22 @@ impl App {
                 };
                 master_view.draw_master(ui.ctx(), doc.master_shapes(self.page), &page_number);
             }
+            // Preview Results with a repeating table: the page as the filled publication
+            // shows it (the table grown to its rows), read-only.
+            if let (Some(row), Some(ds)) = (data_row, doc.data_source.as_ref()) {
+                if doc.has_repeat_rows() {
+                    let key = (ed.revision(), row, self.page);
+                    if self.data.expanded.as_ref().is_none_or(|(r, w, p, _)| (*r, *w, *p) != key) {
+                        self.data.expanded =
+                            doc.filled_page(self.page, ds, &ds.included_rows(), row).map(|p| (key.0, key.1, key.2, p));
+                    }
+                } else {
+                    self.data.expanded = None;
+                }
+            } else {
+                self.data.expanded = None;
+            }
+            let expanded = self.data.expanded.as_ref().map(|e| &e.3);
             let mut view = PageView {
                 painter: &content_painter,
                 fonts: &self.fonts,
@@ -829,7 +845,7 @@ impl App {
                 }
                 _ => None,
             };
-            for s in &pg.shapes {
+            for s in expanded.map_or(&pg.shapes, |p| &p.shapes) {
                 let at = match group_move {
                     Some((dx, dy)) if moving.contains(&s.id) => Some(s.rect.translated(dx, dy)),
                     _ => match &resized_group {

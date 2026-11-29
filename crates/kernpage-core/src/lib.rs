@@ -8,11 +8,13 @@ pub mod data;
 pub mod export;
 pub mod geometry;
 pub mod imposition;
+pub mod literal;
 pub mod model;
 pub mod native;
 pub mod pagesetup;
 pub mod picture;
 pub mod recent;
+pub mod repeat;
 pub mod save;
 pub mod story;
 pub mod styles;
@@ -32,6 +34,7 @@ pub use export::{export_pdf, to_pub};
 pub use geometry::{Handle, Rect};
 pub use imposition::{PrintLayout, SheetSide};
 pub use model::*;
+pub use repeat::TableRepeat;
 pub use save::{
     write_atomic, DataCopy, FormatChange, FrameChange, LookChange, NewPicture, NewShape, NewTextBox,
     OrderChange, PageOp, PageSetupChange, NewTableObject, PictureChange, PictureDeletion, SaveError, SavePlan, SaveSource, StoryChange,

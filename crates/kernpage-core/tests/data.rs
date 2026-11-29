@@ -483,3 +483,15 @@ fn a_source_and_fields_in_a_new_publication_and_a_new_text_box() {
     assert_eq!(names, ["phone", "name"]);
     assert_eq!(src.unwrap().1, ["name", "city", "phone"]);
 }
+
+#[kernpage_samples::test]
+fn repeating_table_rows_are_reported_for_pub_files() {
+    let (source, mut e, _) = open_pub("datamerge/dm-f-kids.pub");
+    assert!(source.build(e.doc()).unwrap().1.unsupported.is_empty());
+    let rep = kernpage_core::TableRepeat::new(1);
+    e.execute(Command::SetTableRepeat { shape: 1, repeat: Some(rep) }).unwrap();
+    let (_, plan) = source.build(e.doc()).unwrap();
+    assert_eq!(plan.unsupported, ["repeating table rows (use Finish > Create filled publication first)"]);
+    e.undo();
+    assert!(source.build(e.doc()).unwrap().1.unsupported.is_empty());
+}

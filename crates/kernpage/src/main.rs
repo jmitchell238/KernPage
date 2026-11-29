@@ -32,6 +32,7 @@ mod ribbon;
 mod ribbon_fit;
 mod status;
 mod styles_ui;
+mod repeat_ui;
 mod table_ui;
 mod theme;
 mod thumbs;

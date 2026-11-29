@@ -574,6 +574,8 @@ fn story_text_of(paragraphs: &[Paragraph]) -> String {
 
 /// What a data field can not be saved as: it names a column the data source does not have.
 const DATA_FIELD_NO_COLUMN: &str = "data fields that name a column the data source does not have";
+/// Repeating table rows are a KernPage feature; Create filled publication gives a plain table.
+const REPEATING_TABLE_ROWS: &str = "repeating table rows (use Finish > Create filled publication first)";
 /// Fields in table cells are not written.
 const DATA_FIELDS_IN_TABLES: &str = "data fields in tables";
 /// Publisher keeps one kind of field per story.
@@ -1449,6 +1451,9 @@ impl SaveSource {
             ..SavePlan::default()
         };
         let mut unsupported = Unsupported::default();
+        if !doc.table_repeats.is_empty() {
+            unsupported.add(REPEATING_TABLE_ROWS);
+        }
         let base = &self.baseline;
 
         // Pages are matched by identity: a page of the editor is the page of the file it

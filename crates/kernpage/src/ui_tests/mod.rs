@@ -22,6 +22,7 @@ mod idle;
 mod lists;
 mod script;
 mod page_setup;
+mod repeat;
 mod view_chrome;
 mod ribbon_home;
 mod shortcuts;

@@ -3562,6 +3562,7 @@ impl eframe::App for App {
         self.table_dialog_ui(&ctx);
         self.list_dialog_ui(&ctx);
         self.data_list_dialog_ui(&ctx);
+        self.group_colours_dialog_ui(&ctx);
         self.screenshot_step(&ctx);
     }
 }

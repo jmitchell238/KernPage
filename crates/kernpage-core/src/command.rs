@@ -401,6 +401,13 @@ pub enum Command {
     SetEmbedRows {
         embed: bool,
     },
+    /// Turn literal `{{name}}` text into data fields (text boxes, table cells and masters).
+    ConvertLiteralFields,
+    /// Set (or, with `None`, clear) the repeating-row settings of table `shape`.
+    SetTableRepeat {
+        shape: ShapeId,
+        repeat: Option<crate::repeat::TableRepeat>,
+    },
 }
 
 impl Command {
@@ -553,6 +560,8 @@ impl Command {
             Command::DisconnectDataSource => "Disconnect Data Source",
             Command::SetExcludedRows { .. } => "Include or Exclude Rows",
             Command::SetEmbedRows { .. } => "Embed Data Rows",
+            Command::ConvertLiteralFields => "Convert {{name}} Text into Fields",
+            Command::SetTableRepeat { .. } => "Repeating Table Rows",
         }
     }
 }
@@ -597,6 +606,8 @@ pub enum CommandError {
     Style(crate::styles::StyleError),
     /// The publication has no data source.
     NoDataSource,
+    /// There is no `{{name}}` text to turn into fields.
+    NothingToConvert,
     /// The data file could not be read (the message says why).
     DataFile(String),
 }
@@ -650,6 +661,7 @@ impl fmt::Display for CommandError {
             CommandError::NoMasterIdLeft => write!(f, "there is no free master page ID left"),
             CommandError::Style(e) => write!(f, "{e}"),
             CommandError::NoDataSource => write!(f, "the publication has no data source"),
+            CommandError::NothingToConvert => write!(f, "there is no {{{{name}}}} text to turn into fields"),
             CommandError::DataFile(why) => write!(f, "the data file cannot be read: {why}"),
             CommandError::CannotDeleteLastPage => {
                 write!(f, "a publication needs at least one page")
@@ -746,6 +758,11 @@ enum Patch {
         from: Option<crate::data::DataSource>,
         to: Option<crate::data::DataSource>,
     },
+    /// The repeating-row settings of the tables before and after.
+    SetTableRepeats {
+        from: Vec<crate::repeat::TableRepeat>,
+        to: Vec<crate::repeat::TableRepeat>,
+    },
 }
 
 impl Patch {
@@ -786,6 +803,7 @@ impl Patch {
             Patch::SetPageMasters { from, to } => Patch::SetPageMasters { from: to, to: from },
             Patch::SetStyles { from, to } => Patch::SetStyles { from: to, to: from },
             Patch::SetDataSource { from, to } => Patch::SetDataSource { from: to, to: from },
+            Patch::SetTableRepeats { from, to } => Patch::SetTableRepeats { from: to, to: from },
         }
     }
 
@@ -818,6 +836,7 @@ impl Patch {
             Patch::SetMasters { to, .. } => doc.masters = to.clone(),
             Patch::SetStyles { to, .. } => doc.styles = to.clone(),
             Patch::SetDataSource { to, .. } => doc.data_source = to.clone(),
+            Patch::SetTableRepeats { to, .. } => doc.table_repeats = to.clone(),
             Patch::SetPageMasters { to, .. } => {
                 for (p, (m, ignore)) in doc.pages.iter_mut().zip(to) {
                     (p.master, p.ignore_master) = (*m, *ignore);
@@ -2306,6 +2325,20 @@ impl Editor {
                     from: self.doc.data_source.clone(),
                     to: Some(source),
                 });
+                self.literal_field_patches(&mut patches);
+            }
+            Command::ConvertLiteralFields => {
+                self.literal_field_patches(&mut patches);
+                if patches.is_empty() {
+                    return Err(CommandError::NothingToConvert);
+                }
+            }
+            Command::SetTableRepeat { shape, repeat } => {
+                let from = self.doc.table_repeats.clone();
+                let mut to = from.clone();
+                to.retain(|r| r.shape != shape);
+                to.extend(repeat);
+                patches.push(Patch::SetTableRepeats { from, to });
             }
             Command::RefreshDataSource => {
                 let from = self.doc.data_source.clone().ok_or(CommandError::NoDataSource)?;
@@ -2518,6 +2551,7 @@ impl Editor {
                     | Patch::SetMasters { .. }
                     | Patch::SetStyles { .. }
                     | Patch::SetDataSource { .. }
+                    | Patch::SetTableRepeats { .. }
                     | Patch::SetPageMasters { .. } => false,
                     // Only a command (SetStoryText) gets here; a re-flow's own patch is
                     // never passed back in.
@@ -2644,6 +2678,19 @@ impl Editor {
             page,
             index: self.doc.pages[page].shapes.len() + queued,
             shape,
+        }
+    }
+}
+
+impl Editor {
+    /// Patches that turn literal `{{name}}` text of the pages and masters into data fields.
+    fn literal_field_patches(&self, patches: &mut Vec<Patch>) {
+        let (pages, masters) = self.doc.literal_field_changes();
+        for (page, from, to) in pages {
+            patches.push(Patch::Replace { page, from, to });
+        }
+        if let Some(to) = masters {
+            patches.push(Patch::SetMasters { from: self.doc.masters.clone(), to });
         }
     }
 }

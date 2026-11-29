@@ -299,7 +299,7 @@ The Home > Styles gallery (names drawn in their own font and size, capped height
 | Update Style to Match Selection; Esc closes the dialogs without a change | `update_style_to_match_selection_changes_the_style`, `the_dialogs_own_the_keyboard_and_escape_closes_them` | ✅ |
 | Not built: a Style submenu in the right-click menu; auto-synchronising styles (TXT-STYLE-SYNC) | n/a | ➖ |
 
-## 7f. Data tab (module `data`; core: `crates/kernpage-core/tests/data.rs`; reader: `crates/pub-format/tests/datamerge.rs`) 10 UI tests
+## 7f. Data tab (module `data`; core: `crates/kernpage-core/tests/data.rs` and `repeat.rs`; reader: `crates/pub-format/tests/datamerge.rs`) 10 UI tests
 
 Connecting a data file (a scripted file dialog stands in for the native one), Insert Field, Preview Results with the record buttons, Edit Data List, Refresh and Disconnect, a missing data file, and the Finish commands.
 
@@ -314,6 +314,11 @@ Connecting a data file (a scripted file dialog stands in for the native one), In
 | Finish > Create new publication: one page per included row, values as plain text | `finish_creates_a_new_publication_with_a_copy_per_row` | ✅ |
 | Finish > Save copies as PDF: one PDF with every copy | `finish_saves_one_pdf_with_every_copy` | ✅ |
 | Finish > Print copies: the copies open on the Print page | `finish_print_copies_opens_the_copies_on_the_print_page` | ✅ |
+| Repeat Row for Each Data Row marks the row with the text cursor (checked while marked, greyed without a data source), toggles off, one undo step each | `repeat_row_toggle_marks_the_caret_row_and_is_greyed_without_a_source` | ✅ |
+| Group Rows By lists the columns and (none); Line Between Groups toggles | `group_rows_by_and_line_between_groups_set_the_table` | ✅ |
+| Group Colours dialog: add, remove, reorder, reset; each change is one undo step | `group_colours_dialog_edits_the_list` | ✅ |
+| Preview Results shows the grown table of a repeating row; the record buttons only move fields outside tables | `preview_shows_the_expanded_table` | ✅ |
+| Finish > Create filled publication (and Print / PDF names) when a table repeats a row: one publication, not one copy per row | `finish_creates_one_filled_publication` | ✅ |
 | Not built: Picture Field, Numbering, Repeating Area, Per Sheet, Find Row, sort and filter; printing straight from the Finish menu without the new publication | n/a | ➖ |
 
 ## 8. Dialogs and prompts (module `dialogs`) ~ 18 tests
