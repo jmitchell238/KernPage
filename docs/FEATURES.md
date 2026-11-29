@@ -281,7 +281,7 @@ Status is judged from the code and the ROADMAP. A row is ✅ only when all of it
 | TXT-INDENT-CHAR | Indents in characters | Indents in characters | 🔬 | 🔬 | ⬜ | 🔬 | pw-6lny |
 | TXT-SPACING | Space before and after paragraphs | Space before and after paragraphs | ✅ | ✅ | ✅ | ✅ | — |
 | TXT-LINESPACING | Line spacing single, 1.5, double, exact, multiple | Line spacing single, 1.5, double, exact, multiple | ✅ | ✅ | ✅ | ✅ | — |
-| TXT-TABS | Tab stops with alignment and leaders | Tab stops with alignment and leaders | 🔬 | 🔬 | ⬜ | 🔬 | pw-4pcq |
+| TXT-TABS | Tab stops with alignment and leaders | Tab stops with alignment and leaders *Note: Left, centre, right and decimal stops with dot, dash and line leaders; Home > Paragraph > Tabs... dialog; saved to .pub and .kern (1.5). Not yet in the PDF export.* | ✅ | ✅ | ✅ | ✅ | pw-4pcq |
 | TXT-TAB-DEFAULT | Default tab stop distance | Default tab stop distance | 🔬 | 🔬 | ⬜ | 🔬 | pw-rtsr |
 | TXT-BULLET | Bullets with custom character and font | Bullets with custom character and font | ✅ | ✅ | ✅ | ✅ | pw-cibs |
 | TXT-NUMBERING | Numbered lists in many numbering systems | Numbered lists in many numbering systems | 🔬 | 🔬 | ⬜ | 🔬 | pw-g5i8 |
@@ -337,7 +337,7 @@ Status is judged from the code and the ROADMAP. A row is ✅ only when all of it
 | TB-MARGINS | Internal margins | Internal margins | 🔬 | 🔬 | ⬜ | 🔬 | pw-ws9v |
 | TB-COLUMNS | Columns with spacing | Columns with spacing | ✅ | ✅ | ✅ | ✅ | — |
 | TB-VALIGN | Vertical alignment | Vertical alignment | 🔬 | 🔬 | ⬜ | 🔬 | pw-vghm |
-| TB-ORIENT | Text direction | Text direction (horizontal, vertical, right to left) | 🔬 | 🔬 | ⬜ | 🔬 | pw-xg60 |
+| TB-ORIENT | Text direction | Text direction (horizontal, vertical, right to left) *Note: Horizontal and rotated 90 degrees, for a text box and for table cells (Text Box tab and Table Layout tab > Text Direction); saved to .pub and .kern (1.5). Not yet in the PDF export.* | ✅ | ✅ | ✅ | 🟡 | pw-xg60 |
 | TB-AUTOFIT | Shrink on overflow, best fit, grow to fit | Shrink on overflow, best fit, grow to fit | 🔬 | 🔬 | ⬜ | 🔬 | pw-azu3 |
 | TB-LINK | Create link to next text box | Create link to next text box *Note: Linked boxes display and flow; creating and breaking links not yet.* | ✅ | 🔬 | ⬜ | 🟡 | pw-g0cd |
 | TB-UNLINK | Break forward link | Break forward link | 🔬 | 🔬 | ⬜ | 🔬 | pw-v23b |
@@ -351,7 +351,7 @@ Status is judged from the code and the ROADMAP. A row is ✅ only when all of it
 | ID | Feature | Publisher behaviour | Read | Save | UI | Status | Bead |
 |---|---|---|---|---|---|---|---|
 | SHP-ADD-LINE | Draw a line | Draw a line *Note: Arrowheads and dashes are separate rows.* | ✅ | ✅ | ✅ | ✅ | — |
-| SHP-ADD-AUTOSHAPE | Draw any AutoShape | Draw any AutoShape *Note: Rectangle and oval only; other AutoShapes need research.* | ✅ | 🟡 | 🟡 | 🟡 | pw-gqgc |
+| SHP-ADD-AUTOSHAPE | Draw any AutoShape | Draw any AutoShape *Note: Rectangle, rounded rectangle (adjustable corner radius, saved as an adjust value) and oval; other AutoShapes need research.* | ✅ | 🟡 | 🟡 | 🟡 | pw-gqgc |
 | SHP-AUTOSHAPE-ADJUST | Drag adjust handles on AutoShapes | Drag adjust handles on AutoShapes | 🔬 | 🔬 | ⬜ | 🔬 | pw-nxvv |
 | SHP-ADD-CALLOUT | Callout shapes with leader line | Callout shapes with leader line | 🔬 | 🔬 | ⬜ | 🔬 | pw-huau |
 | SHP-ADD-CONNECTOR | Connectors that follow shapes | Connectors that follow shapes | 🔬 | 🔬 | ⬜ | 🔬 | pw-lfi6 |

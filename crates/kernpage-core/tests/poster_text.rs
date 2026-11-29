@@ -488,6 +488,55 @@ fn write_demo_for_screenshots() {
     .unwrap();
 }
 
+/// Writes `.pub` files for the Publisher check (only when `KERNPAGE_PUB_DIR` is set).
+#[test]
+fn write_pubs_for_publisher_check() {
+    let Ok(dir) = std::env::var("KERNPAGE_PUB_DIR") else {
+        return;
+    };
+    let mut e = editor();
+    let id = add_box(&mut e, "LESSON TITLE\t12");
+    e.execute(Command::ListParagraphs {
+        page: 0,
+        id,
+        cell: None,
+        range: 0..0,
+        change: ListChange::Tabs(poster_stops()),
+    })
+    .unwrap();
+    std::fs::write(format!("{dir}/k-tabs.pub"), save(&e).0).unwrap();
+    let mut e = editor();
+    let id = add_box(&mut e, "Vertical");
+    e.execute(Command::StyleShapes {
+        page: 0,
+        ids: vec![id],
+        change: StyleChange::Direction(TextDirection::Rotate90),
+    })
+    .unwrap();
+    for c in [0.5f32, 0.1] {
+        let mut s = Shape::new(
+            Rect::new(pt(100.0), pt(300.0), pt(200.0), pt(60.0)),
+            ShapeKind::Rectangle,
+        );
+        s.corner = Some(c);
+        e.execute(Command::AddShape { page: 0, shape: s }).unwrap();
+    }
+    std::fs::write(format!("{dir}/k-shapes.pub"), save(&e).0).unwrap();
+    let mut e = editor();
+    let rect = default_table_rect(PW, PH, 2, 3);
+    let t = e
+        .execute(Command::InsertTable { page: 0, rect, rows: 2, columns: 3 })
+        .unwrap()[0];
+    e.execute(Command::CellDirection {
+        page: 0,
+        id: t,
+        cells: vec![0, 4],
+        dir: TextDirection::Rotate90,
+    })
+    .unwrap();
+    std::fs::write(format!("{dir}/k-table.pub"), save(&e).0).unwrap();
+}
+
 fn zip_entry(bytes: &[u8], name: &str) -> Vec<u8> {
     use std::io::Read;
     let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
