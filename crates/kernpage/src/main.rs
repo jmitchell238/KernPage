@@ -29,6 +29,7 @@ mod printing;
 mod recent;
 mod search;
 mod render;
+mod tabtext;
 mod ribbon;
 mod ribbon_fit;
 mod status;
