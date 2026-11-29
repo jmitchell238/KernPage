@@ -662,6 +662,7 @@ impl App {
             soon(ui, Icon::Abc, "Hyphen-\nation", true);
             soon_dd(ui, Icon::Margins, "Cell\nMargins", true);
         });
+        self.table_repeat_group(ui);
         self.arrange_group(ui, false);
         self.size_group(ui, false, true);
     }

@@ -30,8 +30,13 @@ pub const FEATURE_STYLES: &str = "styles";
 pub const FORMAT_VERSION_DATA: &str = "1.3";
 /// The optional feature named in the manifest of such a file.
 pub const FEATURE_DATA_FIELDS: &str = "data-fields";
+/// The version written when a table repeats a row or has spanning cells (spec KERN-FORMAT.md,
+/// "Version 1.4").
+pub const FORMAT_VERSION_TABLES: &str = "1.4";
+/// The optional feature named in the manifest of such a file.
+pub const FEATURE_DATA_TABLES: &str = "data-tables";
 const MAJOR: u32 = 1;
-const MINOR: u32 = 3;
+const MINOR: u32 = 4;
 pub const MIMETYPE: &str = "application/vnd.kernpage.document+zip";
 const DOCUMENT_ENTRY: &str = "document.json";
 const IMAGE_DIR: &str = "assets/images/";
@@ -195,9 +200,18 @@ pub fn write_kern_with_id(doc: &Document, document_id: &str) -> Result<Vec<u8>> 
     if data {
         features.push(FEATURE_DATA_FIELDS.to_owned());
     }
+    let tables = !doc.table_repeats.is_empty()
+        || doc.pages.iter().flat_map(|p| &p.shapes).chain(doc.masters.iter().flat_map(|m| m.all_shapes())).any(|s| {
+            matches!(&s.kind, crate::model::ShapeKind::Table { cells, .. } if cells.iter().any(|c| c.row_span != 1))
+        });
+    if tables {
+        features.push(FEATURE_DATA_TABLES.to_owned());
+    }
     let manifest = serde_json::to_vec(&ManifestOut {
         format: "KERN",
-        format_version: if data {
+        format_version: if tables {
+            FORMAT_VERSION_TABLES
+        } else if data {
             FORMAT_VERSION_DATA
         } else if styles {
             FORMAT_VERSION_STYLES

@@ -85,6 +85,7 @@ pub fn empty_cell_like(src: &TableCell) -> TableCell {
         }],
         margins_emu: src.margins_emu,
         merged: false,
+        row_span: 1,
     }
 }
 

@@ -71,7 +71,7 @@ Status is judged from the code and the ROADMAP. A row is ✅ only when all of it
 | [Tables](#tables) | 24 | 6 | 3 | 15 |  |  |  | pw-ysrc |
 | [Colour](#colour) | 21 |  | 1 | 20 |  |  |  | pw-lsps |
 | [Templates, content blocks and contact details](#templates-content-blocks-and-contact-details) | 29 |  |  | 28 |  | 1 |  | pw-5a8b |
-| [Data tab (data-driven publishing)](#data-tab-data-driven-publishing) | 50 |  | 10 | 40 |  |  |  | pw-kiry |
+| [Data tab (data-driven publishing)](#data-tab-data-driven-publishing) | 52 |  | 12 | 40 |  |  |  | pw-kiry |
 | [Web and forms](#web-and-forms) | 50 |  |  | 50 |  |  |  | pw-x4zi |
 | [Review and proofing](#review-and-proofing) | 22 |  |  | 1 |  | 21 |  | pw-pe40 |
 | [View and user interface](#view-and-user-interface) | 149 | 6 | 39 | 11 |  | 92 | 1 | pw-h12i |
@@ -602,6 +602,8 @@ Status is judged from the code and the ROADMAP. A row is ✅ only when all of it
 | MM-FIND-RECIPIENT | Find a recipient by field | Find a recipient by field | 🔬 | 🔬 | ⬜ | 🔬 | pw-5bvk |
 | MM-CUSTOMIZE-COLUMNS | Add, delete, rename, move recipient columns | Add, delete, rename, move recipient columns | 🔬 | 🔬 | ⬜ | 🔬 | pw-3pn0 |
 | MM-ADD-TO-LIST | Add another source to the Data Source with field matching | Add another source to the Data Source with field matching | 🔬 | 🔬 | ⬜ | 🔬 | pw-p4zr |
+| MM-TABLE-REPEAT | Repeating table rows with groups (beyond Publisher) | Repeating table rows with groups (**beyond Publisher**, no Publisher counterpart). Table Layout > Data: Repeat Row for Each Data Row marks one row of a table; Group Rows By, Line Between Groups and Group Colours turn consecutive equal values into groups with one merged first cell (a coloured badge), a rule between groups and colours used in turn. A table that grows past the bottom margin continues on copies of the page (header rows repeated, a group is not split when it fits the next page). Preview Results shows the grown table; Finish > Create filled publication (or Print / Save as PDF) makes one publication. Saved in .kern 1.4 (optional feature data-tables); a .pub file refuses the settings, but the filled publication (plain text) saves to .pub unless it has merged groups. | ✅ | — | ✅ | 🟡 | pw-3iuc.2 |
+| MM-LITERAL-FIELDS | Literal {{name}} text becomes fields (beyond Publisher) | Literal `{{column}}` text in text boxes, table cells and master pages turns into data fields, keeping its formatting, when a data source is connected or on demand (**beyond Publisher**). Unknown names still become fields and show their code. | ✅ | — | ✅ | 🟡 | pw-3iuc.2 |
 | MM-REFRESH | Refresh recipient data | Refresh recipient data *Note: Refresh reads the data file again; a row left out stays left out while it exists.* | ✅ | — | ✅ | 🟡 | pw-se1v |
 | MM-RECONNECT | Reconnect lost data sources or work without connection | Reconnect lost data sources or work without connection *Note: A .pub or .kern file whose data file is missing opens without an error: fields show their names and the Data tab says "File not found". Choosing a new file is Connect Data Source.* | ✅ | — | ✅ | 🟡 | pw-cxo7 |
 | MM-DATA-CONNECT | Data connection wizard | Data connection wizard: ODBC, data feed, server, password | 🔬 | 🔬 | ⬜ | 🔬 | pw-pele |

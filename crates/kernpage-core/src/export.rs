@@ -240,23 +240,36 @@ fn shape(s: &Shape, page_w: i64, page_h: i64, layout_only: bool) -> pf::Shape {
                             .unwrap_or_default()
                     })
                     .collect(),
-                cell_props: (0..n)
-                    .map(|i| {
-                        let (r, c) = ((i / cols as usize) as u32, (i % cols as usize) as u32);
-                        let m =
-                            cell(i).map_or([TableCell::DEFAULT_MARGIN_EMU; 4], |c| c.margins_emu);
-                        pf::CellProps {
-                            first_row: r,
-                            last_row: r,
-                            first_column: c,
-                            last_column: c,
-                            margin_left_emu: ueemu(m[0]),
-                            margin_top_emu: ueemu(m[1]),
-                            margin_right_emu: ueemu(m[2]),
-                            margin_bottom_emu: ueemu(m[3]),
-                        }
-                    })
-                    .collect(),
+                cell_props: {
+                    // A cell that spans rows shares its rows with the cells it covers.
+                    let mut anchor: Vec<(u32, u32)> = vec![(0, 0); cols as usize];
+                    (0..n)
+                        .map(|i| {
+                            let (r, c) = ((i / cols as usize) as u32, (i % cols as usize) as u32);
+                            let m = cell(i)
+                                .map_or([TableCell::DEFAULT_MARGIN_EMU; 4], |c| c.margins_emu);
+                            let span = cell(i).map_or(1, |c| c.row_span);
+                            let (first, last) = match span {
+                                1 => (r, r),
+                                0 => anchor[c as usize],
+                                n => {
+                                    anchor[c as usize] = (r, r + n - 1);
+                                    (r, r + n - 1)
+                                }
+                            };
+                            pf::CellProps {
+                                first_row: first,
+                                last_row: last.min(rows - 1),
+                                first_column: c,
+                                last_column: c,
+                                margin_left_emu: ueemu(m[0]),
+                                margin_top_emu: ueemu(m[1]),
+                                margin_right_emu: ueemu(m[2]),
+                                margin_bottom_emu: ueemu(m[3]),
+                            }
+                        })
+                        .collect()
+                },
             });
         }
     }

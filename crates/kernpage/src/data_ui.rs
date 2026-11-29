@@ -24,6 +24,11 @@ pub struct DataView {
     pub record_text: String,
     /// The Edit Data List dialog is open.
     pub list_open: bool,
+    /// The Group Colours dialog is open for this table.
+    pub colours_open: Option<kernpage_core::ShapeId>,
+    /// The expanded page of the preview of a repeating table, with what it was made from
+    /// (revision, row, page): drawn in place of the page's shapes.
+    pub expanded: Option<(u64, usize, usize, kernpage_core::Page)>,
 }
 
 impl DataView {
@@ -205,9 +210,14 @@ impl App {
                 inert(Btn::small(Icon::Find, "Find Row"), false, "Coming soon: jump to a row that contains some text", ui);
             });
         });
+        let filled = self.editor.as_ref().is_some_and(|e| e.doc().has_repeat_rows());
         group(ui, "Finish", false, |ui| {
             let r = Btn::large(Icon::CreatePage, "Finish")
-                .tip("Finish: make one copy of the publication for each row")
+                .tip(if filled {
+                    "Finish: make one publication with the repeating tables filled from the rows"
+                } else {
+                    "Finish: make one copy of the publication for each row"
+                })
                 .dropdown()
                 .enabled(usable)
                 .show(ui);
@@ -215,11 +225,20 @@ impl App {
             let mut act = None;
             Popup::menu(&r).show(|ui| {
                 ui.set_min_width(200.0);
-                for (label, a) in [
-                    ("Print copies...", FinishAct::Print),
-                    ("Create new publication", FinishAct::NewPublication),
-                    ("Save copies as PDF...", FinishAct::Pdf),
-                ] {
+                let items = if filled {
+                    [
+                        ("Print filled publication...", FinishAct::Print),
+                        ("Create filled publication", FinishAct::NewPublication),
+                        ("Save filled publication as PDF...", FinishAct::Pdf),
+                    ]
+                } else {
+                    [
+                        ("Print copies...", FinishAct::Print),
+                        ("Create new publication", FinishAct::NewPublication),
+                        ("Save copies as PDF...", FinishAct::Pdf),
+                    ]
+                };
+                for (label, a) in items {
                     if ui.button(label).clicked() {
                         act = Some(a);
                         ui.close();
@@ -480,9 +499,11 @@ impl App {
             self.error = Some("There are no rows to make copies from.".to_owned());
             return None;
         }
-        let mut merged = doc.merged_copy(ds, &rows);
+        let filled = doc.has_repeat_rows();
+        let mut merged = if filled { doc.filled_copy(ds, &rows, rows[0]) } else { doc.merged_copy(ds, &rows) };
         let stem = doc.name.trim_end_matches(".pub").trim_end_matches(".kern").trim().to_owned();
-        merged.name = if stem.is_empty() { "Copies".to_owned() } else { format!("{stem} copies") };
+        let (word, fallback) = if filled { ("filled", "Filled") } else { ("copies", "Copies") };
+        merged.name = if stem.is_empty() { fallback.to_owned() } else { format!("{stem} {word}") };
         Some(merged)
     }
 
