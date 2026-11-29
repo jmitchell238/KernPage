@@ -34,7 +34,7 @@ fn run(r: &Run, text: &str) -> pf::TextRun {
             crate::model::Script::Subscript => pf::Script::Subscript,
         },
         color: Some(color(r.color)),
-        field: r.field,
+        field: r.field.clone(),
     }
 }
 
@@ -344,6 +344,7 @@ fn pub_document(doc: &Document, keep: impl Fn(usize) -> bool, layout_only: bool)
         },
         sections: doc.sections.clone(),
         styles: Vec::new(),
+        data_source: None,
     }
 }
 

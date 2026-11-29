@@ -429,7 +429,7 @@ fn group_icon(title: &str) -> Icon {
         "Layout" => Icon::Guides,
         "Palettes" | "Shape Styles" | "Adjust" => Icon::Palette,
         "Page Background" => Icon::Background,
-        "List" => Icon::Table,
+        "List" | "Data Source" => Icon::Table,
         "Fields" => Icon::Field,
         "Check" => Icon::Eye,
         "Create" => Icon::CreatePage,

@@ -281,22 +281,24 @@ fn the_data_tab_is_not_drawn_without_a_publication() {
 }
 
 #[test]
-fn data_has_every_control_greyed_and_none_does_anything() {
+fn data_without_a_source_has_only_connect_live_and_the_rest_greyed() {
     let mut ui = ui_with_shapes();
     ui.click_tab("Data");
     assert_eq!(ui.tab(), Tab::Data);
+    assert!(on(&ui, "Connect Data Source"), "Connect Data Source is live");
     for n in [
-        "Data Source", "Edit List", "Insert Field", "Picture Field", "Numbering", "Make Copies",
-        "Repeating Area", "Per Sheet", "Preview", "Find Row", "Create",
+        "Edit Data List", "Refresh", "Disconnect", "Insert Field", "Preview Results", "Finish",
+        // Not built yet.
+        "Picture Field", "Numbering", "Repeating Area", "Per Sheet", "Find Row",
     ] {
         assert!(!on(&ui, n), "{n} is greyed");
     }
     let body = ui.ribbon_body();
-    assert_eq!(body.len(), 11 + 4, "11 named controls and the 4 row-navigation icons");
-    assert!(body.iter().all(|b| !b.enabled), "nothing on Data is live: {body:?}");
-    let boxes: Vec<_> = ui.h.get_all_by_role(Role::TextInput).collect();
-    assert_eq!(boxes.len(), 1, "the row number box");
-    assert!(boxes[0].accesskit_node().is_disabled());
+    assert_eq!(
+        body.iter().filter(|b| b.enabled).count(),
+        1,
+        "only Connect Data Source is live without a source: {body:?}"
+    );
     ui.click_all_greyed_and_expect_nothing();
     assert!(!ui.can_undo());
 }

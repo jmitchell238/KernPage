@@ -380,7 +380,7 @@ fn insert_field_splits_the_run_at_the_caret() {
     use kernpage_core::Field;
     let ps = vec![Paragraph::plain("Page of"), Paragraph::plain("Second")];
     let out = insert_field(&ps, 5, Field::PageNumber);
-    let texts: Vec<_> = out[0].runs.iter().map(|r| (r.text.as_str(), r.field)).collect();
+    let texts: Vec<_> = out[0].runs.iter().map(|r| (r.text.as_str(), r.field.clone())).collect();
     assert_eq!(texts, [("Page ", None), ("#", Some(Field::PageNumber)), ("of", None)]);
     assert_eq!(out[1], ps[1]);
     // Into the second paragraph (offsets count one \n between paragraphs) and past the end.

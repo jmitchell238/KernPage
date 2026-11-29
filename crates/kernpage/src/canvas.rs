@@ -324,6 +324,8 @@ impl App {
         let tool = self.tool;
         let show = self.show;
         let editing = self.edit.as_ref().map(|e| e.id);
+        // Preview Results: the row whose values the data fields show.
+        let data_row = self.data.preview_row(ed.doc());
         let edit_cell = self.edit.as_ref().and_then(|e| e.cell);
         let sel_all = self.selected_ids();
         let multi_on = sel_all.len() > 1;
@@ -839,7 +841,16 @@ impl App {
                 };
                 #[cfg(test)]
                 painted.push((s.id, view.screen_rect(at.unwrap_or(s.rect))));
-                match s.with_page_number(&page_number).filter(|_| editing != Some(s.id)) {
+                let numbered = s.with_page_number(&page_number).filter(|_| editing != Some(s.id));
+                let shown = match (data_row, doc.data_source.as_ref()) {
+                    (Some(row), Some(ds)) if editing != Some(s.id) => numbered
+                        .as_ref()
+                        .unwrap_or(s)
+                        .with_data_values(ds, row, false)
+                        .or(numbered),
+                    _ => numbered,
+                };
+                match shown {
                     Some(shown) => view.draw_shape(ui.ctx(), &shown, at, false),
                     None => view.draw_shape(ui.ctx(), s, at, editing == Some(s.id)),
                 }

@@ -53,7 +53,7 @@ Status is judged from the code and the ROADMAP. A row is ✅ only when all of it
 
 ## Counts
 
-**742 catalogued features** (plus 4 rows marked not planned). Done: 52. Partly done: 57. Needs research: 377. Ready to build: 0. Not started: 256. Rough overall progress: 11% (done rows plus half credit for partly done rows, out of 742).
+**743 catalogued features** (plus 4 rows marked not planned). Done: 52. Partly done: 67. Needs research: 368. Ready to build: 0. Not started: 256. Rough overall progress: 12% (done rows plus half credit for partly done rows, out of 743).
 
 | Area | Total | ✅ | 🟡 | 🔬 | 🛠️ | ⬜ | — | Epic |
 |---|---|---|---|---|---|---|---|---|
@@ -71,7 +71,7 @@ Status is judged from the code and the ROADMAP. A row is ✅ only when all of it
 | [Tables](#tables) | 24 | 6 | 3 | 15 |  |  |  | pw-ysrc |
 | [Colour](#colour) | 21 |  | 1 | 20 |  |  |  | pw-lsps |
 | [Templates, content blocks and contact details](#templates-content-blocks-and-contact-details) | 29 |  |  | 28 |  | 1 |  | pw-5a8b |
-| [Data tab (data-driven publishing)](#data-tab-data-driven-publishing) | 49 |  |  | 49 |  |  |  | pw-kiry |
+| [Data tab (data-driven publishing)](#data-tab-data-driven-publishing) | 50 |  | 10 | 40 |  |  |  | pw-kiry |
 | [Web and forms](#web-and-forms) | 50 |  |  | 50 |  |  |  | pw-x4zi |
 | [Review and proofing](#review-and-proofing) | 22 |  |  | 1 |  | 21 |  | pw-pe40 |
 | [View and user interface](#view-and-user-interface) | 149 | 6 | 39 | 11 |  | 92 | 1 | pw-h12i |
@@ -560,27 +560,28 @@ Status is judged from the code and the ROADMAP. A row is ✅ only when all of it
 
 ## Data tab (data-driven publishing)
 
-*Note 2026-11-24: data-driven publishing is KernPage's own Data tab (pw-3iuc), not a copy of Publisher's mail merge and catalog merge; the Mailings-style ribbon tab has been removed. KernPage does not send email: export and attach in your email client, so the email rows below are not planned. The Data tab is now shown as a mock-up (every control inert, bead pw-3iuc.1; rows RIB-DATA-* in the ribbon section); none of the features below are built yet.*
+*Note 2026-11-24: data-driven publishing is KernPage's own Data tab (pw-3iuc), not a copy of Publisher's mail merge and catalog merge; the Mailings-style ribbon tab has been removed. KernPage does not send email: export and attach in your email client, so the email rows below are not planned. The Data tab now works for a data file (2026-11-28): Connect Data Source, Edit Data List, Insert Field, Preview Results and Finish (print, new publication, PDF). Picture fields, Numbering, Repeating areas, Per Sheet, sort, filter and Find Row are still greyed (the mock-up rows RIB-DATA-* in the ribbon section describe the older layout). Fields are read from .pub files but not written into them yet.*
 
 | ID | Feature | Publisher behaviour | Read | Save | UI | Status | Bead |
 |---|---|---|---|---|---|---|---|
 | MM-WIZARD | Data tab step-by-step pane | Step-by-step pane for data-driven publishing (Publisher's mail merge wizard) | 🔬 | 🔬 | ⬜ | 🔬 | pw-ju88 |
 | MM-TYPE | Choose Make copies or Repeating area | Choose one copy per row (Make copies) or a Repeating area (Publisher's letter, catalog and email merge types) | 🔬 | 🔬 | ⬜ | 🔬 | pw-0j6p |
-| MM-SOURCE-OPEN | Connect a Data Source | Connect a Data Source (recipient list in Publisher; Excel, Access, text, Outlook, other) | 🔬 | 🔬 | ⬜ | 🔬 | pw-kphz |
+| MM-SOURCE-OPEN | Connect a Data Source | Connect a Data Source (recipient list in Publisher; Excel, Access, text, Outlook, other) *Note: Data tab > Connect Data Source reads a .csv or tab-separated .txt file (UTF-8 or UTF-16, quoted cells). A .pub file shows its source (path and column names) and reloads the rows from the data file; writing a source into a .pub file is not done yet (the save list says "data fields"). Saved in .kern (path, columns, excluded rows; the rows only when "Keep a copy of the rows" is on). Excel, Access and Outlook sources are not read.* | ✅ | 🟡 | ✅ | 🟡 | pw-kphz |
 | MM-SOURCE-CREATE | Create a new Data Source | Create a new Data Source (recipient list) | 🔬 | 🔬 | ⬜ | 🔬 | pw-7mpm |
-| MM-RECIPIENTS | Select and exclude recipients | Select and exclude recipients | 🔬 | 🔬 | ⬜ | 🔬 | pw-ays6 |
+| MM-RECIPIENTS | Select and exclude recipients | Select and exclude recipients *Note: Edit Data List: a check box per row, Use all rows, Use no rows. Saved in .kern; Publisher stores no excluded rows we could find, so a .pub file does not keep them.* | 🔬 | 🟡 | ✅ | 🟡 | pw-ays6 |
 | MM-SORT | Sort recipients | Sort recipients | 🔬 | 🔬 | ⬜ | 🔬 | pw-a26l |
 | MM-FILTER | Filter recipients by conditions | Filter recipients by conditions | 🔬 | 🔬 | ⬜ | 🔬 | pw-pfqv |
 | MM-EDIT-RECORD | Edit a recipient | Edit a recipient | 🔬 | 🔬 | ⬜ | 🔬 | pw-iw42 |
-| MM-FIELD-INSERT | Insert Field in text | Insert data fields in text | 🔬 | 🔬 | ⬜ | 🔬 | pw-7zic |
+| MM-FIELD-INSERT | Insert Field in text | Insert data fields in text *Note: Insert Field puts a field at the caret (or at the end of a selected text box); text shows the field name between double angle brackets. Read from .pub (text plus the story field table); writing new fields into .pub is not done yet. Saved in .kern (optional feature data-fields).* | ✅ | 🟡 | ✅ | 🟡 | pw-7zic |
 | MM-FIELD-PICTURE | Picture Field | Insert picture data fields | 🔬 | 🔬 | ⬜ | 🔬 | pw-8wkt |
 | MM-FIELD-MAP | Match fields to standard address fields | Match fields to standard address fields | 🔬 | 🔬 | ⬜ | 🔬 | pw-y3up |
 | MM-FIELD-ADD | Add a recipient column | Add a recipient column | 🔬 | 🔬 | ⬜ | 🔬 | pw-3fy7 |
 | MM-ADDRESS-BLOCK | Address block and greeting line insertion | Address block and greeting line insertion | 🔬 | 🔬 | ⬜ | 🔬 | pw-vmo5 |
-| MM-PREVIEW | Preview | Preview the result for each row | 🔬 | 🔬 | ⬜ | 🔬 | pw-2bsz |
+| MM-PREVIEW | Preview | Preview the result for each row *Note: Preview Results with First, Previous, record number box, Next, Last; rows left out are skipped. Not checked against Publisher 2021 side by side.* | ✅ | — | ✅ | 🟡 | pw-2bsz |
 | MM-SUPPRESS-BLANK | Suppress blank lines | Suppress blank lines | 🔬 | 🔬 | ⬜ | 🔬 | pw-td0h |
-| MM-MERGE-PRINT | Make copies: print | Print one copy per row | 🔬 | 🔬 | ⬜ | 🔬 | pw-r141 |
-| MM-MERGE-NEW-PUB | Create: new publication | Create a new publication with one copy per row | 🔬 | 🔬 | ⬜ | 🔬 | pw-ldrx |
+| MM-MERGE-PRINT | Make copies: print | Print one copy per row *Note: Finish > Print copies opens the copies (one page set per row, values filled in) as a new publication on the Print page, which prints through the usual print settings.* | — | — | 🟡 | 🟡 | pw-r141 |
+| MM-MERGE-NEW-PUB | Create: new publication | Create a new publication with one copy per row *Note: Finish > Create new publication: the pages repeated once per included row, values filled in as plain text, opened the way New does. Linked text boxes become ordinary boxes in the copies.* | — | ✅ | ✅ | 🟡 | pw-ldrx |
+| MM-MERGE-PDF | Finish: Save copies as PDF | One PDF with the pages repeated once per row *Note: KernPage addition, no Publisher counterpart (Publisher prints or emails).* | — | — | ✅ | 🟡 | — |
 | MM-MERGE-EXISTING | Create: existing publication | Add one copy per row to an existing publication | 🔬 | 🔬 | ⬜ | 🔬 | pw-x3ef |
 | MM-MERGE-EMAIL | Email copies (not planned) | Not planned: KernPage does not send email; export and attach in your email client (Publisher's email merge with To, subject, priority) | 🔬 | 🔬 | ⬜ | 🔬 | pw-bvod |
 | MM-EMAIL-ATTACH | Attach files to emailed copies (not planned) | Not planned: KernPage does not send email | 🔬 | 🔬 | ⬜ | 🔬 | pw-45dt |
@@ -601,10 +602,10 @@ Status is judged from the code and the ROADMAP. A row is ✅ only when all of it
 | MM-FIND-RECIPIENT | Find a recipient by field | Find a recipient by field | 🔬 | 🔬 | ⬜ | 🔬 | pw-5bvk |
 | MM-CUSTOMIZE-COLUMNS | Add, delete, rename, move recipient columns | Add, delete, rename, move recipient columns | 🔬 | 🔬 | ⬜ | 🔬 | pw-3pn0 |
 | MM-ADD-TO-LIST | Add another source to the Data Source with field matching | Add another source to the Data Source with field matching | 🔬 | 🔬 | ⬜ | 🔬 | pw-p4zr |
-| MM-REFRESH | Refresh recipient data | Refresh recipient data | 🔬 | 🔬 | ⬜ | 🔬 | pw-se1v |
-| MM-RECONNECT | Reconnect lost data sources or work without connection | Reconnect lost data sources or work without connection | 🔬 | 🔬 | ⬜ | 🔬 | pw-cxo7 |
+| MM-REFRESH | Refresh recipient data | Refresh recipient data *Note: Refresh reads the data file again; a row left out stays left out while it exists.* | ✅ | — | ✅ | 🟡 | pw-se1v |
+| MM-RECONNECT | Reconnect lost data sources or work without connection | Reconnect lost data sources or work without connection *Note: A .pub or .kern file whose data file is missing opens without an error: fields show their names and the Data tab says "File not found". Choosing a new file is Connect Data Source.* | ✅ | — | ✅ | 🟡 | pw-cxo7 |
 | MM-DATA-CONNECT | Data connection wizard | Data connection wizard: ODBC, data feed, server, password | 🔬 | 🔬 | ⬜ | 🔬 | pw-pele |
-| MM-TEXT-SEPARATOR | Choose separator for text file sources | Choose separator for text file sources | 🔬 | 🔬 | ⬜ | 🔬 | pw-o4xl |
+| MM-TEXT-SEPARATOR | Choose separator for text file sources | Choose separator for text file sources *Note: Comma or tab is chosen from the file extension (.csv comma, .tsv and .tab tab) or, for .txt, from the first line; there is no dialog to pick another separator.* | ✅ | — | 🟡 | 🟡 | pw-o4xl |
 | MM-SELECT-TABLE | Choose table or cube | Choose table or cube; multiple related tables | 🔬 | 🔬 | ⬜ | 🔬 | pw-r9l8 |
 | MM-EMAIL-PREVIEW | Preview emailed copies (not planned) | Not planned: KernPage does not send email; subject personalisation | 🔬 | 🔬 | ⬜ | 🔬 | pw-9ukt |
 | MM-EMAIL-STATUS | Sent and not sent view (not planned) | Not planned: KernPage does not send email | 🔬 | 🔬 | ⬜ | 🔬 | pw-pt6v |
@@ -744,11 +745,11 @@ Status is judged from the code and the ROADMAP. A row is ✅ only when all of it
 | RIB-MAILIN-WRITEINS | Ribbon: Publisher's Mailings tab (removed), Write & Insert Fields group | Removed 2026-11-24: replaced later by our own Data tab (pw-3iuc); not copied from Publisher. | — | — | ➖ | ➖ | pw-1gyq |
 | RIB-MAILIN-PREVIEWR | Ribbon: Publisher's Mailings tab (removed), Preview Results group | Removed 2026-11-24: replaced later by our own Data tab (pw-3iuc); not copied from Publisher. | — | — | ➖ | ➖ | pw-g1y7 |
 | RIB-MAILIN-FINISH | Ribbon: Publisher's Mailings tab (removed), Finish group | Removed 2026-11-24: replaced later by our own Data tab (pw-3iuc); not copied from Publisher. | — | — | ➖ | ➖ | pw-vr0l |
-| RIB-DATA-LIST | Ribbon: Data tab, List group (our own design) | Mock-up of our own Data tab: Data Source (drop-down) and Edit List, all greyed. Not a Publisher layout. | — | — | 🟡 | ⬜ | pw-3iuc.1 |
-| RIB-DATA-FIELDS | Ribbon: Data tab, Fields group (our own design) | Mock-up: Insert Field (drop-down), Picture Field, Numbering, all greyed. | — | — | 🟡 | ⬜ | pw-3iuc.1 |
-| RIB-DATA-LAYOUT | Ribbon: Data tab, Layout group (our own design) | Mock-up: Make Copies, Repeating Area, Per Sheet (drop-down), all greyed. | — | — | 🟡 | ⬜ | pw-3iuc.1 |
-| RIB-DATA-CHECK | Ribbon: Data tab, Check group (our own design) | Mock-up: Preview, row navigator and Find Row, all greyed. | — | — | 🟡 | ⬜ | pw-3iuc.1 |
-| RIB-DATA-CREATE | Ribbon: Data tab, Create group (our own design) | Mock-up: Create (drop-down), greyed. | — | — | 🟡 | ⬜ | pw-3iuc.1 |
+| RIB-DATA-LIST | Ribbon: Data tab, Data Source group (our own design) | Connect Data Source, Edit Data List, Refresh and Disconnect, with the source name and the number of rows used. Live (2026-11-28). Not a Publisher layout. | — | — | 🟡 | ⬜ | pw-3iuc.1 |
+| RIB-DATA-FIELDS | Ribbon: Data tab, Fields group (our own design) | Insert Field (drop-down of the columns) is live; Picture Field and Numbering are greyed. | — | — | 🟡 | ⬜ | pw-3iuc.1 |
+| RIB-DATA-LAYOUT | Ribbon: Data tab, Layout group (our own design) | Repeating Area and Per Sheet (drop-down), greyed. Make Copies moved to the Finish group. | — | — | 🟡 | ⬜ | pw-3iuc.1 |
+| RIB-DATA-CHECK | Ribbon: Data tab, Preview Results group (our own design) | Preview Results, First, Previous, record number, Next and Last are live; Find Row is greyed. | — | — | 🟡 | ⬜ | pw-3iuc.1 |
+| RIB-DATA-CREATE | Ribbon: Data tab, Finish group (our own design) | Finish (drop-down): Print copies, Create new publication, Save copies as PDF. Live. | — | — | 🟡 | ⬜ | pw-3iuc.1 |
 | RIB-REVIEW-PROOFING | Ribbon: Review tab, Proofing group | The Proofing group of the Review ribbon tab: same controls, order, sizes, KeyTips and shortcuts as Publisher 2021; every control works. *Note: Group is shown today; controls that need a feature below are greyed out until that feature is built.* | — | — | 🟡 | ⬜ | pw-fjkt |
 | RIB-REVIEW-LANGUAGE | Ribbon: Review tab, Language group | The Language group of the Review ribbon tab: same controls, order, sizes, KeyTips and shortcuts as Publisher 2021; every control works. *Note: Group is shown today; controls that need a feature below are greyed out until that feature is built.* | — | — | 🟡 | ⬜ | pw-dayr |
 | RIB-VIEW-VIEWS | Ribbon: View tab, Views group | The Views group of the View ribbon tab: same controls, order, sizes, KeyTips and shortcuts as Publisher 2021; every control works. *Note: Group is shown today; controls that need a feature below are greyed out until that feature is built.* | — | — | 🟡 | ⬜ | pw-klev |

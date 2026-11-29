@@ -18,6 +18,11 @@ pub fn paragraphs_to_text(paragraphs: &[Paragraph]) -> String {
 /// end). The field takes the formatting of the character before it, and the run it lands
 /// in is split.
 pub fn insert_field(paragraphs: &[Paragraph], offset: usize, field: crate::model::Field) -> Vec<Paragraph> {
+    // A data field shows its code; a page-number field is the one character `#`.
+    let shown = match &field {
+        crate::model::Field::Data(name) => crate::data::field_code(name),
+        crate::model::Field::PageNumber => "#".to_owned(),
+    };
     let mut out = paragraphs.to_vec();
     if out.is_empty() {
         out.push(Paragraph::plain(""));
@@ -43,8 +48,8 @@ pub fn insert_field(paragraphs: &[Paragraph], offset: usize, field: crate::model
                 if k > 0 {
                     runs.push(r.with_text(&head));
                 }
-                let mut f = r.with_text("#");
-                f.field = Some(field);
+                let mut f = r.with_text(&shown);
+                f.field = Some(field.clone());
                 runs.push(f);
                 if k < n {
                     runs.push(r.with_text(&tail));
@@ -56,8 +61,8 @@ pub fn insert_field(paragraphs: &[Paragraph], offset: usize, field: crate::model
             acc += n;
         }
         if !done {
-            let mut f = Run::plain("#");
-            f.field = Some(field);
+            let mut f = Run::plain(&shown);
+            f.field = Some(field.clone());
             runs.push(f);
         }
         p.runs = runs;
@@ -82,16 +87,22 @@ fn same_style(a: &Run, b: &Run) -> bool {
         && a.field == b.field
 }
 
+/// A data-field run that already holds its whole code: the next run is never part of it.
+fn complete_field(r: &Run) -> bool {
+    matches!(&r.field, Some(crate::model::Field::Data(n)) if r.text == crate::data::field_code(n))
+}
+
 /// Merge neighbouring runs with identical formatting and drop empty runs (an empty
 /// paragraph keeps one empty run so it still has a style).
 pub fn normalize_runs(runs: &[Run]) -> Vec<Run> {
     let mut out: Vec<Run> = Vec::new();
     for r in runs.iter().filter(|r| !r.text.is_empty()) {
         match out.last_mut() {
-            Some(prev) if same_style(prev, r) => prev.text.push_str(&r.text),
+            Some(prev) if same_style(prev, r) && !complete_field(prev) => prev.text.push_str(&r.text),
             _ => out.push(r.clone()),
         }
     }
+    crate::data::repair_field_runs(&mut out);
     if out.is_empty() {
         out.push(runs.first().cloned().unwrap_or_else(|| Run::plain("")));
     }
@@ -681,13 +692,14 @@ fn rebuild_middle(old: &[Paragraph], new_lines: &[&str]) -> Vec<Paragraph> {
         for (k, &ch) in new_chars.iter().enumerate().skip(at).take(n) {
             let st = style_at(k);
             match runs.last_mut() {
-                Some(r) if same_style(r, &st) => r.text.push(ch),
+                Some(r) if same_style(r, &st) && !complete_field(r) => r.text.push(ch),
                 _ => runs.push(st.with_text(&ch.to_string())),
             }
         }
         if runs.is_empty() {
             runs.push(style_of(&src.base_run()));
         }
+        crate::data::repair_field_runs(&mut runs);
         out.push(Paragraph {
             runs,
             align: src.align,

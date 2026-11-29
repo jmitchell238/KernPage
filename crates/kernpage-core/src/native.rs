@@ -25,8 +25,13 @@ pub const FEATURE_MASTER_PAGES: &str = "master-pages";
 pub const FORMAT_VERSION_STYLES: &str = "1.2";
 /// The optional feature named in the manifest of such a file.
 pub const FEATURE_STYLES: &str = "styles";
+/// The version written when the document has a data source or data fields (spec
+/// KERN-FORMAT.md, "Version 1.3").
+pub const FORMAT_VERSION_DATA: &str = "1.3";
+/// The optional feature named in the manifest of such a file.
+pub const FEATURE_DATA_FIELDS: &str = "data-fields";
 const MAJOR: u32 = 1;
-const MINOR: u32 = 2;
+const MINOR: u32 = 3;
 pub const MIMETYPE: &str = "application/vnd.kernpage.document+zip";
 const DOCUMENT_ENTRY: &str = "document.json";
 const IMAGE_DIR: &str = "assets/images/";
@@ -157,7 +162,18 @@ pub fn write_kern(doc: &Document) -> Result<Vec<u8>> {
 /// Each distinct picture is written once.
 pub fn write_kern_with_id(doc: &Document, document_id: &str) -> Result<Vec<u8>> {
     let guard = media::Guard::install(media::Mode::Write(Default::default()));
-    let json = serde_json::to_vec(doc).map_err(damaged);
+    // The rows of a data source stay in the data file unless the document embeds them.
+    let json = match &doc.data_source {
+        Some(d) if !d.embed_rows && !d.rows.is_empty() => {
+            let mut copy = doc.clone();
+            if let Some(d) = &mut copy.data_source {
+                d.rows.clear();
+            }
+            serde_json::to_vec(&copy)
+        }
+        _ => serde_json::to_vec(doc),
+    }
+    .map_err(damaged);
     let pictures = guard.take_written();
     let json = json?;
     // Master pages carry more than a 1.0 reader knows (an id, a description, two-page masters,
@@ -174,9 +190,16 @@ pub fn write_kern_with_id(doc: &Document, document_id: &str) -> Result<Vec<u8>> 
     if styles {
         features.push(FEATURE_STYLES.to_owned());
     }
+    // Data fields and a data source: 1.3, optional feature `data-fields`.
+    let data = doc.data_source.is_some() || !doc.data_field_names().is_empty();
+    if data {
+        features.push(FEATURE_DATA_FIELDS.to_owned());
+    }
     let manifest = serde_json::to_vec(&ManifestOut {
         format: "KERN",
-        format_version: if styles {
+        format_version: if data {
+            FORMAT_VERSION_DATA
+        } else if styles {
             FORMAT_VERSION_STYLES
         } else if masters {
             FORMAT_VERSION_MASTERS
@@ -333,6 +356,15 @@ pub fn read_kern_with_id(bytes: &[u8]) -> Result<(Document, String)> {
     doc.repair_next_id();
     doc.repair_masters();
     crate::styles::repair(&mut doc);
+    // Rows are read again from the data file unless the file embeds them.
+    if let Some(d) = &mut doc.data_source {
+        if d.embed_rows {
+            d.missing = false;
+        } else {
+            d.rows.clear();
+            d.load_rows();
+        }
+    }
     let id = if manifest.document_id.is_empty() { new_document_id() } else { manifest.document_id };
     Ok((doc, id))
 }

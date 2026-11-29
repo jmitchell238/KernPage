@@ -98,7 +98,7 @@ impl App {
                 Tab::Home => self.home_tab(ui),
                 Tab::Insert => self.insert_tab(ui),
                 Tab::PageDesign => self.page_design_tab(ui),
-                Tab::Data => Self::data_tab(ui),
+                Tab::Data => self.data_tab(ui),
                 Tab::Review => Self::review_tab(ui),
                 Tab::View => self.view_tab(ui),
                 Tab::Help => self.help_tab(ui),
@@ -1030,85 +1030,6 @@ impl App {
             soon_dd(ui, Icon::Background, "Apply\nImage", true);
             soon_dd(ui, Icon::Palette, "Background", true);
             self.master_pages_dropdown(ui);
-        });
-    }
-
-    /// The Data tab: our own mock-up of a list-driven layout workflow (nothing here works yet).
-    fn data_tab(ui: &mut Ui) {
-        fn inert<'a>(btn: Btn<'a>, dd: bool, tip: &'a str, ui: &mut Ui) {
-            let b = btn.disabled().tip(tip);
-            if dd { b.dropdown() } else { b }.show(ui);
-        }
-        group(ui, "List", false, |ui| {
-            inert(
-                Btn::large(Icon::Table, "Data\nSource"),
-                true,
-                "Coming soon: open a CSV file, type a list, or make a number sequence",
-                ui,
-            );
-            inert(Btn::small(Icon::Rename, "Edit List"), false, "Coming soon: change the rows and columns of the list", ui);
-        });
-        group(ui, "Fields", false, |ui| {
-            inert(
-                Btn::large(Icon::Field, "Insert\nField"),
-                true,
-                "Coming soon: put a column of the list into the selected text box",
-                ui,
-            );
-            inert(
-                Btn::large(Icon::Picture, "Picture\nField"),
-                false,
-                "Coming soon: show a different picture for each row, from a file name in the list",
-                ui,
-            );
-            inert(
-                Btn::large(Icon::Sequence, "Numbering"),
-                false,
-                "Coming soon: ticket or certificate numbers like 001-500 without a spreadsheet",
-                ui,
-            );
-        });
-        group(ui, "Layout", false, |ui| {
-            inert(
-                Btn::large(Icon::Copy, "Make\nCopies"),
-                false,
-                "Coming soon: one copy of the design for each row of the list",
-                ui,
-            );
-            inert(
-                Btn::large(Icon::RepeatArea, "Repeating\nArea"),
-                false,
-                "Coming soon: a directory or menu built from the list",
-                ui,
-            );
-            inert(
-                Btn::large(Icon::PerSheet, "Per\nSheet"),
-                true,
-                "Coming soon: several copies on one printed sheet, such as 6 name badges",
-                ui,
-            );
-        });
-        group(ui, "Check", false, |ui| {
-            inert(Btn::large(Icon::Eye, "Preview"), false, "Coming soon: show the real list values in place of the fields", ui);
-            widgets::col(ui, |ui| {
-                ui.horizontal(|ui| {
-                    inert(Btn::small(Icon::Back, ""), false, "Coming soon: first row", ui);
-                    inert(Btn::small(Icon::Back, ""), false, "Coming soon: previous row", ui);
-                    let mut rec = String::from("1 of 0");
-                    ui.add_enabled_ui(false, |ui| ui.add_sized([64.0, 20.0], egui::TextEdit::singleline(&mut rec)));
-                    inert(Btn::small(Icon::Arrow, ""), false, "Coming soon: next row", ui);
-                    inert(Btn::small(Icon::Arrow, ""), false, "Coming soon: last row", ui);
-                });
-                inert(Btn::small(Icon::Find, "Find Row"), false, "Coming soon: jump to a row that contains some text", ui);
-            });
-        });
-        group(ui, "Create", false, |ui| {
-            inert(
-                Btn::large(Icon::CreatePage, "Create"),
-                true,
-                "Coming soon: a new publication, one PDF, one PDF per row, or print",
-                ui,
-            );
         });
     }
 

@@ -384,6 +384,23 @@ pub enum Command {
         cell: Option<usize>,
         range: std::ops::Range<usize>,
     },
+    /// Connect a data source (replacing any the publication has). The fields in the text stay.
+    ConnectDataSource {
+        source: crate::data::DataSource,
+    },
+    /// Read the data file again: new rows and columns replace the old; rows left out stay left
+    /// out while they exist.
+    RefreshDataSource,
+    /// Cut the link to the data file. Data fields stay in the text and show their codes.
+    DisconnectDataSource,
+    /// Leave exactly these rows (indexes) out of copies.
+    SetExcludedRows {
+        excluded: std::collections::BTreeSet<usize>,
+    },
+    /// Write the rows into a `.kern` file instead of reading the data file again.
+    SetEmbedRows {
+        embed: bool,
+    },
 }
 
 impl Command {
@@ -531,6 +548,11 @@ impl Command {
             Command::RenameStyle { .. } => "Rename Style",
             Command::DeleteStyle { .. } => "Delete Style",
             Command::ImportStyles { .. } => "Import Styles",
+            Command::ConnectDataSource { .. } => "Connect Data Source",
+            Command::RefreshDataSource => "Refresh Data Source",
+            Command::DisconnectDataSource => "Disconnect Data Source",
+            Command::SetExcludedRows { .. } => "Include or Exclude Rows",
+            Command::SetEmbedRows { .. } => "Embed Data Rows",
         }
     }
 }
@@ -573,6 +595,10 @@ pub enum CommandError {
     NoMasterIdLeft,
     /// A style command was refused.
     Style(crate::styles::StyleError),
+    /// The publication has no data source.
+    NoDataSource,
+    /// The data file could not be read (the message says why).
+    DataFile(String),
 }
 
 impl From<crate::styles::StyleError> for CommandError {
@@ -623,6 +649,8 @@ impl fmt::Display for CommandError {
             }
             CommandError::NoMasterIdLeft => write!(f, "there is no free master page ID left"),
             CommandError::Style(e) => write!(f, "{e}"),
+            CommandError::NoDataSource => write!(f, "the publication has no data source"),
+            CommandError::DataFile(why) => write!(f, "the data file cannot be read: {why}"),
             CommandError::CannotDeleteLastPage => {
                 write!(f, "a publication needs at least one page")
             }
@@ -713,6 +741,11 @@ enum Patch {
         from: Vec<Style>,
         to: Vec<Style>,
     },
+    /// The data source before and after.
+    SetDataSource {
+        from: Option<crate::data::DataSource>,
+        to: Option<crate::data::DataSource>,
+    },
 }
 
 impl Patch {
@@ -752,6 +785,7 @@ impl Patch {
             Patch::SetMasters { from, to } => Patch::SetMasters { from: to, to: from },
             Patch::SetPageMasters { from, to } => Patch::SetPageMasters { from: to, to: from },
             Patch::SetStyles { from, to } => Patch::SetStyles { from: to, to: from },
+            Patch::SetDataSource { from, to } => Patch::SetDataSource { from: to, to: from },
         }
     }
 
@@ -783,6 +817,7 @@ impl Patch {
             }
             Patch::SetMasters { to, .. } => doc.masters = to.clone(),
             Patch::SetStyles { to, .. } => doc.styles = to.clone(),
+            Patch::SetDataSource { to, .. } => doc.data_source = to.clone(),
             Patch::SetPageMasters { to, .. } => {
                 for (p, (m, ignore)) in doc.pages.iter_mut().zip(to) {
                     (p.master, p.ignore_master) = (*m, *ignore);
@@ -2266,6 +2301,40 @@ impl Editor {
                 }
                 self.push_page_masters(&mut patches, pages);
             }
+            Command::ConnectDataSource { source } => {
+                patches.push(Patch::SetDataSource {
+                    from: self.doc.data_source.clone(),
+                    to: Some(source),
+                });
+            }
+            Command::RefreshDataSource => {
+                let from = self.doc.data_source.clone().ok_or(CommandError::NoDataSource)?;
+                let mut to = from.clone();
+                let (format, table) = crate::data::read_file(&from.path).map_err(CommandError::DataFile)?;
+                to.format = format;
+                to.columns = table.columns;
+                to.rows = table.rows;
+                to.missing = false;
+                let n = to.rows.len();
+                to.excluded.retain(|&i| i < n);
+                patches.push(Patch::SetDataSource { from: Some(from), to: Some(to) });
+            }
+            Command::DisconnectDataSource => {
+                let from = self.doc.data_source.clone().ok_or(CommandError::NoDataSource)?;
+                patches.push(Patch::SetDataSource { from: Some(from), to: None });
+            }
+            Command::SetExcludedRows { excluded } => {
+                let from = self.doc.data_source.clone().ok_or(CommandError::NoDataSource)?;
+                let mut to = from.clone();
+                to.excluded = excluded.into_iter().filter(|&i| i < to.rows.len()).collect();
+                patches.push(Patch::SetDataSource { from: Some(from), to: Some(to) });
+            }
+            Command::SetEmbedRows { embed } => {
+                let from = self.doc.data_source.clone().ok_or(CommandError::NoDataSource)?;
+                let mut to = from.clone();
+                to.embed_rows = embed;
+                patches.push(Patch::SetDataSource { from: Some(from), to: Some(to) });
+            }
             Command::EnsureMaster => {
                 if self.doc.masters.is_empty() {
                     let mut masters = Vec::new();
@@ -2448,6 +2517,7 @@ impl Editor {
                     | Patch::SetSections { .. }
                     | Patch::SetMasters { .. }
                     | Patch::SetStyles { .. }
+                    | Patch::SetDataSource { .. }
                     | Patch::SetPageMasters { .. } => false,
                     // Only a command (SetStoryText) gets here; a re-flow's own patch is
                     // never passed back in.

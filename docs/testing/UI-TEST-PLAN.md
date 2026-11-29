@@ -188,7 +188,7 @@ Enabled: Pages (Insert Blank Page, Insert Duplicate Page), Illustrations (Pictur
 | Tab | Enabled | Greyed ➖ | Tests | Status |
 |---|---|---|---|---|
 | Page Design | Page Setup group (module `page_setup`), Delete (more than one page) | Change Template, Options, Guides, Move, Rename, Delete (one page), Align To check boxes, Page Background group (Fonts, Apply Image, Background; the group is collapsed into a pop-up at 1280 pt), Palettes gallery | `page_design_greyed_controls_are_disabled_and_do_nothing`, `the_page_background_group_holds_greyed_fonts_images_backgrounds_and_master_pages (Master Pages is live: 7d)`, `page_design_delete_removes_the_current_page_and_is_undoable`, `the_palettes_gallery_is_shown_as_a_large_inert_gallery` | ✅ (the colour names / swatches are painted text: only the gallery's size and inertness are asserted) |
-| Data (our own mock-up) | none | all 11 named controls and the 4 row-navigation icons; the row box is disabled | `the_data_tab_sits_between_page_design_and_review`, `the_data_tab_is_greyed_without_a_publication`, `data_has_every_control_greyed_and_none_does_anything`, `search_finds_the_data_tab_and_its_numbering_command` | ✅ ➖ |
+| Data (our own design; see 7f) | Connect Data Source; the rest as the source and selection allow | Picture Field, Numbering, Repeating Area, Per Sheet, Find Row; everything else until a source is connected | `the_data_tab_sits_between_page_design_and_review`, `the_data_tab_is_greyed_without_a_publication`, `data_without_a_source_has_only_connect_live_and_the_rest_greyed`, `search_finds_the_data_tab_and_its_numbering_command` | ✅ ➖ |
 | Review | none | all 5 | `review_has_every_control_greyed_and_none_does_anything` | ✅ ➖ |
 | Help | Help (About box) | Report a Problem, Suggest an Idea (enabled; each opens a pre-filled GitHub issue in the browser, recorded in tests by `feedback::test_os`; no live support on purpose) | `the_help_button_shows_the_about_box_and_ok_closes_it`, `escape_and_enter_close_the_about_box`, `help_report_a_problem_and_suggest_an_idea_are_enabled_with_tooltips`, `clicking_report_a_problem_opens_a_prefilled_bug_issue_once`, `clicking_suggest_an_idea_opens_a_prefilled_idea_issue_once`, `search_finds_report_a_problem_and_suggest_an_idea`, `the_question_mark_beside_the_ribbon_shows_the_same_about_box` | ✅ |
 | View | Normal, Single Page (selected), Show check boxes (Boundaries, Guides, Rulers, Page Navigation, Scratch Area), Zoom (100%, Whole Page, Page Width, zoom list) | Two-Page Spread, Selected Objects, Arrange All, Cascade, Switch Windows, Fields, Graphics Manager, Baselines | `the_view_tab_has_working_and_greyed_controls_as_planned`, `clicking_normal_and_single_page_keeps_the_current_views`, `the_show_check_boxes_toggle_boundaries_guides_rulers_navigation_and_scratch_area`, `the_unavailable_show_check_boxes_are_greyed_and_inert`, `the_view_tab_zoom_buttons_set_the_zoom_mode`, `the_view_tab_zoom_list_picks_a_zoom` (Rulers / Page Navigation effects: `view_chrome`) | ✅ (Boundaries / Guides: the app flag is asserted, not the drawing; Boundaries starts off like Publisher 2021) |
@@ -298,6 +298,23 @@ The Home > Styles gallery (names drawn in their own font and size, capped height
 | Style names are drawn at their own size kept between 13 and 22 px | `style_names_are_drawn_at_a_readable_size` | ✅ |
 | Update Style to Match Selection; Esc closes the dialogs without a change | `update_style_to_match_selection_changes_the_style`, `the_dialogs_own_the_keyboard_and_escape_closes_them` | ✅ |
 | Not built: a Style submenu in the right-click menu; auto-synchronising styles (TXT-STYLE-SYNC) | n/a | ➖ |
+
+## 7f. Data tab (module `data`; core: `crates/kernpage-core/tests/data.rs`; reader: `crates/pub-format/tests/datamerge.rs`) 10 UI tests
+
+Connecting a data file (a scripted file dialog stands in for the native one), Insert Field, Preview Results with the record buttons, Edit Data List, Refresh and Disconnect, a missing data file, and the Finish commands.
+
+| Feature | Test | Status |
+|---|---|---|
+| Connect Data Source reads the file (one undo step); Cancel and an unreadable file connect nothing | `connect_data_source_reads_the_file_and_undo_removes_it`, `cancelling_or_a_bad_file_connects_nothing` | ✅ |
+| Insert Field drop-down lists the columns; the field goes at the caret, or at the end of a selected box that is not being edited; one undo step | `insert_field_from_the_dropdown_goes_at_the_caret`, `insert_field_into_a_selected_box_that_is_not_being_edited_appends` | ✅ |
+| Preview Results toggle; First, Previous, Next, Last and the record box move through the rows; the model keeps the codes | `preview_results_and_the_record_buttons_move_through_the_rows` | ✅ |
+| Edit Data List: a check box per row, Use all, Use no rows, row count; the preview skips rows left out; undo | `edit_data_list_excludes_rows_and_the_preview_skips_them` | ✅ |
+| Refresh reads the file again; Disconnect keeps the fields | `refresh_reads_the_file_again_and_disconnect_keeps_the_fields` | ✅ |
+| A missing data file: fields show their names, the tab says "File not found", no error | `a_missing_data_file_leaves_codes_and_an_info_note_but_no_error` | ✅ |
+| Finish > Create new publication: one page per included row, values as plain text | `finish_creates_a_new_publication_with_a_copy_per_row` | ✅ |
+| Finish > Save copies as PDF: one PDF with every copy | `finish_saves_one_pdf_with_every_copy` | ✅ |
+| Finish > Print copies: the copies open on the Print page | `finish_print_copies_opens_the_copies_on_the_print_page` | ✅ |
+| Not built: Picture Field, Numbering, Repeating Area, Per Sheet, Find Row, sort and filter; printing straight from the Finish menu without the new publication | n/a | ➖ |
 
 ## 8. Dialogs and prompts (module `dialogs`) ~ 18 tests
 

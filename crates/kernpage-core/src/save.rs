@@ -536,7 +536,7 @@ fn field_offsets(paragraphs: &[Paragraph]) -> Vec<usize> {
             at += 1;
         }
         for r in &p.runs {
-            if r.field.is_some() {
+            if r.field == Some(crate::model::Field::PageNumber) {
                 out.push(at);
             }
             at += r.text.encode_utf16().count();
@@ -552,6 +552,10 @@ fn story_text_of(paragraphs: &[Paragraph]) -> String {
         .collect::<Vec<_>>()
         .join("\n")
 }
+
+/// The "can't save these yet" entry for data sources and data fields (they are read from a
+/// `.pub` file but not written back yet).
+const DATA_FIELDS_UNSUPPORTED: &str = "data fields";
 
 /// One new object of a plan.
 enum NewObject<'a> {
@@ -1416,6 +1420,14 @@ impl SaveSource {
         }
         self.plan_master_surfaces(doc, &mut plan, &mut unsupported, &mut text_units);
         self.plan_styles(doc, &mut plan, &mut unsupported);
+        // Data fields and the data source are only read for now: any change to them is
+        // reported, never silently dropped.
+        if self.baseline.data_source.as_ref().map(|d| (&d.path, &d.columns))
+            != doc.data_source.as_ref().map(|d| (&d.path, &d.columns))
+            || self.baseline.data_field_names() != doc.data_field_names()
+        {
+            unsupported.add(DATA_FIELDS_UNSUPPORTED);
+        }
         // Chains: the file's links (items 39/40 of each frame) cannot be rewritten yet, so a
         // chain that lost a frame (deleted, or on a deleted page) or changed in any other
         // way is reported, never silently written differently.
@@ -1459,7 +1471,9 @@ impl SaveSource {
                     bases: f.bases,
                 });
             }
-            if !same_text {
+            if !same_text && (crate::data::has_data_fields(&before) || crate::data::has_data_fields(&after)) {
+                unsupported.add(DATA_FIELDS_UNSUPPORTED);
+            } else if !same_text {
                 let fields = field_offsets(&after);
                 plan.stories.push(StoryChange {
                     story_index: unit.story_index,
