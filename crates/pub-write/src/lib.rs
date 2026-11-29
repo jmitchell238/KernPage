@@ -600,6 +600,8 @@ pub struct CharFormat {
     pub underline: bool,
     /// Superscript / subscript (item 0x20F, spec 4S).
     pub script: pub_format::Script,
+    /// All Caps / Small Caps (items 0x214 / 0x213, research caps-2026-11-29).
+    pub caps: pub_format::Caps,
     pub size_pt: f32,
     /// Font family name; added to the file's font table when it is not there yet.
     pub font: String,

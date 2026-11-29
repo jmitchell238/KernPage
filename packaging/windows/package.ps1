@@ -117,6 +117,11 @@ $art = Join-Path $here 'assets'
 # The bundled fallback interface font (Noto Sans Regular, OFL 1.1) and its licence: installed in INSTALLFOLDER\fonts.
 $fontsDir = Join-Path $repo 'assets\fonts\noto-sans'
 foreach ($f in 'NotoSans-Regular.ttf', 'OFL.txt') { if (-not (Test-Path (Join-Path $fontsDir $f))) { throw "Missing $fontsDir\$f" } }
+# The open fonts for schedule templates (Lilita One, Fredoka, Caprasimo; OFL 1.1): installed in INSTALLFOLDER\fonts\<family>.
+$openFontsDir = Join-Path $repo 'assets\fonts'
+foreach ($f in 'lilita-one\LilitaOne-Regular.ttf', 'fredoka\Fredoka-Variable.ttf', 'caprasimo\Caprasimo-Regular.ttf', 'lilita-one\OFL.txt', 'fredoka\OFL.txt', 'caprasimo\OFL.txt') {
+    if (-not (Test-Path (Join-Path $openFontsDir $f))) { throw "Missing $openFontsDir\$f" }
+}
 
 $artArgs = @()
 if ($CustomArt) {
@@ -137,7 +142,7 @@ Write-Host "Building $msi ..."
     @artArgs `
     -d "LicenseRtf=$rtf" `
     -d "NoticesDir=$(Join-Path $stage 'notices')" `
-    -d "FontsDir=$fontsDir" `
+    -d "FontsDir=$fontsDir" -d "OpenFontsDir=$openFontsDir" `
     -o $msi (Join-Path $here 'kernpage.wxs')
 if ($LASTEXITCODE -ne 0) { throw 'wix build failed.' }
 
@@ -155,7 +160,7 @@ Write-Host "Building $bundleMsi ..."
     -d "DocIconPath=$(Join-Path $art 'kernpage-doc.ico')" `
     @artArgs `
     -d "LicenseRtf=$rtf" -d "NoticesDir=$(Join-Path $stage 'notices')" `
-    -d "FontsDir=$fontsDir" `
+    -d "FontsDir=$fontsDir" -d "OpenFontsDir=$openFontsDir" `
     -o $bundleMsi (Join-Path $here 'kernpage.wxs')
 if ($LASTEXITCODE -ne 0) { throw 'wix build (per-user MSI for bundle) failed.' }
 

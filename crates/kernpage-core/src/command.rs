@@ -20,6 +20,7 @@ pub enum TextFormat {
     Italic(bool),
     Underline(bool),
     Script(crate::model::Script),
+    Caps(crate::model::Caps),
     Color(Rgb),
     Align(Align),
 }
@@ -33,6 +34,7 @@ pub enum CharChange {
     Italic(bool),
     Underline(bool),
     Script(crate::model::Script),
+    Caps(crate::model::Caps),
     Color(Rgb),
     /// Clear All Formatting: back to the default character formatting.
     Clear,
@@ -975,6 +977,7 @@ fn apply_format(paragraphs: &mut [Paragraph], format: &TextFormat) {
                 TextFormat::Italic(i) => r.italic = *i,
                 TextFormat::Underline(u) => r.underline = *u,
                 TextFormat::Script(s) => r.script = *s,
+                TextFormat::Caps(c) => r.caps = *c,
                 TextFormat::Color(c) => r.color = *c,
                 TextFormat::Align(_) => {}
             }

@@ -712,6 +712,8 @@ const ITEM_ITALIC: u16 = 0x203;
 const ITEM_SIZE: u16 = 0x20C;
 const ITEM_SCRIPT: u16 = 0x20F;
 const ITEM_UNDERLINE: u16 = 0x21E;
+const ITEM_SMALL_CAPS: u16 = 0x213;
+const ITEM_ALL_CAPS: u16 = 0x214;
 const ITEM_FONT: u16 = 0x224;
 const ITEM_ALIGN: u16 = 0x204;
 /// Single underline value seen in `gen/formatting.pub`.
@@ -1036,6 +1038,26 @@ pub(crate) fn set_story_format_based(
                 let mut b = ih(ITEM_SCRIPT, 0x12).to_vec();
                 b.extend_from_slice(&(want_script as u16).to_le_bytes());
                 put_item(&mut items, ITEM_SCRIPT, b);
+            }
+            changed = true;
+        }
+        // Caps: a flag item (class 1) per effect, the two exclusive; absent = none.
+        let cur_caps = if items.iter().any(|i| i.id == ITEM_ALL_CAPS && i.bytes[1] >> 3 == 1) {
+            pub_format::Caps::All
+        } else if items.iter().any(|i| i.id == ITEM_SMALL_CAPS && i.bytes[1] >> 3 == 1) {
+            pub_format::Caps::Small
+        } else {
+            pub_format::Caps::None
+        };
+        if cur_caps != want.caps {
+            drop_item(&mut items, ITEM_ALL_CAPS);
+            drop_item(&mut items, ITEM_SMALL_CAPS);
+            match want.caps {
+                pub_format::Caps::None => {}
+                pub_format::Caps::All => put_item(&mut items, ITEM_ALL_CAPS, ih(ITEM_ALL_CAPS, 0x0A).to_vec()),
+                pub_format::Caps::Small => {
+                    put_item(&mut items, ITEM_SMALL_CAPS, ih(ITEM_SMALL_CAPS, 0x0A).to_vec())
+                }
             }
             changed = true;
         }

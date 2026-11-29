@@ -129,6 +129,46 @@ fn text_direction_toggles_for_a_text_box_with_undo() {
 }
 
 #[test]
+fn text_direction_menu_offers_270_for_a_text_box_and_for_table_cells() {
+    let mut ui = selected_box();
+    ui.click_tab("Text Box");
+    ui.click_ribbon("Text Direction");
+    ui.h.get_by_label("Rotate all text 270\u{b0}").click();
+    ui.settle();
+    assert_eq!(ui.shape(A).text_direction, TextDirection::Rotate270);
+    ui.click_ribbon("Text Direction");
+    ui.h.get_by_label("Rotate all text 90\u{b0}").click();
+    ui.settle();
+    assert_eq!(ui.shape(A).text_direction, TextDirection::Rotate90);
+    ui.key(Modifiers::COMMAND, Key::Z);
+    ui.settle();
+    assert_eq!(ui.shape(A).text_direction, TextDirection::Rotate270);
+
+    let cells = (0..4).map(|i| TableCell::plain(&format!("c{i}"))).collect();
+    let table = Shape::new(
+        Rect::new(in_to_emu(1.0), in_to_emu(1.0), in_to_emu(4.0), in_to_emu(2.0)),
+        ShapeKind::Table {
+            rows: 2,
+            cols: 2,
+            col_widths_emu: vec![],
+            row_heights_emu: vec![],
+            row_set_emu: vec![],
+            cells,
+        },
+    );
+    let mut ui = TestUi::with_doc(letter_doc(vec![table]));
+    ui.click_at(ui.at_in(1.05, 1.05));
+    ui.click_tab("Layout");
+    ui.click_ribbon("Text Direction");
+    ui.h.get_by_label("Rotate all text 270\u{b0}").click();
+    ui.settle();
+    let ShapeKind::Table { cells, .. } = &ui.shape(A).kind else {
+        panic!("table")
+    };
+    assert!(cells.iter().all(|c| c.text_direction == TextDirection::Rotate270));
+}
+
+#[test]
 fn text_direction_in_table_layout_turns_every_cell() {
     let cells = (0..4).map(|i| TableCell::plain(&format!("c{i}"))).collect();
     let table = Shape::new(

@@ -55,6 +55,7 @@ fn fmt(bold: bool, size: f32, font: &str, color: Option<[u8; 3]>) -> CharFormat 
         italic: false,
         underline: false,
         script: pub_format::Script::Normal,
+        caps: pub_format::Caps::None,
         size_pt: size,
         font: font.into(),
         color,

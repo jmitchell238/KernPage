@@ -27,6 +27,7 @@ fn run(r: &pf::TextRun, sch: Option<&pf::ColorScheme>) -> Run {
             pf::Script::Superscript => crate::model::Script::Superscript,
             pf::Script::Subscript => crate::model::Script::Subscript,
         },
+        caps: r.caps,
         color: r.color.map_or(Rgb::BLACK, |c| rgb(c, sch)),
         field: r.field.clone(),
     }

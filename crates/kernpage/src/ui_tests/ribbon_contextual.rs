@@ -647,9 +647,9 @@ fn text_box_greyed_controls_do_nothing() {
     assert!(on(&ui, "Create Link"));
     assert_eq!(greyed(&ui).iter().filter(|b| b.label == "gallery").count(), 1, "the text styles gallery");
     let off = greyed(&ui);
-    // Change Case, Character Spacing and the nine vertical-anchor buttons.
+    // Character Spacing and the nine vertical-anchor buttons.
     let unnamed = off.iter().filter(|b| b.label.is_empty() && b.tip.is_empty()).count();
-    assert_eq!(unnamed, 11, "{off:?}");
+    assert_eq!(unnamed, 10, "{off:?}");
     click_all_greyed_and_expect_nothing(&mut ui);
     assert!(!ui.can_undo());
 }

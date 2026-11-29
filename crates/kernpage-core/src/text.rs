@@ -83,6 +83,7 @@ fn same_style(a: &Run, b: &Run) -> bool {
         && a.italic == b.italic
         && a.underline == b.underline
         && a.script == b.script
+        && a.caps == b.caps
         && a.color == b.color
         && a.field == b.field
 }
@@ -158,6 +159,7 @@ pub fn apply_change(r: &mut Run, change: &CharChange) {
         CharChange::Italic(i) => r.italic = *i,
         CharChange::Underline(u) => r.underline = *u,
         CharChange::Script(s) => r.script = *s,
+        CharChange::Caps(c) => r.caps = *c,
         CharChange::Color(c) => r.color = *c,
         CharChange::Clear => {
             r.font = crate::model::DEFAULT_FONT.to_owned();
@@ -166,6 +168,7 @@ pub fn apply_change(r: &mut Run, change: &CharChange) {
             r.italic = false;
             r.underline = false;
             r.script = crate::model::Script::Normal;
+            r.caps = crate::model::Caps::None;
             r.color = Rgb::BLACK;
         }
     }
@@ -466,6 +469,7 @@ pub struct SelectionFormat {
     pub italic: Option<bool>,
     pub underline: Option<bool>,
     pub script: Option<crate::model::Script>,
+    pub caps: Option<crate::model::Caps>,
     pub align: Option<Align>,
 }
 
@@ -522,6 +526,10 @@ pub fn selection_format(paragraphs: &[Paragraph], range: Range<usize>) -> Select
             .first()
             .map(|s| s.script)
             .filter(|f| styles.iter().all(|s| s.script == *f)),
+        caps: styles
+            .first()
+            .map(|s| s.caps)
+            .filter(|f| styles.iter().all(|s| s.caps == *f)),
         align: aligns
             .first()
             .copied()

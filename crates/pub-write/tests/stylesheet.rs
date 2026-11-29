@@ -318,6 +318,7 @@ fn formatting_goes_on_top_of_the_style() {
         italic: true,
         underline: false,
         script: pub_format::Script::Normal,
+        caps: pub_format::Caps::None,
         size_pt: 18.0,
         font: l.font.clone(),
         color: None,

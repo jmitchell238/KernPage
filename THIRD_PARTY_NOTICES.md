@@ -28,6 +28,24 @@ resort for characters the other interface fonts lack). Document text is never dr
 the licence text are in `assets/fonts/noto-sans/`. `about.toml` and `deny.toml` cover Rust crates only, so this font is
 listed here and not there.
 
+Three more open fonts are shipped as separate, unmodified files, each with its own `OFL.txt`, so that schedule
+templates that use them look right on any computer. All three are licensed under the SIL Open Font License,
+Version 1.1, and come from https://github.com/google/fonts (`ofl/lilitaone`, `ofl/fredoka`, `ofl/caprasimo`);
+the licence in each font file's name table says the same:
+
+- **Lilita One** (`assets/fonts/lilita-one/LilitaOne-Regular.ttf`), Copyright (c) 2011 Juan Montoreano
+  (juan@remolacha.biz), with Reserved Font Name "Lilita One".
+- **Fredoka** (`assets/fonts/fredoka/Fredoka-Variable.ttf`, a variable font), Copyright 2016 The Fredoka Project
+  Authors (https://github.com/hafontia/Fredoka-One).
+- **Caprasimo** (`assets/fonts/caprasimo/Caprasimo-Regular.ttf`), Copyright 2023 The Caprasimo Project Authors
+  (https://github.com/docrepair-fonts/caprasimo-fonts).
+
+The installer puts each in its own folder under the `fonts` folder next to `kernpage.exe` (`fonts\lilita-one`,
+`fonts\fredoka`, `fonts\caprasimo`), with its `OFL.txt`. KernPage looks in that folder (after the Windows system and
+per-user font folders) for the editor, PDF export, printing and filling. The fonts are never installed into Windows
+and are not compiled into the programs. Do not modify the files: a modified version would have to be renamed under
+the OFL (and Lilita One has a Reserved Font Name). Checksums are in `assets/fonts/README.md`.
+
 Only a build for a computer that is not Windows (a development machine) embeds one small fallback font, so
 egui always has a font to draw with: Hack Regular (`crates/kernpage-core/assets/fonts/Hack-Regular.ttf`),
 Copyright 2018 Source Foundry Authors, MIT licence. It contains parts of DejaVu (public domain) and Bitstream

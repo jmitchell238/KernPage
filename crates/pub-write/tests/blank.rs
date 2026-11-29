@@ -206,7 +206,7 @@ fn a_text_box_with_several_paragraphs_and_formatting() {
     let doc = pub_format::read_bytes(&out).unwrap();
     assert_eq!(doc.stories, ["One\rTwo\rThree\r"]);
     assert_eq!(doc.pages[0].shapes[0].paragraphs.len(), 3);
-    let fmt = CharFormat { bold: true, italic: false, underline: false, script: pub_format::Script::Normal, size_pt: 18.0, font: "Arial".into(), color: Some([255, 0, 0]), scheme_color: None };
+    let fmt = CharFormat { bold: true, italic: false, underline: false, script: pub_format::Script::Normal, caps: pub_format::Caps::None, size_pt: 18.0, font: "Arial".into(), color: Some([255, 0, 0]), scheme_color: None };
     let styled = set_story_format(&out, 0, &[CharSpan { start: 0, end: 3, format: fmt }], &[]).unwrap();
     let doc = pub_format::read_bytes(&styled).unwrap();
     assert_eq!(doc.stories, ["One\rTwo\rThree\r"]);

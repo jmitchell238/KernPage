@@ -240,8 +240,9 @@ impl PageView<'_> {
                     } else {
                         Vec::new()
                     };
-                    if shape.text_direction == kernpage_core::TextDirection::Rotate90 {
-                        let (r2, t2, ins) = rotated_text_frame(rect, turn, shape_inset_px(shape, self.zoom));
+                    if !shape.text_direction.is_horizontal() {
+                        let (r2, t2, ins) =
+                            rotated_text_frame(rect, turn, shape_inset_px(shape, self.zoom), shape.text_direction);
                         self.draw_text(ctx, r2, paragraphs, Some(t2), Columns::default(), ins);
                     } else if obstacles.is_empty() {
                         self.draw_text(ctx, rect, paragraphs, turn, cols, shape_inset_px(shape, self.zoom));
@@ -393,8 +394,8 @@ impl PageView<'_> {
                         }
                         if let Some(cell) = cells.get(r * cols + c) {
                             let inset = cell.margins_emu.map(|m| emu_to_px(m, self.zoom) as f32);
-                            if cell.text_direction == kernpage_core::TextDirection::Rotate90 && turn.is_none() {
-                                let (r2, t2, ins) = rotated_text_frame(cell_rect, None, inset);
+                            if !cell.text_direction.is_horizontal() && turn.is_none() {
+                                let (r2, t2, ins) = rotated_text_frame(cell_rect, None, inset, cell.text_direction);
                                 self.draw_text_inset(ctx, r2, &cell.paragraphs, Some(t2), Columns::default(), ins);
                             } else {
                                 self.draw_text_inset(
@@ -996,10 +997,23 @@ impl Default for Columns {
 /// The frame text of a box turned 90 degrees clockwise is laid out in: the box's rectangle
 /// with width and height swapped about its centre, turned a quarter more than the box, and
 /// the box's insets going round with it (the box's top inset becomes the layout's left).
-pub fn rotated_text_frame(rect: egui::Rect, turn: Option<Turn>, inset: [f32; 4]) -> (egui::Rect, Turn, [f32; 4]) {
+/// For 270 degrees ([`kernpage_core::TextDirection::Rotate270`]) the quarter turn goes the other
+/// way (lines run bottom to top, the first line at the left) and the layout's left inset is
+/// the box's bottom one.
+pub fn rotated_text_frame(
+    rect: egui::Rect,
+    turn: Option<Turn>,
+    inset: [f32; 4],
+    dir: kernpage_core::TextDirection,
+) -> (egui::Rect, Turn, [f32; 4]) {
     let c = rect.center();
     let r2 = egui::Rect::from_center_size(c, Vec2::new(rect.height(), rect.width()));
-    let angle = turn.map_or(0.0, |t| t.angle) + std::f32::consts::FRAC_PI_2;
+    let base = turn.map_or(0.0, |t| t.angle);
+    if dir == kernpage_core::TextDirection::Rotate270 {
+        let angle = base - std::f32::consts::FRAC_PI_2;
+        return (r2, Turn { centre: c, angle }, [inset[3], inset[0], inset[1], inset[2]]);
+    }
+    let angle = base + std::f32::consts::FRAC_PI_2;
     (r2, Turn { centre: c, angle }, [inset[1], inset[2], inset[3], inset[0]])
 }
 
@@ -1154,6 +1168,20 @@ pub fn script_font(fonts: &FontMgr, r: &kernpage_core::Run, zoom: f64, nominal: 
     fonts.font_id(&r.font, r.bold, r.italic, px)
 }
 
+/// Append `r` to `job` as shown: in capitals under All Caps and Small Caps, the letters that were
+/// lower case at 0.8 of the size under Small Caps. The same characters as `r.text`, one for one.
+pub fn append_run(job: &mut LayoutJob, r: &kernpage_core::Run, fmt: TextFormat) {
+    if r.caps == kernpage_core::Caps::None {
+        job.append(&r.text, 0.0, fmt);
+        return;
+    }
+    for (seg, factor) in r.display_segments() {
+        let mut f = fmt.clone();
+        f.font_id.size *= factor;
+        job.append(&seg, 0.0, f);
+    }
+}
+
 /// Superscript sits at the top of the line, subscript and normal text at the bottom.
 pub fn script_valign(s: kernpage_core::Script) -> Align {
     match s {
@@ -1190,9 +1218,9 @@ pub fn paragraph_job(
         // The line is as tall as the nominal size; the glyphs are drawn smaller (spec 4S.3).
         let line_height = Some(line_height_px(&p.spacing, row_height(&font_id), zoom));
         let font_id = script_font(fonts, r, zoom, font_id);
-        job.append(
-            &r.text,
-            0.0,
+        append_run(
+            &mut job,
+            r,
             TextFormat {
                 font_id,
                 line_height,

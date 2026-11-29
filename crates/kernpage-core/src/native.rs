@@ -40,8 +40,15 @@ pub const FEATURE_DATA_TABLES: &str = "data-tables";
 pub const FORMAT_VERSION_POSTER: &str = "1.5";
 /// The optional feature named in the manifest of such a file.
 pub const FEATURE_POSTER_TEXT: &str = "poster-text";
+/// The version written when a run has All Caps or Small Caps, or a box or cell turns its text 270
+/// degrees (spec KERN-FORMAT.md, "Version 1.6").
+pub const FORMAT_VERSION_CAPS: &str = "1.6";
+/// The optional feature named in the manifest of a file with capitals.
+pub const FEATURE_CAPS: &str = "caps";
+/// The optional feature named in the manifest of a file with text turned 270 degrees.
+pub const FEATURE_ROTATE_270: &str = "rotate-270";
 const MAJOR: u32 = 1;
-const MINOR: u32 = 5;
+const MINOR: u32 = 6;
 pub const MIMETYPE: &str = "application/vnd.kernpage.document+zip";
 const DOCUMENT_ENTRY: &str = "document.json";
 const IMAGE_DIR: &str = "assets/images/";
@@ -187,6 +194,37 @@ pub fn uses_poster_text(doc: &Document) -> bool {
             .any(shape)
 }
 
+/// Whether any run of the document has All Caps or Small Caps.
+pub fn uses_caps(doc: &Document) -> bool {
+    use crate::model::{Caps, Paragraph, ShapeKind};
+    let any = |ps: &[Paragraph]| ps.iter().flat_map(|p| &p.runs).any(|r| r.caps != Caps::None);
+    let shape = |s: &crate::model::Shape| match &s.kind {
+        ShapeKind::TextBox { paragraphs } => any(paragraphs),
+        ShapeKind::Table { cells, .. } => cells.iter().any(|c| any(&c.paragraphs)),
+        _ => false,
+    };
+    all_shapes(doc).any(shape)
+}
+
+/// Whether any text box or table cell turns its text 270 degrees.
+pub fn uses_rotate_270(doc: &Document) -> bool {
+    use crate::model::{ShapeKind, TextDirection};
+    let shape = |s: &crate::model::Shape| {
+        s.text_direction == TextDirection::Rotate270
+            || matches!(&s.kind, ShapeKind::Table { cells, .. }
+                if cells.iter().any(|c| c.text_direction == TextDirection::Rotate270))
+    };
+    all_shapes(doc).any(shape)
+}
+
+fn all_shapes(doc: &Document) -> impl Iterator<Item = &crate::model::Shape> {
+    doc.pages.iter().flat_map(|p| p.shapes.iter()).chain(
+        doc.masters
+            .iter()
+            .flat_map(|m| m.shapes.iter().chain(&m.left_shapes)),
+    )
+}
+
 /// Serialize a document to `.kern` bytes with a fresh document id.
 pub fn write_kern(doc: &Document) -> Result<Vec<u8>> {
     write_kern_with_id(doc, &new_document_id())
@@ -242,9 +280,21 @@ pub fn write_kern_with_id(doc: &Document, document_id: &str) -> Result<Vec<u8>> 
     if poster {
         features.push(FEATURE_POSTER_TEXT.to_owned());
     }
+    // Capitals and text turned 270 degrees: 1.6, optional features `caps` and `rotate-270`; an
+    // older reader shows the text as it is stored, horizontal.
+    let caps = uses_caps(doc);
+    if caps {
+        features.push(FEATURE_CAPS.to_owned());
+    }
+    let rotate270 = uses_rotate_270(doc);
+    if rotate270 {
+        features.push(FEATURE_ROTATE_270.to_owned());
+    }
     let manifest = serde_json::to_vec(&ManifestOut {
         format: "KERN",
-        format_version: if poster {
+        format_version: if caps || rotate270 {
+            FORMAT_VERSION_CAPS
+        } else if poster {
             FORMAT_VERSION_POSTER
         } else if tables {
             FORMAT_VERSION_TABLES

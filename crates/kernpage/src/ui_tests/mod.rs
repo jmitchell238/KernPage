@@ -5,6 +5,7 @@
 //! (see docs/testing/UI-TEST-PLAN.md).
 
 mod backstage;
+mod caps;
 mod demo;
 mod canvas_mouse;
 mod caption;
