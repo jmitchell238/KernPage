@@ -123,3 +123,50 @@ impl Document {
         (pages, any.then_some(masters))
     }
 }
+
+impl Document {
+    /// Prepare a template for a command-line fill: every literal `{{name}}` becomes a data
+    /// field, then every data field whose name is not in `columns` turns back into its visible
+    /// code text (`«name»`). Returns the unknown names, each once, in order of appearance.
+    pub fn prepare_for_fill(&mut self, columns: &[String]) -> Vec<String> {
+        for s in self
+            .pages
+            .iter_mut()
+            .flat_map(|p| p.shapes.iter_mut())
+            .chain(self.masters.iter_mut().flat_map(|m| m.shapes.iter_mut().chain(m.left_shapes.iter_mut())))
+        {
+            if let Some(n) = s.with_literal_fields() {
+                *s = n;
+            }
+        }
+        let mut unknown: Vec<String> = Vec::new();
+        for name in self.data_field_names() {
+            if !columns.contains(&name) && !unknown.contains(&name) {
+                unknown.push(name);
+            }
+        }
+        if unknown.is_empty() {
+            return unknown;
+        }
+        let strip = |paragraphs: &mut Vec<Paragraph>| {
+            for r in paragraphs.iter_mut().flat_map(|p| p.runs.iter_mut()) {
+                if matches!(&r.field, Some(Field::Data(n)) if !columns.contains(n)) {
+                    r.field = None;
+                }
+            }
+        };
+        for s in self
+            .pages
+            .iter_mut()
+            .flat_map(|p| p.shapes.iter_mut())
+            .chain(self.masters.iter_mut().flat_map(|m| m.shapes.iter_mut().chain(m.left_shapes.iter_mut())))
+        {
+            match &mut s.kind {
+                ShapeKind::TextBox { paragraphs } => strip(paragraphs),
+                ShapeKind::Table { cells, .. } => cells.iter_mut().for_each(|c| strip(&mut c.paragraphs)),
+                _ => {}
+            }
+        }
+        unknown
+    }
+}

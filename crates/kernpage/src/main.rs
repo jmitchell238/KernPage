@@ -10,6 +10,7 @@ mod ctx_ribbon;
 mod data_ui;
 mod demo;
 mod feedback;
+mod fill;
 mod filedialog;
 mod fontmgr;
 mod icons;
@@ -158,7 +159,7 @@ pub(crate) const fn app_version() -> &'static str {
 
 /// The `--version` handshake line: `<name> <version>`, nothing else.
 fn version_line() -> String {
-    format!("kernpage {}", app_version())
+    format!("KernPage {}", app_version())
 }
 
 /// Release builds are GUI programs (no console window). For `--version` and argument errors
@@ -170,7 +171,8 @@ fn attach_parent_console() {
         use windows_sys::Win32::System::Console::{
             AttachConsole, GetStdHandle, ATTACH_PARENT_PROCESS, STD_OUTPUT_HANDLE,
         };
-        if GetStdHandle(STD_OUTPUT_HANDLE).is_null() {
+        use windows_sys::Win32::System::Console::STD_ERROR_HANDLE;
+        if GetStdHandle(STD_OUTPUT_HANDLE).is_null() || GetStdHandle(STD_ERROR_HANDLE).is_null() {
             AttachConsole(ATTACH_PARENT_PROCESS);
         }
     }
@@ -198,7 +200,24 @@ fn main() -> eframe::Result {
         println!("{}", version_line());
         return Ok(());
     }
-    let opts = match parse_args() {
+    let mut fill_open = None;
+    if std::env::args().nth(1).as_deref() == Some("fill") {
+        attach_parent_console();
+        let result = fill::parse(std::env::args().skip(2)).and_then(|a| fill::run(&a).map(|()| a));
+        match result {
+            Ok(a) if a.open => fill_open = Some(a.out),
+            Ok(_) => std::process::exit(0),
+            Err(fill::Failure(code, msg)) => {
+                eprintln!("{msg}");
+                std::process::exit(code);
+            }
+        }
+    }
+    let parsed = match fill_open {
+        Some(path) => Ok(Options { open: Some(path), ..Options::default() }),
+        None => parse_args(),
+    };
+    let opts = match parsed {
         Ok(o) => o,
         Err(msg) => {
             attach_parent_console();
@@ -283,6 +302,6 @@ mod icon_tests {
 mod version_tests {
     #[test]
     fn version_line_is_name_and_cargo_version() {
-        assert_eq!(super::version_line(), format!("kernpage {}", super::app_version()));
+        assert_eq!(super::version_line(), format!("KernPage {}", super::app_version()));
     }
 }

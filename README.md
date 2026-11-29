@@ -126,7 +126,7 @@ To regenerate the sample newsletter: `cargo run -p kernpage-core --example make_
 | `crates/pub2pdf` | Converts a publication to PDF (library and command-line tool) |
 | `crates/pubdump` | Command-line tool that prints what is inside a `.pub` file |
 | `crates/metafile` | Reads WMF/EMF pictures from their public specifications |
-| `docs/` | [Feature catalogue](docs/FEATURES.md), [format description](docs/spec/PUB-FORMAT-SPEC.md), design and research notes, [release process](docs/RELEASING.md) |
+| `docs/` | [Feature catalogue](docs/FEATURES.md), [format description](docs/spec/PUB-FORMAT-SPEC.md), [command-line fill](docs/spec/DATA-FILL.md), design and research notes, [release process](docs/RELEASING.md) |
 | `packaging/windows/` | Windows installer (WiX MSI and Setup.exe) |
 | `samples/` | Test and sample files (sources and licences in `samples/SOURCES.md`) |
 | `tools/` | Small scripts used to study the format |
