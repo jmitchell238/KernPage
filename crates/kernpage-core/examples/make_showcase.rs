@@ -30,6 +30,7 @@ fn p(text: &str, font: &str, size: f32, bold: bool, italic: bool, color: Rgb, al
         list: None,
         indents: Default::default(),
         style: Default::default(),
+        tabs: Default::default(),
     }
 }
 

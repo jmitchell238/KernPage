@@ -591,6 +591,7 @@ mod tests {
             list: Some(ListInfo::numbered(ListType::LowerRoman)),
             indents: ParaIndents::for_list(18.0),
             style: Default::default(),
+            tabs: Default::default(),
         };
         let mut text = Shape::text_box(Rect::new(10, 20, 3_000_000, 1_000_000), vec![para]);
         text.columns = 2;

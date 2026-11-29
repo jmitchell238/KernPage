@@ -536,6 +536,7 @@ mod tests {
             list: None,
             indents: Default::default(),
             style: Default::default(),
+            tabs: Default::default(),
         }
     }
 

@@ -751,6 +751,7 @@ mod tests {
             list: None,
             indents: Default::default(),
             style: Default::default(),
+            tabs: Default::default(),
         }
     }
 
@@ -803,6 +804,7 @@ mod tests {
                 list: None,
                 indents: Default::default(),
                 style: Default::default(),
+                tabs: Default::default(),
             },
             Paragraph::plain("Second"),
         ]
@@ -878,6 +880,7 @@ mod tests {
             list: None,
             indents: Default::default(),
             style: Default::default(),
+            tabs: Default::default(),
         };
         let b = Paragraph::plain("abcd");
         assert_ne!(a, b);
