@@ -28,7 +28,7 @@ fn run(r: &pf::TextRun, sch: Option<&pf::ColorScheme>) -> Run {
             pf::Script::Subscript => crate::model::Script::Subscript,
         },
         color: r.color.map_or(Rgb::BLACK, |c| rgb(c, sch)),
-        field: r.field,
+        field: r.field.clone(),
     }
 }
 
@@ -326,6 +326,12 @@ pub fn from_pub_flowed(name: &str, doc: &pf::Document, breaks: &[Vec<StoryPos>])
         out.default_line = Rgb(r, g, b);
     }
     link_groups(&mut out, doc);
+    // The data source: the file's path and columns; the rows come from the file when it is there.
+    out.data_source = doc.data_source.as_ref().map(|d| {
+        let mut s = crate::data::DataSource::without_rows(&d.path, d.columns.clone());
+        s.load_rows();
+        s
+    });
     out.sections = doc.sections.clone();
     out.styles = crate::styles::from_pub(&doc.styles, sch);
     // Master shapes (spec 4T): converted like page shapes, with ids of their own.

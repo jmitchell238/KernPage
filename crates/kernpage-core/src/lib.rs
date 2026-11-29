@@ -4,6 +4,7 @@
 pub mod autorecover;
 pub mod command;
 pub mod convert;
+pub mod data;
 pub mod export;
 pub mod geometry;
 pub mod imposition;
@@ -26,6 +27,7 @@ pub use command::{
     AlignMode, CharChange, Command, CommandError, Editor, StyleChange, TextFormat, ZOrder,
 };
 pub use convert::{from_pub, from_pub_flowed};
+pub use data::{DataFormat, DataSource, DataTable};
 pub use export::{export_pdf, to_pub};
 pub use geometry::{Handle, Rect};
 pub use imposition::{PrintLayout, SheetSide};

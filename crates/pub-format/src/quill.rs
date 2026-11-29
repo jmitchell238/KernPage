@@ -84,10 +84,13 @@ pub struct TextRun {
 }
 
 /// A field in story text (spec 4T.3; `TOKN`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Field {
     /// The current page number.
     PageNumber,
+    /// A data field (research 2026-11-28): the run's text is `«name»`, and a data source shows the
+    /// value of column `name` instead.
+    Data(String),
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
@@ -236,6 +239,8 @@ struct CharFmt {
     color: Option<usize>,
     /// The unit is a `TOKN` page-number field (spec 4T.3).
     field: bool,
+    /// 1 + the index (in reading order) of the data field the unit belongs to; 0 = none.
+    data: u32,
 }
 
 impl Default for CharFmt {
@@ -249,6 +254,7 @@ impl Default for CharFmt {
             script: Script::Normal,
             color: None,
             field: false,
+            data: 0,
         }
     }
 }
@@ -424,6 +430,7 @@ pub fn read(data: &[u8]) -> Result<Quill, PubError> {
     // in `STRS`. A `PLC `: the field count n, two constants, then n + 1 cps counted from the
     // start of the story (a field per cp, then the story length). ~ A cp is a field only when
     // that unit is a literal `#`.
+    let mut data_names: Vec<String> = Vec::new();
     {
         let mut starts = Vec::with_capacity(lengths.len());
         let mut at = 0;
@@ -446,6 +453,16 @@ pub fn read(data: &[u8]) -> Result<Quill, PubError> {
                 };
                 if cp < len && text.get(start + cp) == Some(&0x23) {
                     fmts[start + cp].field = true;
+                } else if cp < len && text.get(start + cp) == Some(&0xAB) {
+                    // A data field: `«name»` as real characters (research 2026-11-28 section 2).
+                    let end = (start + cp..start + len).find(|&u| text[u] == 0xBB);
+                    if let Some(end) = end {
+                        let name = String::from_utf16_lossy(&text[start + cp + 1..end]);
+                        data_names.push(name);
+                        for f in &mut fmts[start + cp..=end] {
+                            f.data = data_names.len() as u32;
+                        }
+                    }
                 }
             }
         }
@@ -464,6 +481,7 @@ pub fn read(data: &[u8]) -> Result<Quill, PubError> {
             &style_at[start..end],
             &fonts,
             &palette,
+            &data_names,
         ));
         start = end;
     }
@@ -765,6 +783,7 @@ fn char_fmt_over(record: &[Item], base: CharFmt) -> CharFmt {
         },
         color: inner_int(record, PROP_COLOR, 0x200).map_or(base.color, |v| Some(v as usize)),
         field: false,
+        data: 0,
     }
 }
 
@@ -913,6 +932,7 @@ fn paragraphs(
     style_at: &[u32],
     fonts: &[String],
     palette: &[Color],
+    data_names: &[String],
 ) -> Vec<Paragraph> {
     let mut out = Vec::new();
     let mut start = 0;
@@ -938,7 +958,14 @@ fn paragraphs(
                 underline: f.underline,
                 script: f.script,
                 color: f.color.and_then(|i| palette.get(i).copied()),
-                field: f.field.then_some(Field::PageNumber),
+                field: if f.field {
+                    Some(Field::PageNumber)
+                } else {
+                    (f.data as usize)
+                        .checked_sub(1)
+                        .and_then(|i| data_names.get(i))
+                        .map(|n| Field::Data(n.clone()))
+                },
             });
             run_start = run_end;
         }

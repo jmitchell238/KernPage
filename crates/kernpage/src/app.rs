@@ -285,6 +285,8 @@ pub struct Options {
     pub demo: bool,
     /// `--master`: open the Master Page view at start-up (screenshot option).
     pub master: bool,
+    /// `--preview-data`: start with Preview Results on (screenshot option).
+    pub preview_data: bool,
 }
 
 impl Options {
@@ -453,6 +455,8 @@ pub enum Pending {
     Open,
     OpenPath(PathBuf),
     New(Box<Document>),
+    /// A new publication, then the Print page (Data > Finish > Print copies).
+    NewForPrint(Box<Document>),
 }
 
 /// A modal question to the user.
@@ -555,6 +559,8 @@ pub struct App {
     pub table_dialog: Option<crate::table_ui::TableDialog>,
     /// The Bullets and Numbering dialog (Home > Bullets / Numbering > Bullets and Numbering...).
     pub list_dialog: Option<crate::lists_ui::ListDialog>,
+    /// The Data tab: preview state and the Edit Data List dialog.
+    pub data: crate::data_ui::DataView,
     /// Bullet characters picked in this session, newest first (Bullet Character dialog).
     pub recent_bullets: Vec<(u32, String)>,
     /// A ribbon drop-down still to be opened (debug option `--menu`).
@@ -672,6 +678,7 @@ impl App {
             apply_dialog: None,
             table_dialog: None,
             list_dialog: None,
+            data: crate::data_ui::DataView::default(),
             recent_bullets: crate::lists_ui::default_recent(),
             debug_menu: None,
             pending_selection: None,
@@ -798,6 +805,7 @@ impl App {
                 let ctx = egui::Context::default();
                 app.open_manage_dialog(&ctx);
             }
+            Some("data-list") => app.data.list_open = true,
             Some(d) if d.starts_with("style") => {
                 // `style` = a new style; `style:<name>` = change the style of that name.
                 let ctx = egui::Context::default();
@@ -813,6 +821,7 @@ impl App {
             }
             _ => {}
         }
+        app.data.show_values = opts.preview_data;
         if opts.spacing_dialog {
             let ctx = egui::Context::default();
             app.open_spacing_dialog(&ctx);
@@ -878,6 +887,7 @@ impl App {
         self.style_dialog = None;
         self.manage_dialog = None;
         self.apply_dialog = None;
+        self.data = crate::data_ui::DataView::default();
         self.selection = None;
         self.edit = None;
         self.drag = None;
@@ -1140,6 +1150,11 @@ impl App {
             Pending::Open => self.open_dialog_now(),
             Pending::OpenPath(p) => self.open_path(&p),
             Pending::New(doc) => self.new_document(*doc, None, None),
+            Pending::NewForPrint(doc) => {
+                self.new_document(*doc, None, None);
+                self.backstage = true;
+                self.section = Section::Print;
+            }
         }
     }
 
@@ -2721,6 +2736,7 @@ It is not a PNG or JPEG picture it can read."));
             || self.apply_dialog.is_some()
             || self.table_dialog.is_some()
             || self.list_dialog.is_some()
+            || self.data.list_open
         {
             return;
         }
@@ -3530,6 +3546,7 @@ impl eframe::App for App {
         self.apply_dialog_ui(&ctx);
         self.table_dialog_ui(&ctx);
         self.list_dialog_ui(&ctx);
+        self.data_list_dialog_ui(&ctx);
         self.screenshot_step(&ctx);
     }
 }

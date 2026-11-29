@@ -8,6 +8,7 @@ mod backstage;
 mod demo;
 mod canvas_mouse;
 mod caption;
+mod data;
 mod ribbon_contextual;
 mod ribbon_other;
 mod autorecover;

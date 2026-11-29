@@ -43,6 +43,7 @@ pub enum Align {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(from = "RunRepr", into = "RunRepr")]
 pub struct Run {
     /// Text without paragraph terminators (a `\n` is a line break inside the paragraph).
     pub text: String,
@@ -56,9 +57,70 @@ pub struct Run {
     pub script: Script,
     pub color: Rgb,
     /// Set on the one-character run of a page-number field (spec 4T.3): the text stays `#`
-    /// and is drawn as the number of the page being shown.
+    /// and is drawn as the number of the page being shown. A data field's run holds its code,
+    /// `\u{ab}name\u{bb}`, and is drawn as that column's value while values are shown.
     #[serde(default)]
     pub field: Option<Field>,
+}
+
+/// How a [`Run`] is written in `.kern` files and snapshots. A data field goes in its own key
+/// (`data_field`) and its run keeps the code as plain text, so a reader that does not know data
+/// fields shows the code and still opens the file.
+#[derive(Serialize, Deserialize)]
+struct RunRepr {
+    text: String,
+    font: String,
+    size_pt: f32,
+    bold: bool,
+    italic: bool,
+    underline: bool,
+    #[serde(default)]
+    script: Script,
+    color: Rgb,
+    #[serde(default)]
+    field: Option<Field>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    data_field: Option<String>,
+}
+
+impl From<Run> for RunRepr {
+    fn from(r: Run) -> RunRepr {
+        let (field, data_field) = match r.field {
+            Some(Field::Data(name)) => (None, Some(name)),
+            f => (f, None),
+        };
+        RunRepr {
+            text: r.text,
+            font: r.font,
+            size_pt: r.size_pt,
+            bold: r.bold,
+            italic: r.italic,
+            underline: r.underline,
+            script: r.script,
+            color: r.color,
+            field,
+            data_field,
+        }
+    }
+}
+
+impl From<RunRepr> for Run {
+    fn from(r: RunRepr) -> Run {
+        Run {
+            text: r.text,
+            font: r.font,
+            size_pt: r.size_pt,
+            bold: r.bold,
+            italic: r.italic,
+            underline: r.underline,
+            script: r.script,
+            color: r.color,
+            field: match r.data_field {
+                Some(name) => Some(Field::Data(name)),
+                None => r.field,
+            },
+        }
+    }
 }
 
 /// Superscript / subscript of a run (Publisher's one-value character property, spec 4S).
@@ -277,12 +339,13 @@ impl Shape {
     /// `None` when the shape has no such run. The model keeps `#`; only drawing swaps it.
     pub fn with_page_number(&self, number: &str) -> Option<Shape> {
         fn swap(paragraphs: &[Paragraph], number: &str) -> Option<Vec<Paragraph>> {
-            if !paragraphs.iter().flat_map(|p| &p.runs).any(|r| r.field.is_some()) {
+            let page_number = |r: &Run| r.field == Some(Field::PageNumber);
+            if !paragraphs.iter().flat_map(|p| &p.runs).any(page_number) {
                 return None;
             }
             let mut out = paragraphs.to_vec();
             for r in out.iter_mut().flat_map(|p| p.runs.iter_mut()) {
-                if r.field.is_some() {
+                if page_number(r) {
                     r.text = number.to_owned();
                 }
             }
@@ -637,6 +700,9 @@ pub struct Document {
     /// only when they differ from the defaults.
     #[serde(default = "crate::styles::default_styles", skip_serializing_if = "crate::styles::is_default")]
     pub styles: Vec<crate::styles::Style>,
+    /// The data source the data fields of the text read their values from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data_source: Option<crate::data::DataSource>,
     #[serde(default)]
     next_id: ShapeId,
 }
@@ -649,6 +715,7 @@ impl PartialEq for Document {
             && self.stories == other.stories
             && self.masters == other.masters
             && self.styles == other.styles
+            && self.data_source == other.data_source
     }
 }
 
@@ -662,6 +729,7 @@ impl Document {
             masters: Vec::new(),
             sections: Vec::new(),
             styles: crate::styles::default_styles(),
+            data_source: None,
             next_id: 1,
         };
         // Give every shape that has no id a fresh one.

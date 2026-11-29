@@ -33,6 +33,9 @@ const ITEM_SECTIONS: u16 = 47;
 const KIND_FONT: u16 = 108;
 const KIND_COLOR_SCHEME: u16 = 92;
 const KIND_SETTINGS: u16 = 68;
+/// The data source object (research 2026-11-28 section 3) and its column-name list.
+const KIND_DATA_SOURCE: u16 = 84;
+const KIND_COLUMN_NAMES: u16 = 93;
 const KIND_PAGE_SIZE: u16 = 76;
 const LETTER_WIDTH_EMU: u32 = 7_772_400;
 const LETTER_HEIGHT_EMU: u32 = 10_058_400;
@@ -98,6 +101,22 @@ pub struct Document {
     /// The style sheet (`STSH` 0, 1, 2); empty when the file has none. A paragraph's
     /// [`Paragraph::style`] indexes this list.
     pub styles: Vec<StyleDef>,
+    /// The connected data source (research 2026-11-28 section 3); `None` when the file has none.
+    pub data_source: Option<DataSourceInfo>,
+}
+
+/// The data source a publication is connected to: where its rows live and the names of its
+/// columns. The rows themselves are not stored in the file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DataSourceInfo {
+    /// The full path of the data file.
+    pub path: String,
+    /// The table name (empty for a tab file); a `.txt`/`.csv` name has its last letter as `#`.
+    pub table: String,
+    /// Column names in file order.
+    pub columns: Vec<String>,
+    /// 2 = one copy per row, 3 = repeating area, 4 = email.
+    pub merge_type: u8,
 }
 
 /// A master page (spec 4T): shapes drawn behind the shapes of every page that uses it.
@@ -224,12 +243,12 @@ impl Shape {
     /// A copy whose page-number field runs show `number` instead of `#` (spec 4T.3);
     /// `None` when the shape has no field.
     pub fn with_page_number(&self, number: &str) -> Option<Shape> {
-        let has = |r: &TextRun| r.field.is_some();
+        let has = |r: &TextRun| r.field == Some(Field::PageNumber);
         if !self.runs.iter().any(has) && !self.paragraphs.iter().flat_map(|p| &p.runs).any(has) {
             return None;
         }
         let swap = |r: &mut TextRun| {
-            if r.field.is_some() {
+            if r.field == Some(Field::PageNumber) {
                 r.text = number.to_owned();
             }
         };
@@ -805,6 +824,7 @@ pub fn assemble(streams: &Streams) -> Result<Document, PubError> {
         masters,
         sections: sections(&contents)?,
         styles: quill.styles,
+        data_source: data_source(&contents)?,
     })
 }
 
@@ -835,6 +855,7 @@ fn attach_columns(
         masters: Vec::new(),
         sections: Vec::new(),
         styles: Vec::new(),
+        data_source: None,
     };
     let (mut mapped, mut unmapped) = (0, 0);
     for chain in doc.chains() {
@@ -1307,6 +1328,50 @@ fn sections(c: &contents::Contents) -> Result<Vec<Section>, PubError> {
             })
         })
         .collect())
+}
+
+/// A UTF-16 string item (NUL-terminated) of a record.
+fn string_item(items: &[items::Item], id: u16) -> Option<String> {
+    match &items::find(items, id)?.value {
+        items::Value::Raw(raw) => {
+            let s = quill::utf16le(raw);
+            Some(s.trim_end_matches('\0').to_owned())
+        }
+        _ => None,
+    }
+}
+
+/// The data source (kind 84, research 2026-11-28 section 3): item 1 the path, 2 the table,
+/// 7 the list (kind 93) of column names, 18 the merge type. An empty object (every file that
+/// never connected a source) gives `None`.
+fn data_source(c: &contents::Contents) -> Result<Option<DataSourceInfo>, PubError> {
+    let Some(entry) = c.objects.iter().find(|e| e.kind == KIND_DATA_SOURCE) else {
+        return Ok(None);
+    };
+    let decoded = c.decode(entry)?;
+    let Some(path) = string_item(&decoded, 1).filter(|p| !p.is_empty()) else {
+        return Ok(None);
+    };
+    let mut columns = Vec::new();
+    let list = items::find_int(&decoded, 7)
+        .and_then(|n| c.get(n as u32))
+        .filter(|e| e.kind == KIND_COLUMN_NAMES);
+    if let Some(list) = list {
+        let d = c.decode(list)?;
+        if let Some(items::Value::List(recs)) = items::find(&d, 2).map(|i| &i.value) {
+            for rec in recs {
+                if let items::Value::Record(f) = &rec.value {
+                    columns.push(string_item(f, 2).unwrap_or_default());
+                }
+            }
+        }
+    }
+    Ok(Some(DataSourceInfo {
+        path,
+        table: string_item(&decoded, 2).unwrap_or_default(),
+        columns,
+        merge_type: items::find_int(&decoded, 18).map_or(2, |v| v as u8),
+    }))
 }
 
 fn page_of(c: &contents::Contents, mut parent: Option<u32>, pages: &[Page]) -> Option<usize> {

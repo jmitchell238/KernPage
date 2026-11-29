@@ -7,6 +7,7 @@ mod backstage;
 mod canvas;
 mod caption;
 mod ctx_ribbon;
+mod data_ui;
 mod demo;
 mod feedback;
 mod filedialog;
@@ -44,7 +45,7 @@ use app::{App, Options};
 use std::path::PathBuf;
 
 const USAGE: &str =
-    "Usage: kernpage [file.pub] [--screenshot out.png] [--open file.pub] [--page N] [--tab name] [--file-screen home|new|open|info|saveas|print|share|export|about|feedback|options] [--edit-cell shape-index,cell] [--edit-text shape-index[,start-end]] [--spacing-dialog] [--dialog page-setup|custom-margins|manage-styles|style|style:<name>] [--menu wrap|columns|margins|orientation|size|styles] [--select i,j,...] [--window-size WxH] [--scale F] [--open-group name] [--print-layout one|copies|pages|booklet] [--print-sheet N] [--theme light|dark|system] [--accent teal|blue|purple|graphite|orange] [--demo] [--master]";
+    "Usage: kernpage [file.pub] [--screenshot out.png] [--open file.pub] [--page N] [--tab name] [--file-screen home|new|open|info|saveas|print|share|export|about|feedback|options] [--edit-cell shape-index,cell] [--edit-text shape-index[,start-end]] [--spacing-dialog] [--preview-data] [--dialog page-setup|custom-margins|manage-styles|data-list|style|style:<name>] [--menu wrap|columns|margins|orientation|size|styles|insert-field|finish] [--select i,j,...] [--window-size WxH] [--scale F] [--open-group name] [--print-layout one|copies|pages|booklet] [--print-sheet N] [--theme light|dark|system] [--accent teal|blue|purple|graphite|orange] [--demo] [--master]";
 
 fn parse_args() -> Result<Options, String> {
     let mut opts = Options::default();
@@ -84,9 +85,10 @@ fn parse_args() -> Result<Options, String> {
                 opts.edit_text = Some((ix.trim().parse().map_err(|_| bad())?, range));
             }
             "--spacing-dialog" => opts.spacing_dialog = true,
+            "--preview-data" => opts.preview_data = true,
             "--dialog" => {
                 let v = value("--dialog")?;
-                if !matches!(v.as_str(), "page-setup" | "custom-margins" | "manage-styles")
+                if !matches!(v.as_str(), "page-setup" | "custom-margins" | "manage-styles" | "data-list")
                     && !v.starts_with("style")
                 {
                     return Err(format!(

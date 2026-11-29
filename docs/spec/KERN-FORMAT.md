@@ -1,7 +1,7 @@
 # The KernPage file format (.kern)
 
 `.kern` is KernPage's own document format. It is open: anyone may read or write it. This page
-describes version 1.2 (1.0 plus the master page fields and the text style fields below). The reference implementation is `crates/kernpage-core/src/native.rs`.
+describes version 1.3 (1.0 plus the master page fields, the text style fields and the data fields below). The reference implementation is `crates/kernpage-core/src/native.rs`.
 
 ## What a .kern file is
 
@@ -34,7 +34,7 @@ Other entries may appear in later versions. A reader ignores entries it does not
 ```
 
 - `format` is always `KERN`.
-- `format_version` is `major.minor`. This page describes `1.2`. A file with no master pages and no text styles is written as `1.0`; a file with master pages is written as `1.1` and lists the optional feature `master-pages`; a file with text styles is written as `1.2` and lists the optional feature `styles` (as well as `master-pages` when it has masters). Their `minimum_reader_version` stays `1.0`.
+- `format_version` is `major.minor`. This page describes `1.3`. A file with no master pages, no text styles and no data is written as `1.0`; a file with master pages is written as `1.1` and lists the optional feature `master-pages`; a file with text styles is written as `1.2` and lists the optional feature `styles` (as well as `master-pages` when it has masters); a file with a data source or data fields is written as `1.3` and lists the optional feature `data-fields` (as well as the others it needs). Their `minimum_reader_version` stays `1.0`.
 - `minimum_reader_version` is the oldest reader version that may open the file.
 - `document_id` is a random 128-bit value (32 hex digits, or a UUID) made when a document is first
   saved. It stays the same across later saves of the same document.
@@ -67,6 +67,8 @@ The document is one JSON object. The top-level fields are:
 - `sections`: page-number sections.
 - `styles`: the named text styles (new in 1.2; written only when the list differs from the 36 built-in styles every publication starts with; a file without it has the built-in styles. A file is 1.2 with the feature `styles` when this list is written or some paragraph is in a style other than Normal). Each style has `id` (a number, stable while the document is open; 0 is Normal, which always exists and cannot be deleted), `name` (1 to 31 characters, no `;`, unique when compared without regard to case), `base` (the id of the style it follows, or null), `next` (the id of the style of the paragraph typed after it), `builtin` (true for the 36 built-in styles; their names are kept), and the properties the style sets itself, each null (or missing) meaning "follow the base": `font`, `size_pt`, `bold`, `italic`, `underline`, `color`, `align`, `before_pt`, `after_pt`, `line` (the same form as a paragraph's `spacing.line`), `left_pt`, `first_line_pt`, `right_pt`, and `list` (bullets or numbering, as in a paragraph). A style based on nothing sets every property. Resolving the chain from the style up through its bases, the nearest style that sets a property wins; a style that sets nothing at all has a 12 pt Calibri black, left aligned, 1.19 lines, no spacing or indents.
 - Every paragraph (in text boxes, table cells, stories and masters) may have `style`: the id of its style (missing = 0, Normal; an id the file does not have is read as Normal). The runs and paragraph fields keep the concrete values the paragraph shows, so a reader that knows nothing of styles still draws the text right; a reader that knows styles lets a property that equals the style's value follow the style when the style changes, and keeps a property that differs as direct formatting.
+- `data_source`: the data the data fields read (new in 1.3; missing = none). An object with `path` (the full path of the data file), `format` (`"csv"` comma-separated, RFC 4180, or `"tab"` tab-separated text), `columns` (the column names, in file order), `excluded` (the 0-based row numbers left out of copies, a sorted list), `embed_rows` (true: the rows are written into the file; default false) and `rows` (a list of rows, each a list of strings, one per column; written only when `embed_rows` is true). With `embed_rows` false the rows are not in the file: a reader reads them from `path` again, and when the file is not there the source stays with its columns and no rows, and each data field shows its code. `missing` (a boolean a reader recomputes) may be present and is ignored.
+- A **data field** is a run whose text is the code `«name»` (U+00AB, the column name, U+00BB) with the extra key `data_field` set to the column name (new in 1.3). The run's `field` is not set. A reader that does not know data fields ignores the key and shows the code as ordinary text, which is why the feature is optional. A data field takes the value of the column `name` in the row being shown: with preview on or in a copy made from the data, the run shows the value, in the run's own formatting. A run whose text is not exactly its code is ordinary text, whatever `data_field` says.
 - `next_id`: the next unused shape number.
 
 Conventions used throughout:
@@ -79,7 +81,7 @@ Conventions used throughout:
   size, style and colour. A run's text has no paragraph ending; a `\n` inside a run is a line break
   inside the paragraph. A position in a text is a pair (paragraph index, character offset in that
   paragraph), both counted from 0, counting characters (Unicode scalar values), not bytes. A
-  page-number field is a one-character run of `#` marked with a `field`.
+  page-number field is a one-character run of `#` marked with a `field`; a data field is a run of `«name»` marked with `data_field`.
 - **Pictures.** A picture shape does not contain its bytes. Its `data` field is the entry name, for
   example `"assets/images/9f86d0...0a08.png"`, and the bytes are in that entry.
 
