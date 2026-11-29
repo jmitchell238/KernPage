@@ -30,7 +30,20 @@ pub struct TableRepeat {
     /// Fill colours of the groups' first cells, used in turn.
     #[serde(default)]
     pub group_fills: Vec<Rgb>,
+    /// Draw the group fills as rounded badges set slightly inside the first column (a pill
+    /// per group) instead of filling the whole cell.
+    #[serde(default)]
+    pub group_badges: bool,
+    /// Columns (0-based) that get a vertical rule on their left edge, as long as the data rows.
+    #[serde(default)]
+    pub rule_columns: Vec<u32>,
 }
+
+/// Group badges sit this far inside the first column (0.04 in) and have this corner radius.
+const BADGE_INSET_EMU: i64 = 36_576;
+const BADGE_CORNER: f32 = 0.3;
+/// Rules between groups and before columns are at least 1.5 pt wide.
+const MIN_RULE_EMU: i64 = 19_050;
 
 /// The colours a table gets when it first has group colours.
 pub fn default_group_fills() -> Vec<Rgb> {
@@ -39,7 +52,7 @@ pub fn default_group_fills() -> Vec<Rgb> {
 
 impl TableRepeat {
     pub fn new(shape: ShapeId) -> TableRepeat {
-        TableRepeat { shape, repeat_row: None, group_by: None, group_rule: false, group_fills: default_group_fills() }
+        TableRepeat { shape, repeat_row: None, group_by: None, group_rule: false, group_fills: default_group_fills(), group_badges: false, rule_columns: Vec::new() }
     }
 }
 
@@ -305,6 +318,11 @@ impl Document {
                     let fill = (!rep.group_fills.is_empty()).then(|| rep.group_fills[group_no[k] % rep.group_fills.len()]);
                     if let Some(f) = fill {
                         let mut r = Shape::new(Rect::new(s.rect.x, y0 + top, widths[0], h), ShapeKind::Rectangle);
+                        if rep.group_badges {
+                            let m = BADGE_INSET_EMU;
+                            r.rect = Rect::new(r.rect.x + m, r.rect.y + m, (r.rect.w - 2 * m).max(1), (r.rect.h - 2 * m).max(1));
+                            r.corner = Some(BADGE_CORNER);
+                        }
                         r.fill = Some(f);
                         r.line = None;
                         decor_under.push(r);
@@ -312,11 +330,22 @@ impl Document {
                     if rep.group_rule && !first {
                         let ly = y0 + top;
                         let mut l = Shape::new(Rect::new(s.rect.x, ly, widths.iter().sum(), 0), ShapeKind::Line);
-                        l.line = Some(line);
+                        // A table with no grid (line width 0) still gets a visible rule.
+                        l.line = Some(Stroke { width_emu: line.width_emu.max(MIN_RULE_EMU), ..line });
                         decor_over.push(l);
                     }
                     first = false;
                     k = e;
+                }
+            }
+            let data_h: i64 = hts[rr + a..rr + b].iter().sum();
+            for &rc in &rep.rule_columns {
+                let rc = rc as usize;
+                if b > a && rc > 0 && rc < ncols {
+                    let x = s.rect.x + widths[..rc].iter().sum::<i64>();
+                    let mut l = Shape::new(Rect::new(x, y0 + head_h, 0, data_h), ShapeKind::Line);
+                    l.line = Some(Stroke { width_emu: line.width_emu.max(MIN_RULE_EMU), ..line });
+                    decor_over.push(l);
                 }
             }
             let mut t = s.clone();

@@ -52,6 +52,7 @@ fn repeat(group: bool, rule: bool) -> TableRepeat {
         group_by: group.then(|| "month_label".to_owned()),
         group_rule: rule,
         group_fills: vec![Rgb(1, 1, 1), Rgb(2, 2, 2)],
+        ..TableRepeat::new(1)
     }
 }
 

@@ -747,9 +747,11 @@ impl App {
         }
         if let Some(page) = opts.backstage.as_deref() {
             app.backstage = true;
-            app.section = Section::parse(page);
+            app.section = Section::parse(&page.replace("-builtin", ""));
             // `options-appearance` opens the Appearance category.
             app.options_cat = usize::from(page.to_lowercase().contains("appearance"));
+            // `new-builtin` opens New on the Built-in tab.
+            app.bs_tab = usize::from(page.to_lowercase().contains("builtin"));
         }
         if let Some(n) = opts.print_sheet {
             app.print_sheet = n;

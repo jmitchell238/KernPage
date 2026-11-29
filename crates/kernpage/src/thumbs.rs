@@ -38,13 +38,14 @@ pub struct StartThumbs {
     /// is cached here; the cache is cleared whenever a cached document is replaced.
     pics: PictureCache,
     bulletin: Option<Document>,
+    schedule: Option<Document>,
     loading: usize,
 }
 
 impl Default for StartThumbs {
     fn default() -> Self {
         let (tx, rx) = channel();
-        Self { map: HashMap::new(), checked: HashMap::new(), tx, rx, pics: PictureCache::default(), bulletin: None, loading: 0 }
+        Self { map: HashMap::new(), checked: HashMap::new(), tx, rx, pics: PictureCache::default(), bulletin: None, schedule: None, loading: 0 }
     }
 }
 
@@ -121,6 +122,14 @@ impl StartThumbs {
     /// Draw page 1 of the Church Bulletin template into `area` (built once, then cached).
     pub fn paint_bulletin(&mut self, ui: &Ui, area: Rect, fonts: &FontMgr) -> bool {
         let doc = self.bulletin.get_or_insert_with(kernpage_core::template::church_bulletin);
+        let Some(r) = fit(area, doc) else { return false };
+        crate::nav::paint_thumb(ui, r, doc, 0, fonts, &mut self.pics);
+        true
+    }
+
+    /// Draw the Teacher Schedule template into `area` (built once, then cached).
+    pub fn paint_schedule(&mut self, ui: &Ui, area: Rect, fonts: &FontMgr) -> bool {
+        let doc = self.schedule.get_or_insert_with(kernpage_core::template::teacher_schedule);
         let Some(r) = fit(area, doc) else { return false };
         crate::nav::paint_thumb(ui, r, doc, 0, fonts, &mut self.pics);
         true

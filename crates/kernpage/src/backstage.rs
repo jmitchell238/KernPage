@@ -129,6 +129,7 @@ impl Entry {
 enum Tile {
     Blank { landscape: bool },
     Bulletin,
+    Schedule,
 }
 
 fn paint_home(p: &egui::Painter, r: Rect, col: Color32) {
@@ -317,6 +318,19 @@ fn bulletin_preview<'a>(
         let drew = thumbs.paint_bulletin(ui, page.shrink(1.0), fonts);
         #[cfg(test)]
         seen(format!("preview:{}", if drew { "Church Bulletin" } else { "none" }), page, true, false);
+        let _ = drew;
+    }
+}
+
+/// Draws the Teacher Schedule template inside a tile's page area.
+fn schedule_preview<'a>(
+    thumbs: &'a mut crate::thumbs::StartThumbs,
+    fonts: &'a crate::fontmgr::FontMgr,
+) -> impl FnMut(&Ui, Rect) + 'a {
+    move |ui, page| {
+        let drew = thumbs.paint_schedule(ui, page.shrink(1.0), fonts);
+        #[cfg(test)]
+        seen(format!("preview:{}", if drew { "Teacher Schedule" } else { "none" }), page, true, false);
         let _ = drew;
     }
 }
@@ -749,6 +763,7 @@ impl App {
             Tile::Blank { landscape: false } => template::blank_portrait(),
             Tile::Blank { landscape: true } => template::blank_landscape(),
             Tile::Bulletin => template::church_bulletin(),
+            Tile::Schedule => template::teacher_schedule(),
         };
         self.request(Pending::New(Box::new(doc)));
     }
@@ -952,6 +967,20 @@ impl App {
                     }
                     tile(ui, "Order of Service", false, false, None);
                     tile(ui, "Prayer List", false, false, None);
+                });
+                ui.add_space(10.0);
+                subheading(ui, "Schedules");
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(6.0, 10.0);
+                    if tile(
+                        ui,
+                        "Teacher Schedule",
+                        true,
+                        true,
+                        Some(&mut schedule_preview(&mut self.start_thumbs, &self.fonts)),
+                    ) {
+                        chosen = Some(Tile::Schedule);
+                    }
                 });
                 ui.add_space(10.0);
                 subheading(ui, "More Templates");
