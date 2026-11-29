@@ -92,3 +92,36 @@ fn pdf_draws_leaders_rotation_and_rounded_corners() {
     // Rendering the whole filled schedule gives exactly one page.
     assert_eq!(text.matches("/Type /Page\n").count() + text.matches("/Type /Page ").count(), 1);
 }
+
+/// Midpoint of a string drawn by one `x y Td` + `(text) Tj` pair at `size` pt in Helvetica-Bold
+/// (standard-font PDFs): x + width / 2.
+fn drawn_midpoint(text: &str, label: &str, bold_widths: &[u16]) -> f32 {
+    let at = text.find(&format!("({label})")).unwrap_or_else(|| panic!("{label} not drawn"));
+    let line = text[..at].lines().rev().find(|l| l.ends_with(" Td")).unwrap();
+    let x: f32 = line.split_whitespace().next().unwrap().parse().unwrap();
+    let w: u16 = label.chars().map(|c| bold_widths[c as usize - 'A' as usize]).sum();
+    x + w as f32 / 1000.0 * 12.0 / 2.0
+}
+
+#[test]
+fn header_labels_are_centred_in_their_pills() {
+    // Helvetica-Bold advances of A..Z (the stand-in for a missing or unlisted font).
+    let bold: [u16; 26] = [
+        722, 722, 722, 722, 667, 611, 778, 722, 278, 556, 722, 611, 833, 722, 778, 667, 778, 722, 667, 611, 722,
+        667, 944, 667, 667, 611,
+    ];
+    let doc = filled();
+    // No font folders: the standard fonts stand in, so the content stream is readable.
+    let pdf = kernpage_core::export_pdf(&doc, Vec::new());
+    let text = String::from_utf8_lossy(&pdf);
+    for label in ["DATE", "LESSON", "KIDS", "ADULTS"] {
+        let pill = doc.pages[0]
+            .shapes
+            .iter()
+            .find(|s| matches!(&s.kind, ShapeKind::TextBox { paragraphs } if paragraphs[0].text() == label))
+            .unwrap();
+        let centre = (pill.rect.x as f32 + pill.rect.w as f32 / 2.0) / 12700.0;
+        let mid = drawn_midpoint(&text, label, &bold);
+        assert!((mid - centre).abs() < 0.5, "{label}: text midpoint {mid} vs pill centre {centre}");
+    }
+}

@@ -240,7 +240,12 @@ pub fn teacher_schedule() -> Document {
                     Align::Center,
                 )],
             );
-            text.inset_emu = [0, inch(0.05), 0, 0];
+            // Text boxes have no vertical centring, so the top inset centres the capitals. The
+            // first baseline sits at inset + 0.72 pt (the text pad) + 0.905 x size x 1.19 (Arial's
+            // ascent scaled by the default line spacing) and should fall 0.358 x size (half of
+            // Arial's cap height) below the pill's middle:
+            // inset = 21.6 / 2 + 0.358 x 12 - 0.72 - 0.905 x 1.19 x 12 = 1.47 pt. Space after is 0.
+            text.inset_emu = [0, (1.47 * EMU_PER_POINT as f64) as i64, 0, 0];
             shapes.push(text);
         }
         col_x += widths[i];
