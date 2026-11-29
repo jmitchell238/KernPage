@@ -78,7 +78,7 @@ Status is judged from the code and the ROADMAP. A row is ✅ only when all of it
 | [Options and app](#options-and-app) | 23 | 2 |  |  |  | 21 |  | pw-y8jq |
 | [Macros, add-ins and automation](#macros-add-ins-and-automation) | 9 |  |  |  |  | 9 |  | pw-oe5a |
 | [Connected features](#connected-features) | 18 |  |  |  |  | 15 | 3 | pw-ogx9 |
-| [Beyond Publisher](#beyond-publisher) | 14 |  |  |  |  | 14 |  | pw-01d6 |
+| [Beyond Publisher](#beyond-publisher) | 15 | 1 |  |  |  | 14 |  | pw-01d6 |
 | [Launcher, updater and add-ons](#launcher-updater-and-add-ons) | 12 |  | 1 |  |  | 11 |  | pw-hg18 |
 | [Inventory gaps (research)](#inventory-gaps-research) | 10 |  |  | 10 |  |  |  | pw-xeey |
 | **All** | 763 | 34 | 70 | 396 | 0 | 259 | 4 | |
@@ -940,6 +940,7 @@ Differentiators from the competitor research and the ROADMAP Phase 3 ideas. Pari
 | BEY-CHURCH-PACKS | Church and community template packs | Bulletins, newsletters, flyers, certificates and programs. | — | — | — | ⬜ | pw-mziu |
 | BEY-MODERN-EXPORT | Modern export: EPUB, SVG, PNG and import from Scribus or Affinity | Extra formats beyond Publisher. | — | — | — | ⬜ | pw-p2q1 |
 | BEY-PLUGINS | Plugins and scripting for automation | After a permission and sandbox design. | — | — | — | ⬜ | pw-orms |
+| BEY-FILL-CLI | Fill a template from a data file on the command line (`kernpage fill`) | Beyond Publisher: no window; other programs (Ministrative) make a filled `.kern` and PDF from a template and a CSV. See [DATA-FILL](spec/DATA-FILL.md). | — | ✅ | — | ✅ | — |
 
 ## Launcher, updater and add-ons
 
