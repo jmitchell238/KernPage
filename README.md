@@ -64,7 +64,7 @@ KernPage is an independent project. It is not affiliated with, endorsed by or sp
 - Data-driven publishing: connect a CSV or tab-separated file, put fields in text, preview each row,
   and make one copy per row, or a table that repeats a row per data row, grouped (for example a
   teacher schedule by month). Other programs can fill a template from the command line
-  (`kernpage.exe fill`, see [docs/spec/DATA-FILL.md](docs/spec/DATA-FILL.md)).
+  (`kernpage.exe fill`, and `kernpage.exe fields` to list a template's fields, see [docs/spec/DATA-FILL.md](docs/spec/DATA-FILL.md)).
 - Tab stops with dot leaders, text turned sideways, and rounded rectangles.
 
 **Not there yet:** text box margins and autofit, spell check, repeating areas and picture fields in data-driven publishing, more templates, fill effects, Package for Printing, and many ribbon commands that are shown greyed out. Every feature we track
