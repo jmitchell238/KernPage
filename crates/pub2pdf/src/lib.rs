@@ -324,6 +324,8 @@ impl Resources {
 
     /// Advance width of `ch` in points.
     fn char_width(&mut self, ch: char, s: &Style) -> f32 {
+        // A tab character is as wide as a space where it is not stretched to a stop.
+        let ch = if ch == '\t' { ' ' } else { ch };
         match s.font {
             FontRef::Emb(i) => self.embedded[i].glyph(ch).advance_em * s.size,
             FontRef::Std(family) => std_char_width(ch, family, s),
@@ -944,7 +946,9 @@ fn draw_shape_upright(
 ) {
     let (left, bottom, right, top) = shape_rect(shape, page);
     let drawn = shape.fill.is_some() || shape.line.is_some();
-    if drawn && shape.picture.is_none() {
+    // A table whose line is 0 wide has no frame either (see `draw_table`).
+    let bare_table = shape.table.is_some() && shape.line.is_some_and(|(_, w)| w == 0);
+    if drawn && shape.picture.is_none() && !bare_table {
         draw_geometry(c, shape, (left, bottom, right, top), res.scheme.as_ref());
     }
     // Drawn shapes without text get no debugging outline (it would sit on their edge).
@@ -1006,7 +1010,31 @@ fn draw_shape_upright(
     if shape.paragraphs.is_empty() {
         return;
     }
+    if shape.text_direction == pub_format::TextDirection::Rotate90 {
+        draw_rotated_text(c, &shape.paragraphs, (left, bottom, right, top), inset, res);
+        return;
+    }
     draw_text(c, &shape.paragraphs, left + inset[0], top - inset[1], width, res);
+}
+
+/// Text turned 90 degrees clockwise inside `(left, bottom, right, top)`: laid out in the frame
+/// with width and height swapped about its centre, under a `cm` that turns it a quarter, the
+/// insets (left, top, right, bottom) going round with it (as the editor does).
+fn draw_rotated_text(
+    c: &mut Content,
+    paras: &[Paragraph],
+    (left, bottom, right, top): (f32, f32, f32, f32),
+    inset: [f32; 4],
+    res: &mut Resources,
+) {
+    let (cx, cy) = ((left + right) / 2.0, (bottom + top) / 2.0);
+    let (w2, h2) = (top - bottom, right - left);
+    let ins = [inset[1], inset[2], inset[3], inset[0]];
+    // A clockwise quarter turn about (cx, cy): (x, y) -> (cx + (y - cy), cy - (x - cx)).
+    c.save_state().transform([0.0, -1.0, 1.0, 0.0, cx - cy, cy + cx]);
+    let width = (w2 - ins[0] - ins[2]).max(0.0);
+    draw_text(c, paras, cx - w2 / 2.0 + ins[0], cy + h2 / 2.0 - ins[1], width, res);
+    c.restore_state();
 }
 
 /// Grey box for a picture that cannot be drawn.
@@ -1058,6 +1086,21 @@ fn draw_geometry(
                 .cubic_to(cx - kx, cy + ry, cx - rx, cy + ky, cx - rx, cy)
                 .cubic_to(cx - rx, cy - ky, cx - kx, cy - ry, cx, cy - ry)
                 .cubic_to(cx + kx, cy - ry, cx + rx, cy - ky, cx + rx, cy)
+                .close_path();
+        }
+        Some(ShapeGeometry::RoundedRectangle) => {
+            let frac = shape.adjust1.unwrap_or(pub_format::DEFAULT_ADJUST1) as f32 / pub_format::ADJUST_SCALE as f32;
+            let rad = (frac * (r - l).min(t - b)).clamp(0.0, (r - l).min(t - b) / 2.0);
+            let k = rad * (1.0 - KAPPA);
+            c.move_to(l + rad, t)
+                .line_to(r - rad, t)
+                .cubic_to(r - k, t, r, t - k, r, t - rad)
+                .line_to(r, b + rad)
+                .cubic_to(r, b + k, r - k, b, r - rad, b)
+                .line_to(l + rad, b)
+                .cubic_to(l + k, b, l, b + k, l, b + rad)
+                .line_to(l, t - rad)
+                .cubic_to(l, t - k, l + k, t, l + rad, t)
                 .close_path();
         }
         // UNCONFIRMED: every other shape type is drawn as its bounding rectangle.
@@ -1125,7 +1168,12 @@ fn draw_table(
     c.save_state()
         .set_stroke_gray(0.0)
         .set_line_width(TABLE_LINE_PT);
+    // A table whose line is 0 wide has no grid.
+    let no_grid = shape.line.is_some_and(|(_, w)| w == 0);
     for i in 0..rows * cols {
+        if no_grid {
+            break;
+        }
         let (x0, y0, x1, y1) = cell_rect(i);
         c.rect(l + x0, t - y1, x1 - x0, y1 - y0).stroke();
     }
@@ -1149,14 +1197,14 @@ fn draw_table(
             }
         };
         if !paras.is_empty() {
-            draw_text(
-                c,
-                paras,
-                l + x0 + ml,
-                t - y0 - mt,
-                (x1 - x0 - ml - mr).max(0.0),
-                res,
-            );
+            let rotated = table.cell_props.get(i).is_some_and(|p| p.direction == pub_format::TextDirection::Rotate90);
+            if rotated {
+                let (_, y0, _, y1) = cell_rect(i);
+                let mb = table.cell_props.get(i).map_or(INSET, |p| p.margin_bottom_emu as f32 / EMU_PER_POINT);
+                draw_rotated_text(c, paras, (l + x0, t - y1, l + x1, t - y0), [ml, mt, mr, mb], res);
+            } else {
+                draw_text(c, paras, l + x0 + ml, t - y0 - mt, (x1 - x0 - ml - mr).max(0.0), res);
+            }
         }
     }
 }
@@ -1220,36 +1268,82 @@ fn draw_lines(
         if let Some(l) = &line.label {
             show(c, &l.text, &l.style, x_left + l.rel_x, baseline, res);
         }
-        let mut x = x0;
-        for (text, style) in segments(glyphs) {
-            let start = x;
-            if extra > 0.0 {
-                // Justified: words are placed one by one so the gaps can grow (word
-                // spacing would not apply to the two-byte codes of embedded fonts).
-                for (n, word) in text.split(' ').enumerate() {
-                    if n > 0 {
-                        x += res.char_width(' ', &style) + extra;
-                    }
-                    if !word.is_empty() {
-                        x += show(c, word, &style, x, baseline, res);
-                    }
-                }
-            } else {
-                x += show(c, &text, &style, x, baseline, res);
-            }
-            if style.underline {
-                let y = baseline + style.raise - 0.145 * style.size;
-                let [r, g, b] = style.color;
-                c.save_state()
-                    .set_stroke_rgb(unit(r), unit(g), unit(b))
-                    .set_line_width((0.066 * style.size).max(0.3))
-                    .move_to(start, y)
-                    .line_to(x, y)
-                    .stroke()
-                    .restore_state();
-            }
+        if glyphs.iter().any(|g| g.ch == '\t') {
+            draw_tabbed(c, line, glyphs, x_left, baseline, res);
+        } else {
+            draw_pieces(c, glyphs, x0, baseline, extra, res);
         }
         cursor -= line.pitch + line.after;
+    }
+}
+
+/// Draw `glyphs` from `x`; with `extra` > 0 the gaps between words grow by it. Returns the end x.
+fn draw_pieces(c: &mut Content, glyphs: &[Glyph], x0: f32, baseline: f32, extra: f32, res: &mut Resources) -> f32 {
+    let mut x = x0;
+    for (text, style) in segments(glyphs) {
+        let start = x;
+        if extra > 0.0 {
+            // Justified: words are placed one by one so the gaps can grow (word
+            // spacing would not apply to the two-byte codes of embedded fonts).
+            for (n, word) in text.split(' ').enumerate() {
+                if n > 0 {
+                    x += res.char_width(' ', &style) + extra;
+                }
+                if !word.is_empty() {
+                    x += show(c, word, &style, x, baseline, res);
+                }
+            }
+        } else {
+            x += show(c, &text, &style, x, baseline, res);
+        }
+        if style.underline {
+            let y = baseline + style.raise - 0.145 * style.size;
+            let [r, g, b] = style.color;
+            c.save_state()
+                .set_stroke_rgb(unit(r), unit(g), unit(b))
+                .set_line_width((0.066 * style.size).max(0.3))
+                .move_to(start, y)
+                .line_to(x, y)
+                .stroke()
+                .restore_state();
+        }
+    }
+    x
+}
+
+/// Draw a line that holds tab characters (always from the left edge): each tab moves the text
+/// on to the next stop and fills the gap with the stop's leader character.
+fn draw_tabbed(c: &mut Content, line: &Line, glyphs: &[Glyph], x_left: f32, baseline: f32, res: &mut Resources) {
+    // `x_left` already includes the line's offset; stops are measured from the column edge.
+    let edge = x_left - line.x_off;
+    let mut x = x_left;
+    let mut i = 0;
+    while i < glyphs.len() {
+        let j = glyphs[i..].iter().position(|g| g.ch == '\t').map_or(glyphs.len(), |p| i + p);
+        if j > i {
+            x = draw_pieces(c, &glyphs[i..j], x, baseline, 0.0, res);
+        }
+        if j >= glyphs.len() {
+            break;
+        }
+        // The tab at `j`: the text after it runs to the next tab or the end of the line.
+        let end = glyphs[j + 1..].iter().position(|g| g.ch == '\t').map_or(glyphs.len(), |p| j + 1 + p);
+        let after = &glyphs[j + 1..end];
+        let after_w = line_width(after, res);
+        let to_point = after.iter().position(|g| g.ch == '.').map_or(after_w, |p| line_width(&after[..p], res));
+        let here = x - edge;
+        let placed = pub_format::tabs::place_tab(&line.tabs, here, after_w, to_point, pub_format::tabs::DEFAULT_TAB_INTERVAL_PT);
+        if let Some(ch) = placed.leader.character() {
+            let style = glyphs[j].style;
+            let gap = placed.text_x_pt - here;
+            let (n, rest) = pub_format::tabs::leader_fill(gap, res.char_width(ch, &style));
+            if n > 0 {
+                let text: String = std::iter::repeat_n(ch, n).collect();
+                show(c, &text, &style, x + rest, baseline, res);
+            }
+        }
+        x = edge + placed.text_x_pt;
+        i = j + 1;
     }
 }
 
@@ -1262,6 +1356,7 @@ fn show(
     baseline: f32,
     res: &mut Resources,
 ) -> f32 {
+    let text = &text.replace('\t', " ");
     let width: f32 = text.chars().map(|ch| res.char_width(ch, style)).sum();
     let (name, bytes) = match style.font {
         FontRef::Std(family) => {
@@ -1345,6 +1440,8 @@ struct Line {
     lead: f32,
     /// The bullet or number drawn before the first line of a list paragraph.
     label: Option<LineLabel>,
+    /// The paragraph's tab stops (points from the column's left edge).
+    tabs: Vec<pub_format::TabStop>,
 }
 
 /// A list label (spec 4R): its text and style, and its x position relative to the start
@@ -1540,7 +1637,7 @@ fn layout(
             for ch in run.text.chars() {
                 match ch {
                     '\r' | '\n' => {}
-                    '\t' => glyphs.push(Glyph { ch: ' ', style }),
+                    '\t' => glyphs.push(Glyph { ch: '\t', style }),
                     c if c.is_control() => {}
                     _ => glyphs.push(Glyph { ch, style }),
                 }
@@ -1596,6 +1693,7 @@ fn layout(
                 lead: row.lead,
                 // The label belongs to the paragraph's first line (first piece of its row).
                 label: if i == 0 && skip == 0 { geom.label.take() } else { None },
+                tabs: para.tabs.clone(),
             };
             line.set_vertical(&para.spacing, res);
             if line.cont {

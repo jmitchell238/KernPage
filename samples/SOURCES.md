@@ -101,6 +101,8 @@ app runs when it opens a `.pub`. Regenerate with
 
 `showcase-newsletter.kern` is an original, made-up newsletter used for the README pictures, built by KernPage itself (`cargo run -p kernpage-core --example make_showcase -- out.pub`, then Save As .kern). All names, places and dates are invented. Project-owned, same licence as the code.
 
+`teacher-schedule-template.kern` is the built-in Teacher Schedule template (File > New > Built-in > Schedules), written by `cargo run -p kernpage-core --example make_teacher_schedule -- samples/kern/teacher-schedule-template.kern`. `samples/data/teacher-schedule-sample.csv` is its data file: 13 Sundays (Dec 6 to Feb 28) with made-up first names and lesson titles, in the column layout Ministrative writes. Both are our own and invented; no picture or third-party font is used (the picture is a labelled placeholder; text uses Impact and Arial from Windows). Project-owned, same licence as the code.
+
 The research samples this project was developed against are kept in a private archive; only the files that tests need are in this repository.
 
 ## Printer name scrub

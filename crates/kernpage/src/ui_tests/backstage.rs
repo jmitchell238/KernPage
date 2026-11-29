@@ -736,6 +736,25 @@ fn the_built_in_church_bulletin_tile_creates_the_bulletin() {
 }
 
 #[test]
+fn the_built_in_teacher_schedule_tile_creates_the_schedule_with_a_preview() {
+    let mut ui = TestUi::start();
+    nav(&mut ui, "New");
+    ui.click_ribbon("tabrow:Built-in");
+    assert!(has_label(&ui, "Schedules"));
+    assert!(ui.ribbon("tile:Teacher Schedule").enabled);
+    ui.app().start_thumbs.wait_idle();
+    ui.settle();
+    assert!(has_seen(&ui, "preview:Teacher Schedule"));
+    ui.click_ribbon("tile:Teacher Schedule");
+    let want = template::teacher_schedule();
+    assert!(!ui.app().backstage);
+    assert_eq!(ui.shapes().len(), want.pages[0].shapes.len());
+    let doc = &ui.app().editor.as_ref().unwrap().doc();
+    assert_eq!(doc.table_repeats.len(), 1, "the repeat settings come with the template");
+    assert!(doc.data_field_names().contains(&"lesson_title".to_owned()));
+}
+
+#[test]
 fn the_new_page_remembers_its_tab_and_can_go_back_to_office() {
     let mut ui = TestUi::start();
     nav(&mut ui, "New");

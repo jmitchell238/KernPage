@@ -1063,7 +1063,7 @@ impl App {
                                 (
                                     r,
                                     cell.paragraphs.as_slice(),
-                                    [emu_to_px(cell.margins_emu[0], zoom) as f32; 4],
+                                    cell.margins_emu.map(|m| emu_to_px(m, zoom) as f32),
                                 )
                             })
                         }

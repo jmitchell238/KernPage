@@ -350,6 +350,8 @@ impl PageView<'_> {
                 if let Some(f) = shape.fill {
                     self.fill_rect(turn, rect, color(f));
                 }
+                // A table whose line is 0 wide has no grid (only fills, rules and text).
+                let no_grid = shape.line.is_some_and(|l| l.width_emu == 0);
                 let grid = Stroke::new(
                     (pt_to_px(0.75, self.zoom) as f32).max(0.75),
                     stroke.map_or(Color32::BLACK, |s| s.color),
@@ -383,12 +385,14 @@ impl PageView<'_> {
                             rect.min + Vec2::new(xs[c], ys[r]),
                             rect.min + Vec2::new(xs[c + 1], ys[last]),
                         );
-                        self.stroke_rect(turn, cell_rect, grid);
+                        if !no_grid {
+                            self.stroke_rect(turn, cell_rect, grid);
+                        }
                         if hide_text && self.editing_cell.is_none_or(|e| e == r * cols + c) {
                             continue;
                         }
                         if let Some(cell) = cells.get(r * cols + c) {
-                            let inset = [emu_to_px(cell.margins_emu[0], self.zoom) as f32; 4];
+                            let inset = cell.margins_emu.map(|m| emu_to_px(m, self.zoom) as f32);
                             if cell.text_direction == kernpage_core::TextDirection::Rotate90 && turn.is_none() {
                                 let (r2, t2, ins) = rotated_text_frame(cell_rect, None, inset);
                                 self.draw_text_inset(ctx, r2, &cell.paragraphs, Some(t2), Columns::default(), ins);
