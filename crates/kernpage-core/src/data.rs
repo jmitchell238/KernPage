@@ -289,6 +289,66 @@ impl DataSource {
     }
 }
 
+/// Whether a `.pub` file needs a tab-separated copy of this source: Publisher reads only
+/// tab-separated `.txt` and `.tab` files as real columns (research 2026-11-28, section 1). A
+/// source that could not be read is left alone (its path is what the file says).
+pub fn needs_tab_copy(src: &DataSource) -> bool {
+    if src.missing {
+        return false;
+    }
+    let ext = Path::new(&src.path)
+        .extension()
+        .map(|e| e.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    src.format != DataFormat::Tab || !matches!(ext.as_str(), "txt" | "tab")
+}
+
+/// Where the tab-separated copy of the data file at `path` goes: `<name>.kernpage.txt` beside it.
+pub fn tab_copy_path(path: &str) -> String {
+    let p = Path::new(path);
+    let stem = p.file_stem().map_or_else(String::new, |s| s.to_string_lossy().into_owned());
+    let name = format!("{stem}.kernpage.txt");
+    match p.parent() {
+        Some(dir) if !dir.as_os_str().is_empty() => dir.join(name).to_string_lossy().into_owned(),
+        _ => name,
+    }
+}
+
+/// The path a `.pub` file records for this source: the file itself, or its tab-separated copy.
+pub fn pub_path(src: &DataSource) -> String {
+    if needs_tab_copy(src) {
+        tab_copy_path(&src.path)
+    } else {
+        src.path.clone()
+    }
+}
+
+/// The source as a tab-separated file: the column names, then the rows (a tab or line break
+/// inside a value becomes a space).
+pub fn tab_text(src: &DataSource) -> String {
+    let clean = |s: &str| s.replace(['\t', '\r', '\n'], " ");
+    let line = |cells: &[String]| cells.iter().map(|c| clean(c)).collect::<Vec<_>>().join("\t");
+    let mut out = line(&src.columns);
+    out.push_str("\r\n");
+    for row in &src.rows {
+        out.push_str(&line(row));
+        out.push_str("\r\n");
+    }
+    out
+}
+
+/// Write the tab-separated copy of a data file (left alone when it already holds this text).
+pub fn write_data_copy(path: &str, text: &str) -> Result<(), String> {
+    // UTF-16 with a byte-order mark: Publisher 2021 reads that with every character right, and
+    // stops answering when it opens a UTF-8 file that has letters outside ASCII.
+    let mut bytes = vec![0xFF, 0xFE];
+    bytes.extend(text.encode_utf16().flat_map(u16::to_le_bytes));
+    if std::fs::read(path).is_ok_and(|old| old == bytes) {
+        return Ok(());
+    }
+    std::fs::write(path, bytes).map_err(|e| e.to_string())
+}
+
 /// The text a data field's run shows when its code is drawn.
 pub fn field_code(name: &str) -> String {
     format!("\u{ab}{name}\u{bb}")

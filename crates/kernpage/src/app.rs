@@ -489,6 +489,8 @@ pub struct App {
     kern_id: Option<String>,
     dirty_cache: Option<(u64, bool)>,
     backed_up: HashSet<PathBuf>,
+    /// What the last save did besides writing the file (shown in the status bar).
+    pub save_note: Option<String>,
     pub prompt: Option<Prompt>,
     allow_close: bool,
     ctx: Option<Context>,
@@ -624,6 +626,7 @@ impl App {
             kern_id: None,
             dirty_cache: None,
             backed_up: HashSet::new(),
+            save_note: None,
             prompt: None,
             allow_close: false,
             ctx: None,
@@ -1360,6 +1363,18 @@ impl App {
         }
         src.mark_saved(bytes, ed.doc(), &plan);
         ed.set_name(&shown);
+        self.save_note = plan.data_copy.as_ref().map(|c| {
+            match kernpage_core::data::write_data_copy(&c.path, &c.text) {
+                Ok(()) => format!(
+                    "Publisher reads only tab-separated data, so KernPage wrote a tab-separated copy: {}",
+                    c.path
+                ),
+                Err(e) => format!(
+                    "KernPage could not write the tab-separated data copy {} ({e}); Publisher will not find its columns",
+                    c.path
+                ),
+            }
+        });
         self.kern = false;
         self.kern_saved = None;
         self.recent.add(&target);

@@ -33,7 +33,7 @@ pub use geometry::{Handle, Rect};
 pub use imposition::{PrintLayout, SheetSide};
 pub use model::*;
 pub use save::{
-    write_atomic, FormatChange, FrameChange, LookChange, NewPicture, NewShape, NewTextBox,
+    write_atomic, DataCopy, FormatChange, FrameChange, LookChange, NewPicture, NewShape, NewTextBox,
     OrderChange, PageOp, PageSetupChange, NewTableObject, PictureChange, PictureDeletion, SaveError, SavePlan, SaveSource, StoryChange,
     TableChange, TableDeletion, TableRebuild,
 };

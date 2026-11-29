@@ -177,6 +177,10 @@ impl App {
                     ui.allocate_ui(Vec2::new(0.0, STATUS_BAR_H), |ui| {
                         ui.label(text(size))
                     });
+                    if let Some(note) = self.save_note.clone() {
+                        ui.add_space(14.0);
+                        ui.label(text(note));
+                    }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let enabled = pages > 0;
                         let fg = |on: bool| if on { on_bar() } else { dim() };

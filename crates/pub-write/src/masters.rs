@@ -62,7 +62,7 @@ fn master_obj(env: &Env, index: usize) -> Result<usize> {
         .ok_or_else(|| WriteError::Master(format!("master page {} does not exist", index + 1)))
 }
 
-fn items(cts: &Cts, slot: usize) -> Result<Vec<Item>> {
+pub(crate) fn items(cts: &Cts, slot: usize) -> Result<Vec<Item>> {
     let off = cts.offset(slot)?;
     let len = rd(&cts.blocks, off)? as usize;
     let items = decode_block(&cts.blocks, off)?;
@@ -84,7 +84,7 @@ fn ensure_single(cts: &Cts, slot: usize) -> Result<()> {
     }
 }
 
-fn string_item(id: u16, s: &str) -> Item {
+pub(crate) fn string_item(id: u16, s: &str) -> Item {
     Item {
         id,
         class: 24,
@@ -92,7 +92,7 @@ fn string_item(id: u16, s: &str) -> Item {
     }
 }
 
-fn ref_item(id: u16, v: usize) -> Item {
+pub(crate) fn ref_item(id: u16, v: usize) -> Item {
     Item {
         id,
         class: 14,
