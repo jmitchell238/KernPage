@@ -72,7 +72,7 @@ all-users install (`HKMU` in `packaging/windows/kernpage.wxs`). Read HKCU first,
 ## Version gate
 
 Run `kernpage.exe --version` and compare the number with the first release that has `fill`
-(placeholder: **0.2.7**; update this line when the release is final). Older versions treat `fill`
+(**0.3.0**). Older versions treat `fill`
 as a file name and open a window, so check the version before calling.
 
 ## Example: Ministrative schedule export

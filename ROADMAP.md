@@ -29,7 +29,7 @@ for our own sample files; open only files you made yourself in Publisher. Never 
 
 ## Where we are
 
-**Status: version 0.2.6 is released (public GitHub release, signed updates). Overall about 10% of the 742 catalogued Publisher 2021 features** (48 done, 55 partly done, counted at half; see [`docs/FEATURES.md`](docs/FEATURES.md)). KernPage already opens, edits and saves real `.pub` files, so the everyday basics are there; counting every feature one by one is deliberately strict, which is why the percentage is low. The area percentages below are rough estimates of the main file-reading, saving and look-and-feel work. **Next up:** text box margins and autofit, more of the greyed-out ribbon commands, then more 0.x releases.
+**Status: version 0.3.0 is released (public GitHub release, signed updates). Overall about 10% of the 742 catalogued Publisher 2021 features** (48 done, 55 partly done, counted at half; see [`docs/FEATURES.md`](docs/FEATURES.md)). KernPage already opens, edits and saves real `.pub` files, so the everyday basics are there; counting every feature one by one is deliberately strict, which is why the percentage is low. The area percentages below are rough estimates of the main file-reading, saving and look-and-feel work. **Next up:** text box margins and autofit, more of the greyed-out ribbon commands, then more 0.x releases.
 
 | Area | Done | Summary |
 |---|---|---|
@@ -39,7 +39,8 @@ for our own sample files; open only files you made yourself in Publisher. Never 
 | Look and feel (ribbon-style window) | ~80% | Window, every ribbon tab, object tabs, File screen, ribbon shrinking, Light/Dark themes, accents, command search |
 | Ribbon commands that actually work | ~45% | Most of Home, much of Insert, Page Design and the table tabs; the rest are shown greyed out in place |
 | Printing and PDF | ~60% | PDF export; File > Print sends pages straight to a chosen printer |
-| Data tab (data-driven publishing), spelling, more templates, connected features | ~0% | Not started; the Data tab is a mock-up and there is one template (Church Bulletin) |
+| Data tab (data-driven publishing) | ~45% | Data Source (CSV, tab text), Insert Field, Preview, Edit Data List, copies per row, repeating table rows grouped by a column, `kernpage fill` (0.3.0); repeating areas, picture fields, filter and sort still to come |
+| Spelling, more templates, connected features | ~0% | Not started; two templates (Church Bulletin, Teacher Schedule) |
 
 ## Phase 1: cover what Publisher users rely on
 
@@ -117,7 +118,7 @@ for our own sample files; open only files you made yourself in Publisher. Never 
 | Thesaurus | ⬜ | |
 | Check Publication, AutoCorrect, hyphenation, word count, proofing language | ⬜ | |
 | Print preview, booklet and fold printing, envelope and label printing | ⬜ | |
-| Data tab (data-driven publishing): Data Source, Insert Field, Picture Field, Make copies (one copy per row), Repeating area, Preview, Create | 🟡 | Tab shown as a mock-up; features not built yet. Email sending is not planned: export and attach in your email client |
+| Data tab (data-driven publishing): Data Source, Insert Field, Picture Field, Make copies (one copy per row), Repeating area, Preview, Create | 🟡 | Data Source, Insert Field, Preview, Make copies and repeating table rows work (0.3.0); Picture Field and Repeating area not yet. Email sending is not planned: export and attach in your email client |
 | Package for Printing | ⬜ | |
 | XPS export | ⬜ | Low priority |
 
@@ -166,7 +167,7 @@ These ideas are catalogued, with issues, in the "Beyond Publisher" and "Launcher
 
 ## Releases
 
-**0.2.6 is released** on [GitHub](https://github.com/jmitchell238/KernPage/releases/latest): text styles (apply, create, change, rename, delete, import), saved in .pub and .kern files ([`docs/release-notes/0.2.6.md`](docs/release-notes/0.2.6.md)). 0.2.5 brought master pages, headers and footers, and page numbers ([`docs/release-notes/0.2.5.md`](docs/release-notes/0.2.5.md)). 0.2.4 brought print preview, print layouts (copies or pages per sheet, booklets) and two-sided printing ([`docs/release-notes/0.2.4.md`](docs/release-notes/0.2.4.md)). 0.2.3 brought one bar at the top of the window and a new File screen ([`docs/release-notes/0.2.3.md`](docs/release-notes/0.2.3.md)). Before that, 0.2.2 fixed desktop shortcuts after updates and brought a sharper ribbon, a backup interface font and the new logo ([`docs/release-notes/0.2.2.md`](docs/release-notes/0.2.2.md)).
+**0.3.0 is released** on [GitHub](https://github.com/jmitchell238/KernPage/releases/latest): data-driven publishing (the Data tab, data fields, tables that repeat a row per data row grouped by a column, `kernpage fill` for other programs), a Teacher Schedule template, tab leaders, sideways text and rounded rectangles ([`docs/release-notes/0.3.0.md`](docs/release-notes/0.3.0.md)). 0.2.6 brought text styles ([`docs/release-notes/0.2.6.md`](docs/release-notes/0.2.6.md)). 0.2.5 brought master pages, headers and footers, and page numbers ([`docs/release-notes/0.2.5.md`](docs/release-notes/0.2.5.md)). 0.2.4 brought print preview, print layouts (copies or pages per sheet, booklets) and two-sided printing ([`docs/release-notes/0.2.4.md`](docs/release-notes/0.2.4.md)). 0.2.3 brought one bar at the top of the window and a new File screen ([`docs/release-notes/0.2.3.md`](docs/release-notes/0.2.3.md)). Before that, 0.2.2 fixed desktop shortcuts after updates and brought a sharper ribbon, a backup interface font and the new logo ([`docs/release-notes/0.2.2.md`](docs/release-notes/0.2.2.md)).
 
 0.2.1 moved KernPage to the GPL-3.0 licence (with a contributor licence agreement, see [CLA.md](CLA.md)) and to the fonts that come with Windows for its own text. Versions up to and including 0.2.0 stay available under MIT OR Apache-2.0 at the `v0.2.0` tag. See [`docs/release-notes/0.2.1.md`](docs/release-notes/0.2.1.md).
 
