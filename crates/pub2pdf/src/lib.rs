@@ -82,18 +82,34 @@ impl Default for Options {
 }
 
 /// `KERNPAGE_FONT_DIRS` (path-separated) if set and non-empty, else the default Windows
-/// font folders that exist.
+/// font folders that exist: the system folder, then the per-user folder where Windows puts
+/// fonts installed "for me" (`%LOCALAPPDATA%\Microsoft\Windows\Fonts`).
 pub fn default_font_dirs() -> Vec<PathBuf> {
     if let Some(v) = std::env::var_os(FONT_DIRS_ENV).filter(|v| !v.is_empty()) {
         return std::env::split_paths(&v)
             .filter(|p| !p.as_os_str().is_empty())
             .collect();
     }
-    DEFAULT_FONT_DIRS
-        .iter()
-        .map(PathBuf::from)
-        .filter(|p| p.is_dir())
-        .collect()
+    let mut dirs: Vec<PathBuf> = DEFAULT_FONT_DIRS.iter().map(PathBuf::from).collect();
+    if let Some(local) = std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()) {
+        dirs.push(user_font_dir(std::path::Path::new(&local)));
+    }
+    dirs.into_iter().filter(|p| p.is_dir()).collect()
+}
+
+/// The per-user font folder under a given `%LOCALAPPDATA%`.
+fn user_font_dir(local_app_data: &std::path::Path) -> PathBuf {
+    local_app_data.join("Microsoft").join("Windows").join("Fonts")
+}
+
+#[cfg(test)]
+mod user_font_dir_tests {
+    #[test]
+    fn per_user_font_folder_is_under_local_app_data() {
+        let p = super::user_font_dir(std::path::Path::new("C:\\Users\\x\\AppData\\Local"));
+        assert!(p.ends_with("Microsoft\\Windows\\Fonts") || p.ends_with("Microsoft/Windows/Fonts"));
+        assert!(p.starts_with("C:\\Users\\x\\AppData\\Local"));
+    }
 }
 
 /// Font scans are slow on network or WSL mounts, so each directory list is scanned once.
