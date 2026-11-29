@@ -1386,10 +1386,34 @@ fn show(
     width
 }
 
+/// Helvetica advance widths (1/1000 em) for ASCII 32..=126.
+const HELV: [u16; 95] = [
+    278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556,
+    556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667, 611, 778, 722, 278,
+    500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469,
+    556, 333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556, 556, 556, 333, 500,
+    278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584,
+];
+
+/// Helvetica-Bold advance widths (1/1000 em) for ASCII 32..=126.
+const HELV_BOLD: [u16; 95] = [
+    278, 333, 474, 556, 556, 889, 722, 238, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556,
+    556, 556, 556, 556, 556, 333, 333, 584, 584, 584, 611, 975, 722, 722, 722, 722, 667, 611, 778, 722, 278,
+    556, 722, 611, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 333, 278, 333, 584,
+    556, 333, 556, 611, 556, 611, 556, 333, 611, 611, 278, 278, 556, 278, 889, 611, 611, 611, 611, 389, 556,
+    333, 611, 556, 778, 556, 556, 500, 389, 280, 389, 584,
+];
+
 /// Approximate advance width in points for one character of a standard font.
 fn std_char_width(ch: char, family: Family, s: &Style) -> f32 {
     let em = match family {
         Family::Courier => 0.6,
+        Family::Helvetica if (' '..='~').contains(&ch) => {
+            // Exact Helvetica advances, so centred and right-aligned text is placed where
+            // the viewer's own Helvetica will draw it.
+            let t = if s.bold { &HELV_BOLD } else { &HELV };
+            return t[ch as usize - 32] as f32 / 1000.0 * s.size;
+        }
         Family::Helvetica | Family::Times => {
             let base = match ch {
                 'i' | 'j' | 'l' | '.' | ',' | ':' | ';' | '\'' | '!' | '|' | ' ' | 'I' | 't'
