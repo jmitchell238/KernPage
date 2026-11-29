@@ -133,6 +133,7 @@ impl App {
             ui.set_min_width(120.0);
             for (label, tool) in [
                 ("Rectangle", Tool::Rectangle),
+                ("Rounded Rectangle", Tool::RoundedRectangle),
                 ("Oval", Tool::Oval),
                 ("Line", Tool::Line),
             ] {
@@ -463,6 +464,7 @@ impl App {
                     let cur = self.format_spacing_info(&ctx);
                     let mut preset = None;
                     let mut options = false;
+                    let mut tabs = false;
                     Popup::menu(&r).show(|ui| {
                         ui.set_min_width(140.0);
                         for m in [1.0_f32, 1.15, 1.5, 2.0, 2.5, 3.0] {
@@ -481,6 +483,10 @@ impl App {
                             options = true;
                             ui.close();
                         }
+                        if ui.button("Tabs...").clicked() {
+                            tabs = true;
+                            ui.close();
+                        }
                     });
                     if let Some(m) = preset {
                         self.format_spacing(
@@ -494,6 +500,9 @@ impl App {
                     }
                     if options {
                         self.open_spacing_dialog(&ctx);
+                    }
+                    if tabs {
+                        self.open_tabs_dialog(&ctx);
                     }
                     soon_dd(ui, Icon::Shading, "", false);
                 });

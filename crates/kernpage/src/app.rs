@@ -172,6 +172,8 @@ pub enum Tool {
     Select,
     TextBox,
     Rectangle,
+    /// A rectangle with rounded corners.
+    RoundedRectangle,
     Oval,
     Line,
 }
@@ -547,6 +549,7 @@ pub struct App {
     pub reset_scroll: bool,
     pub paste_count: i64,
     pub spacing_dialog: Option<SpacingDialog>,
+    pub tabs_dialog: Option<crate::tabs_ui::TabsDialog>,
     pub page_dialog: Option<crate::page_dialog::PageSetupDialog>,
     /// The Master Page view is open (`page` then holds the pseudo page index of the master
     /// being edited, see `kernpage_core::master_surface`).
@@ -673,6 +676,7 @@ impl App {
             reset_scroll: true,
             paste_count: 0,
             spacing_dialog: None,
+            tabs_dialog: None,
             page_dialog: None,
             master_view: None,
             master_dialog: None,
@@ -809,6 +813,10 @@ impl App {
                 app.open_manage_dialog(&ctx);
             }
             Some("data-list") => app.data.list_open = true,
+            Some("tabs") => {
+                let ctx = egui::Context::default();
+                app.open_tabs_dialog(&ctx);
+            }
             Some(d) if d.starts_with("style") => {
                 // `style` = a new style; `style:<name>` = change the style of that name.
                 let ctx = egui::Context::default();
@@ -2744,6 +2752,7 @@ It is not a PNG or JPEG picture it can read."));
         if self.error.is_some()
             || self.prompt.is_some()
             || self.spacing_dialog.is_some()
+            || self.tabs_dialog.is_some()
             || self.page_dialog.is_some()
             || self.master_dialog.is_some()
             || self.style_dialog.is_some()
@@ -3554,6 +3563,7 @@ impl eframe::App for App {
         self.error_dialog(&ctx);
         self.prompts(&ctx);
         self.spacing_dialog_ui(&ctx);
+        self.tabs_dialog_ui(&ctx);
         self.page_dialog_ui(&ctx);
         self.master_dialog_ui(&ctx);
         self.manage_dialog_ui(&ctx);

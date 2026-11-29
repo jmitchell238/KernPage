@@ -45,7 +45,15 @@ const MIN_SIZE_IN: f64 = 0.1;
 /// The editor's text as a layout job with each run's own font, size, style and colour.
 /// `model` are the paragraphs the text was started from; the paragraphs for the current
 /// buffer are rebuilt from it so typed text gets the formatting it will have.
-fn edit_job(fonts: &FontMgr, model: &[Paragraph], text: &str, wrap: f32, zoom: f64) -> LayoutJob {
+fn edit_job(
+    fonts: &FontMgr,
+    model: &[Paragraph],
+    text: &str,
+    wrap: f32,
+    zoom: f64,
+    width: &mut dyn FnMut(&egui::FontId, &str) -> f32,
+    marks: &mut Vec<crate::tabtext::LeaderMark>,
+) -> LayoutJob {
     let paras = kernpage_core::text::rebuild_paragraphs(model, text);
     let joined = paras
         .iter()
@@ -89,6 +97,23 @@ fn edit_job(fonts: &FontMgr, model: &[Paragraph], text: &str, wrap: f32, zoom: f
             let prev = paras[i - 1].runs.last().unwrap_or(&base);
             job.append("\n", 0.0, tf(prev));
         }
+        if p.runs.iter().any(|r| r.text.contains('\t')) {
+            // A paragraph with tab characters: its sections get the gaps up to the tab stops.
+            let mut sub = LayoutJob::default();
+            for r in &p.runs {
+                sub.append(&r.text, 0.0, tf(r));
+            }
+            let (sub, ms) = crate::tabtext::tabbed_job(sub, p, 0.0, 0.0, zoom, width);
+            let base_chars = job.text.chars().count();
+            for mut m in ms {
+                m.char_index += base_chars;
+                marks.push(m);
+            }
+            for sec in &sub.sections {
+                job.append(&sub.text[sec.byte_range.start.0..sec.byte_range.end.0], sec.leading_space, sec.format.clone());
+            }
+            continue;
+        }
         for r in &p.runs {
             job.append(&r.text, 0.0, tf(r));
         }
@@ -126,6 +151,7 @@ enum Request {
     Zoom(ZoomMode),
     TextClip(TextClip),
     Spacing,
+    Tabs,
     Align(kernpage_core::Align),
 }
 
@@ -190,14 +216,17 @@ fn new_shape(tool: Tool, rect: Rect, flips: (bool, bool), line_color: Rgb) -> Sh
     });
     match tool {
         Tool::TextBox => Shape::text_box(rect, vec![Paragraph::plain("")]),
-        Tool::Rectangle | Tool::Oval => {
-            let kind = if tool == Tool::Rectangle {
-                ShapeKind::Rectangle
-            } else {
+        Tool::Rectangle | Tool::RoundedRectangle | Tool::Oval => {
+            let kind = if tool == Tool::Oval {
                 ShapeKind::Ellipse
+            } else {
+                ShapeKind::Rectangle
             };
             let mut s = Shape::new(rect, kind);
             s.line = line;
+            if tool == Tool::RoundedRectangle {
+                s.corner = Some(Shape::DEFAULT_CORNER);
+            }
             s
         }
         _ => {
@@ -1083,9 +1112,17 @@ impl App {
                         // Lay the text out run by run so typing shows the formatting it
                         // will get: the paragraphs are rebuilt from the buffer each frame.
                         let fonts = &self.fonts;
+                        let leader_marks = std::cell::RefCell::new(Vec::new());
                         let mut layouter =
                             |ui: &egui::Ui, text: &dyn egui::TextBuffer, wrap: f32| {
-                                let job = edit_job(fonts, paragraphs, text.as_str(), wrap, zoom);
+                                let mut marks = Vec::new();
+                                let mut width = |f: &egui::FontId, t: &str| {
+                                    ui.fonts_mut(|fv| {
+                                        fv.layout_no_wrap(t.to_owned(), f.clone(), Color32::WHITE).size().x
+                                    })
+                                };
+                                let job = edit_job(fonts, paragraphs, text.as_str(), wrap, zoom, &mut width, &mut marks);
+                                *leader_marks.borrow_mut() = marks;
                                 ui.fonts_mut(|f| f.layout_job(job))
                             };
                         let te = egui::TextEdit::multiline(&mut edit.text)
@@ -1122,6 +1159,14 @@ impl App {
                             &te_out.galley,
                             te_out.galley_pos,
                         );
+                        for (pos, g) in crate::tabtext::leader_galleys(
+                            ui.painter(),
+                            &te_out.galley,
+                            te_out.galley_pos,
+                            &leader_marks.borrow(),
+                        ) {
+                            ui.painter().galley(pos, g, Color32::BLACK);
+                        }
                         let out = te_out.response;
                         if out.changed() {
                             requests.push(Request::LiveSync);
@@ -1139,6 +1184,9 @@ impl App {
                             ui.separator();
                             if menu_item(ui, "Paragraph...", true) {
                                 requests.push(Request::Spacing);
+                            }
+                            if menu_item(ui, "Tabs...", true) {
+                                requests.push(Request::Tabs);
                             }
                             ui.menu_button("Align Text", |ui| {
                                 for (label, a) in [
@@ -1333,6 +1381,7 @@ impl App {
                     ui.ctx().request_repaint();
                 }
                 Request::Spacing => self.open_spacing_dialog(ui.ctx()),
+                Request::Tabs => self.open_tabs_dialog(ui.ctx()),
                 Request::Align(a) => self.format_align(ui.ctx(), a),
             }
         }

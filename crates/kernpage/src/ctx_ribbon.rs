@@ -6,7 +6,7 @@ use crate::app::App;
 use crate::icons::Icon;
 use crate::ribbon::{soon, soon_dd, soon_split};
 use crate::widgets::{check, group, Btn};
-use eframe::egui::{self, Color32, Sense, Ui, Vec2};
+use eframe::egui::{self, Color32, Popup, Sense, Ui, Vec2};
 use kernpage_core::geometry::{emu_to_in, in_to_emu};
 use kernpage_core::{Command, Rect, ShapeKind};
 
@@ -193,7 +193,7 @@ impl App {
                 (Glyph::Diagonal, None),
                 (Glyph::Rect, Some(Tool::Rectangle)),
                 (Glyph::Oval, Some(Tool::Oval)),
-                (Glyph::Round, None),
+                (Glyph::Round, Some(Tool::RoundedRectangle)),
                 (Glyph::Triangle, None),
             ],
             [
@@ -470,6 +470,101 @@ impl App {
         }
     }
 
+    /// Text > Text Direction (text boxes, and the cells of a selected table): horizontal or
+    /// rotated 90 degrees. Publisher offers no other direction.
+    fn text_direction_menu(&mut self, ui: &mut Ui) {
+        use kernpage_core::{Command, TextDirection};
+        let Some(s) = self.selected() else {
+            soon_dd(ui, Icon::Orientation, "Text\nDirection", true);
+            return;
+        };
+        let (page, id) = (self.page, s.id);
+        let (current, cells): (TextDirection, Option<Vec<usize>>) = match &s.kind {
+            ShapeKind::TextBox { .. } => (s.text_direction, None),
+            ShapeKind::Table { cells, .. } => {
+                let which: Vec<usize> = match self.edit.as_ref().and_then(|e| e.cell) {
+                    Some(c) => vec![c],
+                    None => (0..cells.len()).collect(),
+                };
+                (cells.get(which[0]).map_or_else(Default::default, |c| c.text_direction), Some(which))
+            }
+            _ => {
+                soon_dd(ui, Icon::Orientation, "Text\nDirection", true);
+                return;
+            }
+        };
+        let resp = Btn::large(Icon::Orientation, "Text\nDirection").dropdown().show(ui);
+        let mut chosen = None;
+        Popup::menu(&resp).show(|ui| {
+            ui.set_min_width(150.0);
+            for (label, d) in [
+                ("Horizontal", TextDirection::Horizontal),
+                ("Rotate all text 90\u{b0}", TextDirection::Rotate90),
+            ] {
+                if ui.selectable_label(current == d, label).clicked() {
+                    chosen = Some(d);
+                    ui.close();
+                }
+            }
+        });
+        if let Some(d) = chosen {
+            self.commit_edit();
+            match cells {
+                Some(cells) => {
+                    self.exec(Command::CellDirection { page, id, cells, dir: d });
+                }
+                None => {
+                    self.exec(Command::StyleShapes {
+                        page,
+                        ids: vec![id],
+                        change: kernpage_core::command::StyleChange::Direction(d),
+                    });
+                }
+            }
+        }
+    }
+
+    /// Rounded corners of a rectangle: a check box and the corner radius in points.
+    fn corner_group(&mut self, ui: &mut Ui) {
+        use kernpage_core::command::StyleChange;
+        let Some(s) = self
+            .selected()
+            .filter(|s| matches!(s.kind, ShapeKind::Rectangle))
+        else {
+            return;
+        };
+        let (page, id) = (self.page, s.id);
+        let side_pt = (s.rect.w.min(s.rect.h) as f64 / 12_700.0).max(0.1);
+        let mut rounded = s.corner.is_some();
+        let mut radius = s.corner_radius_pt();
+        let (was_rounded, was_radius) = (rounded, radius);
+        group(ui, "Corners", false, |ui| {
+            crate::widgets::col(ui, |ui| {
+                ui.checkbox(&mut rounded, "Rounded corners");
+                ui.horizontal(|ui| {
+                    ui.label("Corner radius:");
+                    ui.add_enabled(
+                        rounded,
+                        egui::DragValue::new(&mut radius)
+                            .range(0.0..=side_pt / 2.0)
+                            .speed(0.5)
+                            .suffix(" pt"),
+                    );
+                });
+            });
+        });
+        let change = if rounded != was_rounded {
+            Some(StyleChange::Corner(rounded.then_some(kernpage_core::Shape::DEFAULT_CORNER)))
+        } else if rounded && (radius - was_radius).abs() > 1e-6 {
+            Some(StyleChange::Corner(Some((radius / side_pt) as f32)))
+        } else {
+            None
+        };
+        if let Some(change) = change {
+            self.exec(kernpage_core::Command::StyleShapes { page, ids: vec![id], change });
+        }
+    }
+
     pub(crate) fn shape_format_tab(&mut self, ui: &mut Ui) {
         let text_box = self
             .selected()
@@ -491,6 +586,7 @@ impl App {
                 }
             });
         });
+        self.corner_group(ui);
         group(ui, "Shape Styles", true, |ui| {
             gallery(ui, 230.0);
             crate::widgets::col(ui, |ui| {
@@ -505,7 +601,7 @@ impl App {
     pub(crate) fn text_box_tab(&mut self, ui: &mut Ui) {
         group(ui, "Text", true, |ui| {
             soon_dd(ui, Icon::TextBox, "Text\nFit", true);
-            soon(ui, Icon::Orientation, "Text\nDirection", true);
+            self.text_direction_menu(ui);
             soon(ui, Icon::Abc, "Hyphen-\nation", true);
         });
         self.font_group(ui, "Font");
@@ -658,7 +754,7 @@ impl App {
         });
         group(ui, "Alignment", true, |ui| {
             anchor_grid(ui);
-            soon(ui, Icon::Orientation, "Text\nDirection", true);
+            self.text_direction_menu(ui);
             soon(ui, Icon::Abc, "Hyphen-\nation", true);
             soon_dd(ui, Icon::Margins, "Cell\nMargins", true);
         });

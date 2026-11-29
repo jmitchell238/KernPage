@@ -405,7 +405,7 @@ fn kern_files_keep_the_new_fields_and_are_versioned() {
     assert_eq!(&back.pages[0].shapes, &e.doc().pages[0].shapes);
 
     let manifest = String::from_utf8(zip_entry(&bytes, "manifest.json")).unwrap();
-    assert!(manifest.contains("\"format_version\":\"1.4\""), "{manifest}");
+    assert!(manifest.contains("\"format_version\":\"1.5\""), "{manifest}");
     assert!(manifest.contains("poster-text"), "{manifest}");
 
     // A document without them is still 1.0.
@@ -413,6 +413,79 @@ fn kern_files_keep_the_new_fields_and_are_versioned() {
     let manifest = String::from_utf8(zip_entry(&plain, "manifest.json")).unwrap();
     assert!(manifest.contains("\"format_version\":\"1.0\""), "{manifest}");
     assert!(!manifest.contains("poster-text"));
+}
+
+/// Writes the demo document the screenshots use (only when `KERNPAGE_SHOT_DIR` is set).
+#[test]
+fn write_demo_for_screenshots() {
+    let Ok(dir) = std::env::var("KERNPAGE_SHOT_DIR") else {
+        return;
+    };
+    let mut e = editor();
+    let id = add_box(&mut e, "LESSON TITLE\t12");
+    e.execute(Command::ListParagraphs {
+        page: 0,
+        id,
+        cell: None,
+        range: 0..0,
+        change: ListChange::Tabs(vec![TabStop {
+            pos_pt: 288.0,
+            align: TabAlign::Right,
+            leader: TabLeader::Dots,
+        }]),
+    })
+    .unwrap();
+    let v = add_box(&mut e, "Sunday School");
+    e.execute(Command::SetRect {
+        page: 0,
+        id: v,
+        rect: Rect::new(pt(400.0), pt(72.0), pt(80.0), pt(200.0)),
+    })
+    .unwrap();
+    e.execute(Command::StyleShapes {
+        page: 0,
+        ids: vec![v],
+        change: StyleChange::Direction(TextDirection::Rotate90),
+    })
+    .unwrap();
+    let t = e
+        .execute(Command::InsertTable {
+            page: 0,
+            rect: Rect::new(pt(72.0), pt(250.0), pt(300.0), pt(120.0)),
+            rows: 2,
+            columns: 2,
+        })
+        .unwrap()[0];
+    e.execute(Command::SetCellText {
+        page: 0,
+        id: t,
+        cell: 0,
+        paragraphs: vec![Paragraph::plain("Rotated cell")],
+    })
+    .unwrap();
+    e.execute(Command::CellDirection {
+        page: 0,
+        id: t,
+        cells: vec![0],
+        dir: TextDirection::Rotate90,
+    })
+    .unwrap();
+    let mut s = Shape::new(
+        Rect::new(pt(72.0), pt(420.0), pt(220.0), pt(50.0)),
+        ShapeKind::Rectangle,
+    );
+    s.corner = Some(0.5);
+    s.fill = Some(kernpage_core::Rgb(0xC0, 0xD8, 0xF0));
+    s.line = Some(kernpage_core::Stroke {
+        color: kernpage_core::Rgb(0, 0, 0),
+        width_emu: 12_700,
+    });
+    e.execute(Command::AddShape { page: 0, shape: s }).unwrap();
+    std::fs::write(
+        std::path::Path::new(&dir).join("poster-demo.kern"),
+        write_kern(e.doc()).unwrap(),
+    )
+    .unwrap();
 }
 
 fn zip_entry(bytes: &[u8], name: &str) -> Vec<u8> {

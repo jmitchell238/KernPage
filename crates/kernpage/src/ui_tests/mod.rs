@@ -20,6 +20,7 @@ mod master_edit;
 mod masters;
 mod idle;
 mod lists;
+mod poster_text;
 mod script;
 mod page_setup;
 mod repeat;
