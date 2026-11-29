@@ -70,7 +70,7 @@ fn lesson_cells_have_a_dot_leader_tab_and_no_field_is_left_over() {
         assert_eq!(p.tabs.len(), 1);
         assert_eq!(p.tabs[0].leader, TabLeader::Dots);
     }
-    assert_eq!(cells[3 * 5 + 2].paragraphs[0].text().trim_end(), "A Gift of Joy \u{2605}\t".trim_end());
+    assert_eq!(cells[3 * 5 + 2].paragraphs[0].text().trim_end(), "Angels Bring Good News \u{2605}\t".trim_end());
     let all: Vec<String> = cells.iter().flat_map(|c| c.paragraphs.iter().map(|p| p.text())).collect();
     assert!(all.iter().all(|t| !t.contains('\u{ab}')), "no unfilled field");
     for s in &doc.pages[0].shapes {
