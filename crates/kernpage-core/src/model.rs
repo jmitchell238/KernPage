@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 pub use pub_format::{
-    Field, LineSpacing, ListInfo, ListType, NumberFormat, ParaIndents, ParaSpacing, Section, WrapType,
+    Field, LineSpacing, ListInfo, ListType, NumberFormat, ParaIndents, ParaSpacing, Section, TabAlign,
+    TabLeader, TabStop, TextDirection, WrapType,
 };
 
 pub const EMU_PER_INCH: i64 = 914_400;
@@ -186,6 +187,10 @@ pub struct Paragraph {
     /// Left, first-line and right indents in points.
     #[serde(default)]
     pub indents: ParaIndents,
+    /// Tab stops of the paragraph (new in `.kern` 1.4); empty = the default stops every
+    /// half inch.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tabs: Vec<TabStop>,
     /// The named style the paragraph is in ([`crate::styles::NORMAL`] = Normal).
     #[serde(default, skip_serializing_if = "is_normal")]
     pub style: crate::styles::StyleId,
@@ -203,6 +208,7 @@ impl Paragraph {
             spacing: ParaSpacing::default(),
             list: None,
             indents: ParaIndents::default(),
+            tabs: Vec::new(),
             style: crate::styles::NORMAL,
         }
     }
@@ -289,6 +295,9 @@ pub struct TableCell {
     /// is covered by the one above it and shows nothing.
     #[serde(default = "one_span", skip_serializing_if = "is_one_span")]
     pub row_span: u32,
+    /// Direction of the cell's text (new in `.kern` 1.4).
+    #[serde(default, skip_serializing_if = "TextDirection::is_horizontal")]
+    pub text_direction: TextDirection,
 }
 
 fn one_span() -> u32 {
@@ -308,6 +317,7 @@ impl TableCell {
             margins_emu: [Self::DEFAULT_MARGIN_EMU; 4],
             merged: false,
             row_span: 1,
+            text_direction: TextDirection::Horizontal,
         }
     }
 }
@@ -346,6 +356,14 @@ pub struct Shape {
     pub inset_emu: [i64; 4],
     /// The group this shape belongs to, if any (clicking it selects the group).
     pub group: Option<ShapeId>,
+    /// Rectangle only: `Some(r)` makes it a rounded rectangle whose corner radius is `r`
+    /// times the shorter side (0.0 to 0.5; Publisher's adjustment, default 1/6). `None` =
+    /// square corners. Added in `.kern` 1.4.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub corner: Option<f32>,
+    /// Direction of the text inside a text box. Added in `.kern` 1.4.
+    #[serde(default, skip_serializing_if = "TextDirection::is_horizontal")]
+    pub text_direction: TextDirection,
 }
 
 impl Shape {
@@ -376,6 +394,20 @@ impl Shape {
         }
     }
 
+    /// Publisher's default corner radius of a new rounded rectangle (adjustment 1/6).
+    pub const DEFAULT_CORNER: f32 = 3600.0 / 21600.0;
+    /// The corner radius in points of a rounded rectangle of this size (never more than half
+    /// the shorter side), or 0 for square corners.
+    pub fn corner_radius_pt(&self) -> f64 {
+        match self.corner {
+            Some(c) => {
+                let side = self.rect.w.min(self.rect.h) as f64 / 12_700.0;
+                (f64::from(c.clamp(0.0, 0.5)) * side).min(side / 2.0)
+            }
+            None => 0.0,
+        }
+    }
+
     pub const DEFAULT_WRAP_DIST_EMU: i64 = 36_576;
     /// Publisher 2021's default text-frame margin for a new text box: 0.04 in.
     pub const DEFAULT_INSET_EMU: i64 = 36_576;
@@ -397,6 +429,8 @@ impl Shape {
             wrap_dist_emu: [Self::DEFAULT_WRAP_DIST_EMU; 4],
             inset_emu: [Self::DEFAULT_INSET_EMU; 4],
             group: None,
+            corner: None,
+            text_direction: TextDirection::Horizontal,
         }
     }
 

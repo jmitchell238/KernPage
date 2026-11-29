@@ -35,8 +35,13 @@ pub const FEATURE_DATA_FIELDS: &str = "data-fields";
 pub const FORMAT_VERSION_TABLES: &str = "1.4";
 /// The optional feature named in the manifest of such a file.
 pub const FEATURE_DATA_TABLES: &str = "data-tables";
+/// The version written when the document has tab stops, rotated text or rounded rectangles
+/// (spec KERN-FORMAT.md, "Version 1.5").
+pub const FORMAT_VERSION_POSTER: &str = "1.5";
+/// The optional feature named in the manifest of such a file.
+pub const FEATURE_POSTER_TEXT: &str = "poster-text";
 const MAJOR: u32 = 1;
-const MINOR: u32 = 4;
+const MINOR: u32 = 5;
 pub const MIMETYPE: &str = "application/vnd.kernpage.document+zip";
 const DOCUMENT_ENTRY: &str = "document.json";
 const IMAGE_DIR: &str = "assets/images/";
@@ -158,6 +163,30 @@ pub fn new_document_id() -> String {
     digest[..16].iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// Whether the document has tab stops, rotated text or rounded rectangles (the `.kern` 1.4
+/// additions).
+pub fn uses_poster_text(doc: &Document) -> bool {
+    use crate::model::{Paragraph, ShapeKind};
+    let tabs = |ps: &[Paragraph]| ps.iter().any(|p| !p.tabs.is_empty());
+    let shape = |s: &crate::model::Shape| {
+        s.corner.is_some()
+            || !s.text_direction.is_horizontal()
+            || match &s.kind {
+                ShapeKind::TextBox { paragraphs } => tabs(paragraphs),
+                ShapeKind::Table { cells, .. } => cells
+                    .iter()
+                    .any(|c| tabs(&c.paragraphs) || !c.text_direction.is_horizontal()),
+                _ => false,
+            }
+    };
+    doc.pages.iter().flat_map(|p| &p.shapes).any(shape)
+        || doc
+            .masters
+            .iter()
+            .flat_map(|m| m.shapes.iter().chain(&m.left_shapes))
+            .any(shape)
+}
+
 /// Serialize a document to `.kern` bytes with a fresh document id.
 pub fn write_kern(doc: &Document) -> Result<Vec<u8>> {
     write_kern_with_id(doc, &new_document_id())
@@ -207,9 +236,17 @@ pub fn write_kern_with_id(doc: &Document, document_id: &str) -> Result<Vec<u8>> 
     if tables {
         features.push(FEATURE_DATA_TABLES.to_owned());
     }
+    // Tab stops, rotated text and rounded corners: 1.5, optional feature `poster-text`; an older
+    // reader shows the text with default tab stops, horizontal, and the shape with square corners.
+    let poster = uses_poster_text(doc);
+    if poster {
+        features.push(FEATURE_POSTER_TEXT.to_owned());
+    }
     let manifest = serde_json::to_vec(&ManifestOut {
         format: "KERN",
-        format_version: if tables {
+        format_version: if poster {
+            FORMAT_VERSION_POSTER
+        } else if tables {
             FORMAT_VERSION_TABLES
         } else if data {
             FORMAT_VERSION_DATA

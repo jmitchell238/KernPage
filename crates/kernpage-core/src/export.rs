@@ -86,6 +86,7 @@ fn paragraphs(p: &Paragraph) -> Vec<pf::Paragraph> {
                 spacing,
                 list: p.list.clone(),
                 indents,
+                tabs: p.tabs.clone(),
                 style: p.style,
                 continued: i > 0 && p.list.is_some(),
             }
@@ -108,6 +109,7 @@ pub(crate) fn flow_paragraphs(ps: &[Paragraph]) -> Vec<pf::Paragraph> {
             spacing: p.spacing,
             list: p.list.clone(),
             indents: p.indents,
+            tabs: p.tabs.clone(),
             style: p.style,
             continued: false,
         })
@@ -142,6 +144,8 @@ fn shape(s: &Shape, page_w: i64, page_h: i64, layout_only: bool) -> pf::Shape {
         },
         wrap_dist_emu: s.wrap_dist_emu.map(ueemu),
         inset_emu: s.inset_emu.map(ueemu),
+        adjust1: None,
+        text_direction: s.text_direction,
         columns: s.columns.max(1),
         column_gap_emu: ueemu(s.column_gap_emu),
         story: None,
@@ -170,6 +174,7 @@ fn shape(s: &Shape, page_w: i64, page_h: i64, layout_only: bool) -> pf::Shape {
                         spacing: pf::ParaSpacing::default(),
                         list: None,
                         indents: Default::default(),
+                        tabs: Vec::new(),
                         style: 0,
                         continued: false,
                     })
@@ -182,7 +187,13 @@ fn shape(s: &Shape, page_w: i64, page_h: i64, layout_only: bool) -> pf::Shape {
                 out.geometry = Some(pf::ShapeGeometry::Rectangle);
             }
         }
-        ShapeKind::Rectangle => out.geometry = Some(pf::ShapeGeometry::Rectangle),
+        ShapeKind::Rectangle => match s.corner {
+            Some(c) => {
+                out.geometry = Some(pf::ShapeGeometry::RoundedRectangle);
+                out.adjust1 = Some((c.clamp(0.0, 0.5) * pf::ADJUST_SCALE as f32).round() as u32);
+            }
+            None => out.geometry = Some(pf::ShapeGeometry::Rectangle),
+        },
         ShapeKind::Ellipse => out.geometry = Some(pf::ShapeGeometry::Ellipse),
         ShapeKind::Line => out.geometry = Some(pf::ShapeGeometry::Line),
         ShapeKind::Group => {}
@@ -266,6 +277,7 @@ fn shape(s: &Shape, page_w: i64, page_h: i64, layout_only: bool) -> pf::Shape {
                                 margin_top_emu: ueemu(m[1]),
                                 margin_right_emu: ueemu(m[2]),
                                 margin_bottom_emu: ueemu(m[3]),
+                                direction: cell(i).map_or(Default::default(), |c| c.text_direction),
                             }
                         })
                         .collect()

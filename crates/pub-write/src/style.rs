@@ -9,6 +9,13 @@ use super::{set_shape_frame, swapped_extent, Result, WriteError};
 use pub_format::Streams;
 
 const PROP_ROTATION: u16 = 0x0004;
+/// First adjust value: the corner radius of a rounded rectangle, 1/21600 of the shorter side
+/// (research 2026-11-29); absent = 3600.
+pub(crate) const PROP_ADJUST1: u16 = 0x0147;
+pub(crate) const DEFAULT_ADJUST1: u32 = 3600;
+/// Shape types of the shape record (the record's instance).
+const SHAPE_RECTANGLE: u16 = 1;
+const SHAPE_ROUND_RECT: u16 = 2;
 const PROP_FILL_COLOR: u16 = 0x0181;
 const PROP_FILL_BOOLS: u16 = 0x01BF;
 const PROP_LINE_COLOR: u16 = 0x01C0;
@@ -35,6 +42,9 @@ pub struct ShapeLook {
     pub rotation_deg: Option<f32>,
     pub flip_h: Option<bool>,
     pub flip_v: Option<bool>,
+    /// `Some(None)` = square corners (a plain rectangle), `Some(Some(adjust))` = a rounded
+    /// rectangle whose corner adjust value is `adjust` (1/21600 of the shorter side).
+    pub corner: Option<Option<u32>>,
 }
 
 fn rgb_value(c: [u8; 3]) -> u32 {
@@ -168,7 +178,25 @@ pub fn set_shape_style(
         d[4..8].copy_from_slice(&flags.to_le_bytes());
     }
 
+    if let Some(corner) = look.corner {
+        let fsp = kids
+            .iter_mut()
+            .find(|r| r.ty == 0xF00A)
+            .ok_or_else(|| WriteError::Shape("the shape has no shape record".into()))?;
+        let inst = fsp.vi >> 4;
+        if inst != SHAPE_RECTANGLE && inst != SHAPE_ROUND_RECT {
+            return bad("only rectangles can have rounded corners");
+        }
+        let want = if corner.is_some() { SHAPE_ROUND_RECT } else { SHAPE_RECTANGLE };
+        fsp.vi = (fsp.vi & 0xF) | (want << 4);
+    }
     let t = &mut kids[table];
+    if let Some(corner) = look.corner {
+        match corner {
+            Some(adj) if adj != DEFAULT_ADJUST1 => set_prop(t, PROP_ADJUST1, adj)?,
+            _ => remove_prop(t, PROP_ADJUST1)?,
+        }
+    }
     if let Some(fill) = look.fill {
         let old = get_prop(t, PROP_FILL_BOOLS).unwrap_or(0);
         match fill {

@@ -22,6 +22,11 @@ const INSET: u32 = 36_576;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NewShapeKind {
     Rectangle,
+    /// A rectangle with rounded corners; `adjust` is the corner radius in 1/21600 of the
+    /// shorter side (3600 = Publisher's default).
+    RoundedRectangle {
+        adjust: u32,
+    },
     Oval,
     /// A straight line inside the (normalised) box. Without flips it runs from the top-left
     /// to the bottom-right corner; `flip_v` makes it run from the bottom-left to the
@@ -157,6 +162,7 @@ pub fn add_shape(
     // ---- Escher container, built from the spec 4N.1 tables.
     let (inst, flags) = match kind {
         NewShapeKind::Rectangle => (1u16, FSP_FLAGS),
+        NewShapeKind::RoundedRectangle { .. } => (2u16, FSP_FLAGS),
         NewShapeKind::Oval => (3, FSP_FLAGS),
         NewShapeKind::Line { flip_h, flip_v } => (
             20,
@@ -179,6 +185,11 @@ pub fn add_shape(
         ));
     } else {
         p.push((0x1BF, 0x0010_0000));
+    }
+    if let NewShapeKind::RoundedRectangle { adjust } = kind {
+        if adjust != super::style::DEFAULT_ADJUST1 {
+            p.push((super::style::PROP_ADJUST1, adjust));
+        }
     }
     p.push((0x1C0, style.line.map_or(0x0800_0000, rgb_value)));
     p.push((0x1C2, 0x0800_0007));
