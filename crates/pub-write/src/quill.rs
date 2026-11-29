@@ -377,7 +377,7 @@ pub(crate) fn set_story_runs(
     q: &[u8],
     story_index: usize,
     new_paras: &[QPara],
-    fields: Option<&[usize]>,
+    fields: Option<&crate::Fields>,
 ) -> Result<Vec<u8>> {
     let dir = read_directory(q)?;
     let text = find(&dir, b"TEXT", 0).ok_or_else(|| bad("no TEXT chunk"))?;
@@ -435,7 +435,7 @@ pub(crate) fn set_story_runs(
         });
     }
     if let Some(f) = fields {
-        crun_list = isolate_field_runs(crun_list, &recs, &units, s, f)?;
+        crun_list = isolate_field_runs(crun_list, &recs, &units, s, &f.page)?;
     }
     let new_chars = units.len();
     let new_len = new_chars * 2;
@@ -465,24 +465,61 @@ pub(crate) fn set_story_runs(
         Some(c) => tokn_parse(data(q, c)?)?.0,
         None => Vec::new(),
     };
-    let cps: Option<Vec<usize>> = match fields {
-        Some(f) => Some(f.to_vec()),
-        None if old_units != units && !old_cps.is_empty() => {
-            Some(carry_fields(&old_units, &units, &old_cps))
-        }
-        None => None,
-    };
+    let old_is_data = old_tokn
+        .map(|c| data(q, c))
+        .transpose()?
+        .is_some_and(tokn_is_data);
+    let data_fields = fields.map(|f| f.data.as_slice()).filter(|d| !d.is_empty());
     let mut edit = DirEdit::default();
-    if let Some(mut cps) = cps {
-        cps.retain(|&m| units.get(m) == Some(&0x23));
-        cps.sort_unstable();
-        cps.dedup();
-        match (cps.is_empty(), old_tokn) {
-            (true, None) => {}
-            (true, Some(_)) => edit.tokn.set.push((inst, None)),
-            (false, old) => {
-                let old = old.map(|c| data(q, c)).transpose()?;
-                edit.tokn.set.push((inst, Some(tokn_payload(&cps, new_chars, old)?)));
+    if let Some(df) = data_fields {
+        // Data fields (spec 4T.14): the visible «name» is in the text, the table names the column.
+        if fields.is_some_and(|f| !f.page.is_empty()) {
+            return Err(bad("a story cannot hold page-number fields and data fields together"));
+        }
+        let mut df = df.to_vec();
+        df.sort_by_key(|d| d.cp);
+        for (i, d) in df.iter().enumerate() {
+            let last = d.cp.checked_add(d.len).and_then(|e| e.checked_sub(1));
+            if d.len < 2
+                || units.get(d.cp) != Some(&0xAB)
+                || last.and_then(|l| units.get(l)) != Some(&0xBB)
+                || df.get(i + 1).is_some_and(|n| n.cp < d.cp + d.len)
+            {
+                return Err(bad("a data field does not match its \u{ab}name\u{bb} text"));
+            }
+        }
+        let font = find(&dir, b"FONT", 0)
+            .map(|c| data(q, c))
+            .transpose()?
+            .and_then(|f| f.get(16..20).map(|s| [s[0], s[1], s[2], s[3]]))
+            .unwrap_or([0; 4]);
+        edit.tokn
+            .set
+            .push((inst, Some(tokn_build_data(&df, new_chars, font, TOKN_DATA_STAMP))));
+    } else {
+        if old_is_data && fields.is_none() && old_units != units {
+            return Err(bad(
+                "the story has data fields: its text can only change together with its field list",
+            ));
+        }
+        let cps: Option<Vec<usize>> = match fields {
+            Some(f) => Some(f.page.clone()),
+            None if old_units != units && !old_cps.is_empty() => {
+                Some(carry_fields(&old_units, &units, &old_cps))
+            }
+            None => None,
+        };
+        if let Some(mut cps) = cps {
+            cps.retain(|&m| units.get(m) == Some(&0x23));
+            cps.sort_unstable();
+            cps.dedup();
+            match (cps.is_empty(), old_tokn) {
+                (true, None) => {}
+                (true, Some(_)) => edit.tokn.set.push((inst, None)),
+                (false, old) => {
+                    let old = old.map(|c| data(q, c)).transpose()?;
+                    edit.tokn.set.push((inst, Some(tokn_payload(&cps, new_chars, old)?)));
+                }
             }
         }
     }
@@ -1587,6 +1624,7 @@ fn rebuild_with(
             old_len: c.len,
             payload,
             trailer: Vec::new(),
+            gap: if &c.tag == b"TOKN" { tokn_gap_of(data(q, c)?) } else { 0 },
         });
         if tcd_anchor == Some(i) {
             if let TcdEdit::Add { instance, ends } = &edit.tcd {
@@ -1611,6 +1649,7 @@ fn rebuild_with(
                     old_len: 0,
                     payload: Some(p),
                     trailer: Vec::new(),
+                    gap: 0,
                 });
             }
         }
@@ -1627,6 +1666,7 @@ fn rebuild_with(
                         old_len: c.len,
                         payload: Some(page.to_vec()),
                         trailer: Vec::new(),
+                        gap: 0,
                     });
                 }
             }
@@ -1657,9 +1697,7 @@ fn rebuild_with(
         e[12..16].copy_from_slice(b"PLC ");
         // (a chunk read from the file has its 20-byte gap behind it; a new one carries it)
         let a = &items[anchor];
-        let at = a.old_offset
-            + a.old_len
-            + if &a.tag == b"TOKN" && a.trailer.is_empty() { TOKN_GAP } else { 0 };
+        let at = a.old_offset + a.old_len + a.gap;
         items.insert(
             anchor + 1,
             Item {
@@ -1669,9 +1707,28 @@ fn rebuild_with(
                 old_offset: at,
                 old_len: 0,
                 payload: Some(payload.clone()),
-                trailer: tokn_trailer(&items),
+                trailer: if tokn_is_data(payload) { Vec::new() } else { tokn_trailer(&items) },
+                gap: 0,
             },
         );
+    }
+
+    // A story whose fields changed kind (page number <-> data) takes the other layout: the old
+    // 20-byte gap is used up or given back.
+    let font_stamp = tokn_trailer(&items);
+    for it in items.iter_mut() {
+        let Some(p) = it.payload.as_ref().filter(|_| &it.tag == b"TOKN" && it.old_len > 0) else {
+            continue;
+        };
+        let new_gap = tokn_gap_of(p);
+        if new_gap != it.gap {
+            if new_gap == 0 {
+                it.old_len += it.gap;
+            } else {
+                it.trailer = font_stamp.clone();
+            }
+            it.gap = 0;
+        }
     }
 
     // Layout: chunks in their old order, back to back (old gaps kept), FDP pages aligned.
@@ -1702,7 +1759,7 @@ fn rebuild_with(
         let start = match &it.payload {
             None => {
                 // (a `TOKN` chunk takes the 20 bytes behind it along)
-                prev_old_end = it.old_offset + it.old_len + if &it.tag == b"TOKN" { TOKN_GAP } else { 0 };
+                prev_old_end = it.old_offset + it.old_len + it.gap;
                 continue;
             }
             Some(_) if is_fdp => align(cursor),
@@ -1892,11 +1949,106 @@ fn tokn_parse(b: &[u8]) -> Result<(Vec<usize>, usize)> {
     Ok((cps, u32_at(b, 12 + 4 * n)? as usize))
 }
 
+/// The `TOKN` table of a story with data fields (spec 4T.14): the page-number layout with the
+/// property blocks of data fields, then one 20-byte block (the length of what follows, the field
+/// count, the stamp, the `FONT` time stamp) and the list that names each field's column.
+fn tokn_build_data(
+    fields: &[crate::DataFieldAt],
+    end: usize,
+    font: [u8; 4],
+    stamp: [u8; 4],
+) -> Vec<u8> {
+    let u = |v: usize| (v as u32).to_le_bytes();
+    let mut out = u(fields.len()).to_vec();
+    for w in TOKN_HEADER {
+        out.extend_from_slice(&w.to_le_bytes());
+    }
+    for c in fields.iter().map(|f| f.cp).chain(std::iter::once(end)) {
+        out.extend_from_slice(&u(c));
+    }
+    // Table A: the first field's block carries the type (0) and the length of the code.
+    for (i, f) in fields.iter().enumerate() {
+        if i == 0 {
+            out.extend_from_slice(&[0x16, 0, 0, 0, 0x00, 0x22, 0, 0, 0, 0, 0x01, 0x22]);
+            out.extend_from_slice(&u(f.len));
+            out.extend_from_slice(&[0x02, 0x22, 0, 0, 0, 0]);
+        } else if f.len == fields[i - 1].len {
+            // the same length as the field before: nothing to say
+            out.extend_from_slice(&u(4));
+        } else {
+            out.extend_from_slice(&[0x0A, 0, 0, 0, 0x01, 0x22]);
+            out.extend_from_slice(&u(f.len));
+        }
+    }
+    // Table B: each field's number in the story.
+    for i in 0..fields.len() {
+        out.extend_from_slice(&[0x0A, 0, 0, 0, 0x00, 0x22]);
+        out.extend_from_slice(&u(i));
+    }
+    // The column of each field: column 0 is `00 00`, any other `01 00 <column>`.
+    let entries: Vec<Vec<u8>> = fields
+        .iter()
+        .map(|f| {
+            if f.column == 0 {
+                vec![0, 0]
+            } else {
+                let mut e = vec![1, 0];
+                e.extend_from_slice(&(f.column as u16).to_le_bytes());
+                e
+            }
+        })
+        .collect();
+    let n = fields.len();
+    let mut list = u(4 * n).to_vec();
+    let mut at = 4 * n;
+    for e in &entries[..n.saturating_sub(1)] {
+        at += e.len();
+        list.extend_from_slice(&u(at));
+    }
+    for e in &entries {
+        list.extend_from_slice(e);
+    }
+    out.extend_from_slice(&u(list.len()));
+    out.extend_from_slice(&u(n));
+    out.extend_from_slice(&stamp);
+    out.extend_from_slice(&[0; 4]);
+    out.extend_from_slice(&font);
+    out.extend_from_slice(&list);
+    out
+}
+
+/// The changing value of a data-field `TOKN` (`0e ca` and two bytes); its meaning is unknown.
+const TOKN_DATA_STAMP: [u8; 4] = [0x0E, 0xCA, 0xA6, 0xB1];
+
+/// True when a `TOKN` chunk is the data-field layout (spec 4T.14): it has bytes behind its two
+/// tables, where a page-number table ends there (and has its 20 bytes outside the chunk).
+fn tokn_is_data(b: &[u8]) -> bool {
+    let Ok(n) = u32_at(b, 0) else { return false };
+    let mut p = 12 + 4 * (n as usize + 1);
+    for _ in 0..2 * n {
+        match u32_at(b, p) {
+            Ok(sz) if sz >= 4 => p += sz as usize,
+            _ => return false,
+        }
+    }
+    p < b.len()
+}
+
+/// The 20 reserved bytes behind a `TOKN` chunk: page-number tables have them outside the chunk's
+/// length, data-field tables carry them inside.
+fn tokn_gap_of(b: &[u8]) -> usize {
+    if tokn_is_data(b) {
+        0
+    } else {
+        TOKN_GAP
+    }
+}
+
 /// The `TOKN` chunk bytes for a story whose fields are now `cps`. The layout Publisher
 /// writes is rebuilt; a table with another layout is only patched in its cps (same count).
 fn tokn_payload(cps: &[usize], end: usize, old: Option<&[u8]>) -> Result<Vec<u8>> {
     let canon = tokn_build(cps, end);
-    let Some(old) = old else { return Ok(canon) };
+    let Some(old) = old.filter(|o| !tokn_is_data(o)) else { return Ok(canon) };
     let (old_cps, old_end) = tokn_parse(old)?;
     if tokn_build(&old_cps, old_end) == old {
         return Ok(canon);
@@ -1950,6 +2102,9 @@ struct Item {
     /// Reserved bytes behind the payload that the directory does not count (a new `TOKN`
     /// chunk has 20, spec 4T.3).
     trailer: Vec<u8>,
+    /// The bytes behind an old `TOKN` chunk that its directory length does not count (20 for
+    /// a page-number table, 0 for a data-field table); they go with the chunk when it is dropped.
+    gap: usize,
 }
 
 /// The `MCLD` header: (record-id high-water mark, record ids), one id per story. A fresh file

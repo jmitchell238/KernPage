@@ -114,6 +114,17 @@ pub struct StoryChange {
     pub text: String,
     /// Text offsets (UTF-16 units) of the page-number fields the story has now (spec 4T.3).
     pub fields: Vec<usize>,
+    /// The data fields the story has now, with the column of the data source each shows
+    /// (spec 4T.14).
+    pub data_fields: Vec<pub_write::DataFieldAt>,
+}
+
+/// The tab-separated copy of a data file that Publisher can read (spec 4T.14), written next to
+/// the original when the file is saved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DataCopy {
+    pub path: String,
+    pub text: String,
 }
 
 /// A table whose cell text changed: one string per cell, row-major, paragraphs joined by `\n`.
@@ -195,6 +206,8 @@ pub struct NewTextBox {
     pub paragraphs: Vec<Paragraph>,
     /// Text offsets (UTF-16 units) of the page-number fields in `text` (spec 4T.3).
     pub fields: Vec<usize>,
+    /// The data fields in `text`, with the column each shows (spec 4T.14).
+    pub data_fields: Vec<pub_write::DataFieldAt>,
     /// Text columns (1 = none) and the gap between them, EMU (spec 4I); written after the box is added.
     pub columns: u32,
     pub column_gap_emu: i64,
@@ -454,6 +467,11 @@ pub struct SavePlan {
     pub sections: Vec<(usize, u32)>,
     /// The style sheet, when styles were added, deleted, renamed or changed; written first.
     pub styles: Option<StyleSheetChange>,
+    /// The data source: `Some(None)` removes it, `Some(Some(_))` connects or changes it
+    /// (spec 4T.14); the fields of the text are in `stories` and `new_text_boxes`.
+    pub data_source: Option<Option<pub_write::DataSourceOut>>,
+    /// The tab-separated copy to write beside a CSV data file when the source is connected.
+    pub data_copy: Option<DataCopy>,
     /// The document's styles at planning time (formatting of table cells is planned
     /// against them); not part of what is written.
     pub(crate) sheet_now: Vec<crate::styles::Style>,
@@ -488,6 +506,7 @@ impl SavePlan {
             && self.new_masters.is_empty()
             && self.page_masters.is_empty()
             && self.styles.is_none()
+            && self.data_source.is_none()
             && self.unsupported.is_empty()
     }
 }
@@ -553,9 +572,40 @@ fn story_text_of(paragraphs: &[Paragraph]) -> String {
         .join("\n")
 }
 
-/// The "can't save these yet" entry for data sources and data fields (they are read from a
-/// `.pub` file but not written back yet).
-const DATA_FIELDS_UNSUPPORTED: &str = "data fields";
+/// What a data field can not be saved as: it names a column the data source does not have.
+const DATA_FIELD_NO_COLUMN: &str = "data fields that name a column the data source does not have";
+/// Fields in table cells are not written.
+const DATA_FIELDS_IN_TABLES: &str = "data fields in tables";
+/// Publisher keeps one kind of field per story.
+const DATA_FIELD_MIXED: &str = "page-number fields and data fields in one story";
+
+/// The data fields of a story (the text [`story_text_of`] makes) with the column of `columns`
+/// each names; `None` for a field whose column is not there.
+fn data_fields_in(paragraphs: &[Paragraph], columns: &[String]) -> Vec<(usize, usize, Option<usize>)> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    for (i, p) in paragraphs.iter().enumerate() {
+        if i > 0 {
+            at += 1;
+        }
+        for r in &p.runs {
+            let len = r.text.encode_utf16().count();
+            if let Some(crate::model::Field::Data(name)) = &r.field {
+                out.push((at, len, columns.iter().position(|c| c == name)));
+            }
+            at += len;
+        }
+    }
+    out
+}
+
+/// [`data_fields_in`] as the writer's list, `None` when a column is missing.
+fn writable_data_fields(found: &[(usize, usize, Option<usize>)]) -> Option<Vec<pub_write::DataFieldAt>> {
+    found
+        .iter()
+        .map(|&(cp, len, column)| column.map(|column| pub_write::DataFieldAt { cp, len, column }))
+        .collect()
+}
 
 /// One new object of a plan.
 enum NewObject<'a> {
@@ -1007,6 +1057,14 @@ impl SaveSource {
     }
 
     /// The bytes of the file as last read or saved.
+    /// The merge type (2 = one copy per row) the opened file records for its data source.
+    fn file_merge_type(&self) -> u8 {
+        pf::read_bytes(&self.original)
+            .ok()
+            .and_then(|d| d.data_source)
+            .map_or(2, |d| d.merge_type)
+    }
+
     pub fn original_bytes(&self) -> &[u8] {
         &self.original
     }
@@ -1230,6 +1288,7 @@ impl SaveSource {
                             .join("\r"),
                         paragraphs: paragraphs.clone(),
                         fields: field_offsets(paragraphs),
+                        data_fields: Vec::new(),
                         columns: ns.columns,
                         column_gap_emu: ns.column_gap_emu,
                     });
@@ -1420,13 +1479,55 @@ impl SaveSource {
         }
         self.plan_master_surfaces(doc, &mut plan, &mut unsupported, &mut text_units);
         self.plan_styles(doc, &mut plan, &mut unsupported);
-        // Data fields and the data source are only read for now: any change to them is
-        // reported, never silently dropped.
-        if self.baseline.data_source.as_ref().map(|d| (&d.path, &d.columns))
-            != doc.data_source.as_ref().map(|d| (&d.path, &d.columns))
-            || self.baseline.data_field_names() != doc.data_field_names()
-        {
-            unsupported.add(DATA_FIELDS_UNSUPPORTED);
+        // The data source (spec 4T.14): a new, changed or removed source. Fields follow below.
+        let written = |s: Option<&crate::data::DataSource>| {
+            s.map(|s| (crate::data::pub_path(s), s.columns.clone()))
+        };
+        if base.data_source.is_some() && doc.data_source.is_none() {
+            // Publisher 2021 refuses a file it saved with a source once the source object is
+            // removed (checked), so a disconnect is reported, never written.
+            unsupported.add("disconnecting a data source (the file keeps its source)");
+        } else if written(base.data_source.as_ref()) != written(doc.data_source.as_ref()) {
+            plan.data_source = Some(doc.data_source.as_ref().map(|s| pub_write::DataSourceOut {
+                path: crate::data::pub_path(s),
+                columns: s.columns.clone(),
+                merge_type: self.file_merge_type(),
+            }));
+            if let Some(s) = doc.data_source.as_ref().filter(|s| crate::data::needs_tab_copy(s)) {
+                if !s.missing || !s.rows.is_empty() {
+                    plan.data_copy = Some(DataCopy {
+                        path: crate::data::pub_path(s),
+                        text: crate::data::tab_text(s),
+                    });
+                }
+            }
+        }
+        // Fields name their column by position: a changed column list rewrites every story that
+        // has fields.
+        let base_columns: Vec<String> =
+            base.data_source.as_ref().map(|d| d.columns.clone()).unwrap_or_default();
+        let now_columns: Vec<String> = doc
+            .data_source
+            .as_ref()
+            .map(|d| d.columns.clone())
+            .unwrap_or_else(|| base_columns.clone());
+        if base_columns != now_columns {
+            for (ui, unit) in self.units.iter().enumerate() {
+                if crate::data::has_data_fields(&self.compose(unit, base)) {
+                    text_units.push(ui);
+                }
+            }
+        }
+        for b in &mut plan.new_text_boxes {
+            let found = data_fields_in(&b.paragraphs, &now_columns);
+            if found.is_empty() {
+                continue;
+            }
+            match writable_data_fields(&found) {
+                _ if !b.fields.is_empty() => unsupported.add(DATA_FIELD_MIXED),
+                Some(d) => b.data_fields = d,
+                None => unsupported.add(DATA_FIELD_NO_COLUMN),
+            }
         }
         // Chains: the file's links (items 39/40 of each frame) cannot be rewritten yet, so a
         // chain that lost a frame (deleted, or on a deleted page) or changed in any other
@@ -1471,15 +1572,22 @@ impl SaveSource {
                     bases: f.bases,
                 });
             }
-            if !same_text && (crate::data::has_data_fields(&before) || crate::data::has_data_fields(&after)) {
-                unsupported.add(DATA_FIELDS_UNSUPPORTED);
-            } else if !same_text {
+            let data_before = data_fields_in(&before, &base_columns);
+            let data_after = data_fields_in(&after, &now_columns);
+            if !same_text || data_before != data_after {
                 let fields = field_offsets(&after);
-                plan.stories.push(StoryChange {
-                    story_index: unit.story_index,
-                    text: after_text,
-                    fields,
-                });
+                match writable_data_fields(&data_after) {
+                    _ if !fields.is_empty() && !data_after.is_empty() => {
+                        unsupported.add(DATA_FIELD_MIXED)
+                    }
+                    None => unsupported.add(DATA_FIELD_NO_COLUMN),
+                    Some(data_fields) => plan.stories.push(StoryChange {
+                        story_index: unit.story_index,
+                        text: after_text,
+                        fields,
+                        data_fields,
+                    }),
+                }
             }
         }
         // Ungroups run before groups so freed shapes can be regrouped.
@@ -2231,7 +2339,9 @@ impl SaveSource {
                 bases: f.bases,
             });
         }
-        if bt != at {
+        if bt != at && (crate::data::has_data_fields(&bp) || crate::data::has_data_fields(&ap)) {
+            unsupported.add(DATA_FIELDS_IN_TABLES);
+        } else if bt != at {
             plan.tables.push(TableChange {
                 id,
                 story_index,
@@ -2352,7 +2462,19 @@ impl SaveSource {
             bytes = pub_write::set_style_sheet(&bytes, &sheet.styles)?;
         }
         for s in &plan.stories {
-            bytes = pub_write::set_story_text_with_fields(&bytes, s.story_index, &s.text, &s.fields)?;
+            bytes = if s.data_fields.is_empty() {
+                pub_write::set_story_text_with_fields(&bytes, s.story_index, &s.text, &s.fields)?
+            } else {
+                pub_write::set_story_text_with_data_fields(
+                    &bytes,
+                    s.story_index,
+                    &s.text,
+                    &s.data_fields,
+                )?
+            };
+        }
+        if let Some(source) = &plan.data_source {
+            bytes = pub_write::set_data_source(&bytes, source.as_ref())?;
         }
         for t in &plan.tables {
             bytes = pub_write::set_table_text(&bytes, t.story_index, &t.cells)?;
@@ -2534,7 +2656,10 @@ impl SaveSource {
                 let gap = u32::try_from(b.column_gap_emu).unwrap_or(0);
                 bytes = pub_write::set_text_columns(&bytes, b.page_index, shape, b.columns, gap)?;
             }
-            if !b.fields.is_empty() || b.paragraphs.iter().any(|p| !is_plain_para(p)) {
+            if !b.fields.is_empty()
+                || !b.data_fields.is_empty()
+                || b.paragraphs.iter().any(|p| !is_plain_para(p))
+            {
                 // The new box is the last shape of its page; read its story back.
                 let doc = pf::read_bytes(&bytes).map_err(|e| SaveError::Verify(e.to_string()))?;
                 let numbers = doc.story_numbers();
@@ -2544,7 +2669,14 @@ impl SaveSource {
                     .and_then(|s| s.story)
                     .and_then(|n| numbers.iter().position(|&x| x == n))
                     .ok_or_else(|| SaveError::Verify("the new text box has no story".into()))?;
-                if !b.fields.is_empty() {
+                if !b.data_fields.is_empty() {
+                    bytes = pub_write::set_story_text_with_data_fields(
+                        &bytes,
+                        story_index,
+                        &b.text,
+                        &b.data_fields,
+                    )?;
+                } else if !b.fields.is_empty() {
                     // The field characters get their own runs and the story its field table.
                     bytes = pub_write::set_story_text_with_fields(
                         &bytes,
@@ -3068,6 +3200,9 @@ impl SaveSource {
             self.refresh_tables(&bytes);
         }
         self.counter_bumped = true;
+        if plan.data_source.is_some() {
+            self.baseline.data_source = doc.data_source.clone();
+        }
         self.original = Arc::new(bytes);
         for l in &plan.looks {
             let now = doc
@@ -3277,6 +3412,9 @@ fn table_parts(s: &Shape) -> Result<TableParts, &'static str> {
     };
     if cells.iter().any(|c| c.merged) {
         return Err("tables with merged cells");
+    }
+    if cells.iter().any(|c| crate::data::has_data_fields(&c.paragraphs)) {
+        return Err(DATA_FIELDS_IN_TABLES);
     }
     if cells.iter().flat_map(|c| &c.paragraphs).any(|p| p.style != crate::styles::NORMAL) {
         return Err("named text styles in new or rebuilt tables");

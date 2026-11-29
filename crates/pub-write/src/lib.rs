@@ -4,6 +4,7 @@
 
 mod blank;
 mod counter;
+mod datasource;
 mod duplicate;
 mod group;
 mod masters;
@@ -89,11 +90,15 @@ pub enum WriteError {
     PageSetup(String),
     #[error("cannot change the master pages: {0}")]
     Master(String),
+    #[error("cannot change the data source: {0}")]
+    DataSource(String),
     #[error("cannot create the publication: {0}")]
     Blank(String),
     #[error("cannot duplicate the page: {0}")]
     Unsupported(String),
 }
+
+pub use datasource::{set_data_source, table_name, DataSourceOut};
 
 pub type Result<T> = std::result::Result<T, WriteError>;
 
@@ -857,7 +862,7 @@ fn set_story_runs_unchecked(
     input: &[u8],
     story_index: usize,
     paragraphs: &[NewParagraph],
-    fields: Option<&[usize]>,
+    fields: Option<&Fields>,
 ) -> Result<Vec<u8>> {
     let streams = Streams::from_cfb(input)?;
     let recs = quill::story_records(&streams.quill, story_index)?;
@@ -947,7 +952,45 @@ pub fn set_story_text_with_fields(
     fields: &[usize],
 ) -> Result<Vec<u8>> {
     check_story(input, story_index)?;
-    keep_formatting(input, story_index, new_text, Some(fields))
+    let fields = Fields {
+        page: fields.to_vec(),
+        data: Vec::new(),
+    };
+    keep_formatting(input, story_index, new_text, Some(&fields))
+}
+
+/// A data field in a story (spec 4T.14): its code `«name»` starts at UTF-16 offset `cp` of the
+/// story's text and is `len` units long; `column` is the 0-based column of the data source it
+/// shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DataFieldAt {
+    pub cp: usize,
+    pub len: usize,
+    pub column: usize,
+}
+
+/// The fields of a story after an edit: page-number fields (offsets of their `#`) or data
+/// fields; a story holds only one kind.
+pub(crate) struct Fields {
+    pub(crate) page: Vec<usize>,
+    pub(crate) data: Vec<DataFieldAt>,
+}
+
+/// [`set_story_text_with_fields`] for a story that holds data fields: `data` lists every data
+/// field of the new text (its `«name»` is part of `new_text`). The story's `TOKN` table is
+/// written for them (created when it had none).
+pub fn set_story_text_with_data_fields(
+    input: &[u8],
+    story_index: usize,
+    new_text: &str,
+    data: &[DataFieldAt],
+) -> Result<Vec<u8>> {
+    check_story(input, story_index)?;
+    let fields = Fields {
+        page: Vec::new(),
+        data: data.to_vec(),
+    };
+    keep_formatting(input, story_index, new_text, Some(&fields))
 }
 
 /// Replace the text of every cell of a table story (spec 4E). `cells` holds one string per
@@ -995,7 +1038,7 @@ fn keep_formatting(
     input: &[u8],
     story_index: usize,
     new_text: &str,
-    fields: Option<&[usize]>,
+    fields: Option<&Fields>,
 ) -> Result<Vec<u8>> {
     let recs = story_records(input, story_index)?;
     if recs.runs.is_empty() || recs.paragraphs.is_empty() {

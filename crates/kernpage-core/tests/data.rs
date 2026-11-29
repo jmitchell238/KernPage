@@ -346,33 +346,140 @@ fn an_unchanged_pub_with_data_saves_as_before_and_reports_nothing() {
     }
 }
 
-#[kernpage_samples::test]
-fn data_changes_in_a_pub_are_reported_not_written() {
-    let (source, mut e, bytes) = open_pub("datamerge/dm-f-kids.pub");
-    let original = e.doc().clone();
-    assert_eq!(bytes.len(), source.build(&original).unwrap().0.len());
-    // Another source: reported.
-    e.execute(Command::ConnectDataSource { source: sample() }).unwrap();
-    let (out, plan) = source.build(e.doc()).unwrap();
-    assert_eq!(plan.unsupported, ["data fields"]);
-    assert_eq!(out, source.build(&original).unwrap().0, "nothing else changed, so the file is the same");
-    e.undo();
-    let (_, plan) = source.build(e.doc()).unwrap();
-    assert!(plan.unsupported.is_empty());
-    // A new field in text: reported.
-    let (source, mut e, _) = open_pub("datamerge/dm-f-kids.pub");
-    let (page, id) = e
-        .doc()
+/// The data fields of a saved file, `(name, column)`, and its source (path, columns).
+fn read_back(bytes: &[u8]) -> (Vec<String>, Option<(String, Vec<String>)>) {
+    let d = pub_format::read_bytes(bytes).unwrap();
+    let names = d
+        .pages
+        .iter()
+        .flat_map(|p| p.shapes.iter())
+        .flat_map(|s| s.paragraphs.iter().flat_map(|p| p.runs.iter()))
+        .filter_map(|r| match &r.field {
+            Some(pub_format::Field::Data(n)) => Some(n.clone()),
+            _ => None,
+        })
+        .collect();
+    (names, d.data_source.map(|s| (s.path, s.columns)))
+}
+
+fn tab_source(path: &str, columns: &[&str]) -> DataSource {
+    let text = format!("{}\nv1\tv2\tv3\tv4\n", columns.join("\t"));
+    let mut s = DataSource::from_table(path, DataFormat::Tab, data::parse_tab(&text));
+    s.columns = columns.iter().map(|c| (*c).to_owned()).collect();
+    s
+}
+
+fn first_text_box(e: &Editor) -> (usize, kernpage_core::ShapeId, Vec<Paragraph>) {
+    e.doc()
         .pages
         .iter()
         .enumerate()
-        .find_map(|(i, p)| p.shapes.iter().find(|s| s.is_text_box() && !s.data_field_names().is_empty()).map(|s| (i, s.id)))
-        .unwrap();
-    let ShapeKind::TextBox { paragraphs } = e.doc().pages[page].shapes.iter().find(|s| s.id == id).unwrap().kind.clone() else {
-        unreachable!()
-    };
+        .find_map(|(i, p)| {
+            p.shapes.iter().find_map(|s| match &s.kind {
+                ShapeKind::TextBox { paragraphs } if !paragraphs.is_empty() => Some((i, s.id, paragraphs.clone())),
+                _ => None,
+            })
+        })
+        .unwrap()
+}
+
+#[kernpage_samples::test]
+fn a_new_source_is_written_and_the_old_fields_follow_the_new_columns() {
+    let (source, mut e, _) = open_pub("datamerge/dm-f-kids.pub");
+    // A tab file where `kids` is the second column (it was the fourth).
+    let new = tab_source("C:/data/kids.txt", &["other", "kids", "x"]);
+    e.execute(Command::ConnectDataSource { source: new }).unwrap();
+    let (out, plan) = source.build(e.doc()).unwrap();
+    assert!(plan.unsupported.is_empty(), "{:?}", plan.unsupported);
+    assert!(plan.data_copy.is_none(), "a tab-separated .txt file is read as it is");
+    let (names, src) = read_back(&out);
+    assert_eq!(names, ["kids"]);
+    let (path, columns) = src.unwrap();
+    assert!(path.ends_with("kids.txt"), "{path}");
+    assert_eq!(columns, ["other", "kids", "x"]);
+    // The field now names column 1 (the table follows the new column list).
+    let f = pub_write::story_records(&out, 0).unwrap();
+    assert_eq!(String::from_utf16_lossy(&f.text), "\u{ab}kids\u{bb}\r");
+    // Undoing the connection brings back what the file had.
+    e.undo();
+    assert!(source.build(e.doc()).unwrap().1.unsupported.is_empty());
+}
+
+#[kernpage_samples::test]
+fn a_csv_source_is_written_as_its_tab_copy() {
+    let (source, mut e, _) = open_pub("datamerge/dm-f-kids.pub");
+    e.execute(Command::ConnectDataSource { source: sample() }).unwrap();
+    let (out, plan) = source.build(e.doc()).unwrap();
+    // `kids` is a column of the CSV source too.
+    assert!(plan.unsupported.is_empty(), "{:?}", plan.unsupported);
+    let copy = plan.data_copy.as_ref().expect("the tab-separated copy");
+    assert!(copy.path.ends_with("lessons.kernpage.txt"), "{}", copy.path);
+    assert_eq!(copy.text, "date_label\tkids\r\nJan 5\tIsaac\r\nJan 12\tGlory\r\nJan 19\tGifts\r\n");
+    let (_, src) = read_back(&out);
+    let (path, columns) = src.unwrap();
+    assert_eq!(path, copy.path);
+    assert_eq!(columns, ["date_label", "kids"]);
+    // The copy is what a second save finds: nothing to write again.
+    let mut source = source;
+    source.mark_saved(out, e.doc(), &plan);
+    let (_, plan2) = source.build(e.doc()).unwrap();
+    assert!(plan2.data_source.is_none() && plan2.data_copy.is_none() && plan2.unsupported.is_empty());
+}
+
+#[kernpage_samples::test]
+fn fields_are_inserted_changed_and_removed_in_a_pub() {
+    let (source, mut e, _) = open_pub("datamerge/dm-f-kids.pub");
+    let (page, id, paragraphs) = first_text_box(&e);
+    // One more field in the same text.
     let new = insert_field(&paragraphs, 0, Field::Data("adults".into()));
     e.execute(Command::SetText { page, id, paragraphs: new }).unwrap();
+    let (out, plan) = source.build(e.doc()).unwrap();
+    assert!(plan.unsupported.is_empty(), "{:?}", plan.unsupported);
+    assert_eq!(read_back(&out).0, ["adults", "kids"]);
+    // And the file opens again with the two fields in the editor.
+    let src2 = pub_format::read_bytes(&out).unwrap();
+    let model = kernpage_core::from_pub_flowed("t.pub", &src2, &pub2pdf::chain_breaks(&src2, &pub2pdf::Options::default()));
+    assert_eq!(model.data_field_names(), ["adults", "kids"]);
+    // A field that names a column the source does not have is reported, not written.
+    let (_, id, paragraphs) = first_text_box(&e);
+    let bad = insert_field(&paragraphs, 0, Field::Data("nope".into()));
+    e.execute(Command::SetText { page, id, paragraphs: bad }).unwrap();
     let (_, plan) = source.build(e.doc()).unwrap();
-    assert_eq!(plan.unsupported, ["data fields"]);
+    assert_eq!(plan.unsupported, ["data fields that name a column the data source does not have"]);
+    // Take every field out: the text stays, the field table goes.
+    e.undo();
+    e.undo();
+    let (_, id, _) = first_text_box(&e);
+    e.execute(Command::SetText { page, id, paragraphs: vec![Paragraph::plain("plain")] }).unwrap();
+    let (out, plan) = source.build(e.doc()).unwrap();
+    assert!(plan.unsupported.is_empty(), "{:?}", plan.unsupported);
+    assert!(read_back(&out).0.is_empty());
+}
+
+#[kernpage_samples::test]
+fn disconnecting_is_reported_and_the_file_keeps_its_source() {
+    let (source, mut e, _) = open_pub("datamerge/dm-2f.pub");
+    e.execute(Command::DisconnectDataSource).unwrap();
+    let (out, plan) = source.build(e.doc()).unwrap();
+    assert_eq!(plan.unsupported, ["disconnecting a data source (the file keeps its source)"]);
+    let (names, src) = read_back(&out);
+    assert!(src.is_some());
+    assert_eq!(names, ["date_label", "lesson_title"]);
+}
+
+#[kernpage_samples::test]
+fn a_source_and_fields_in_a_new_publication_and_a_new_text_box() {
+    // A new publication saved as .pub: the source, a field in a new text box.
+    let mut e = editor();
+    e.execute(Command::ConnectDataSource { source: tab_source("C:/data/p.txt", &["name", "city", "phone"]) }).unwrap();
+    let id = e.doc().pages[0].shapes[0].id;
+    let p = insert_field(&paras(&e), 3, Field::Data("phone".into()));
+    let p = insert_field(&p, 3 + "\u{ab}phone\u{bb}".chars().count() + 4, Field::Data("name".into()));
+    e.execute(Command::SetText { page: 0, id, paragraphs: p }).unwrap();
+    let source = kernpage_core::SaveSource::for_new(e.doc()).unwrap();
+    let (out, plan) = source.build(e.doc()).unwrap();
+    assert!(plan.unsupported.is_empty(), "{:?}", plan.unsupported);
+    let (names, src) = read_back(&out);
+    assert_eq!(names, ["phone", "name"]);
+    assert_eq!(src.unwrap().1, ["name", "city", "phone"]);
 }
