@@ -10,6 +10,7 @@ mod ctx_ribbon;
 mod data_ui;
 mod demo;
 mod feedback;
+mod fields;
 mod fill;
 mod filedialog;
 mod fontmgr;
@@ -201,6 +202,22 @@ fn main() -> eframe::Result {
         attach_parent_console();
         println!("{}", version_line());
         return Ok(());
+    }
+    if std::env::args().nth(1).as_deref() == Some("fields") {
+        attach_parent_console();
+        match fields::parse(std::env::args().skip(2)).and_then(|a| fields::run(&a)) {
+            Ok(text) => {
+                use std::io::Write;
+                let mut out = std::io::stdout();
+                let _ = out.write_all(text.as_bytes());
+                let _ = out.flush();
+                std::process::exit(0);
+            }
+            Err(fill::Failure(code, msg)) => {
+                eprintln!("{msg}");
+                std::process::exit(code);
+            }
+        }
     }
     let mut fill_open = None;
     if std::env::args().nth(1).as_deref() == Some("fill") {

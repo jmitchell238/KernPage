@@ -95,3 +95,28 @@ Sunday School Teacher Schedule,2026-12-06,Dec 6,December,2026-12,Sunday,In the B
 
 A template puts `{{month_label}}` in a group column, `{{date_label}}` and `{{childrens_church}}` in the
 repeat row, and `{{schedule_title}}` in a heading (taken from the first row).
+
+## Listing fields
+
+```
+kernpage.exe fields <template.kern> [--json]
+```
+
+Lists the data fields a template uses, without filling it. Both real field runs (`«name»`) and
+literal `{{name}}` text count, in text boxes, table cells and master pages. Each name appears once,
+in first-seen order (page order, then object order, then text order). No window opens; the console
+handling is the same as for `fill`. Available from **0.3.2**.
+
+With `--json`, one line of UTF-8 on stdout:
+
+```
+{"fields":[{"name":"month_label","inRepeat":false},{"name":"date_label","inRepeat":true}],"repeatRows":1,"groupBy":["month_label"]}
+```
+
+`inRepeat` is true when the name occurs anywhere in a table row marked Repeat Row for Each Data
+Row. `repeatRows` is the number of tables with such a row; `groupBy` lists the group columns those
+tables use. Without `--json`: one line per field (`name`, then a tab and `(repeat)` when
+`inRepeat`), then a summary line such as `2 fields, 1 repeat rows`.
+
+Exit codes: 0 done, 1 bad arguments, 2 template not found, not readable or not a valid `.kern`
+(one line on stderr).

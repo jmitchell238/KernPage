@@ -1657,6 +1657,7 @@ dependencies = [
  "pub2pdf",
  "raw-window-handle",
  "rfd",
+ "serde_json",
  "windows",
  "windows-sys 0.61.2",
  "winresource",
