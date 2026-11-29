@@ -204,7 +204,7 @@ fn version_rules() {
     // A later minor version, unknown optional features and a different generator are fine.
     assert!(read_kern(&file_with_manifest(&manifest_with("1.7", "1.0", "[]", r#"["future-thing"]"#))).is_ok());
     // A later major version, or a file that needs a newer reader, is refused clearly.
-    for (v, min) in [("2.0", "2.0"), ("1.9", "1.5")] {
+    for (v, min) in [("2.0", "2.0"), ("1.9", "1.6")] {
         let err = read_kern(&file_with_manifest(&manifest_with(v, min, "[]", "[]"))).unwrap_err();
         assert!(matches!(err, KernError::TooNew(_)), "{v}/{min}");
         assert!(err.to_string().contains("newer KernPage"));
