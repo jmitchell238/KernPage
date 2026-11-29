@@ -37,6 +37,7 @@ fn para(text: &str, font: &str, size: f32, bold: bool, italic: bool, align: Alig
         spacing: Default::default(),
         list: None,
         indents: Default::default(),
+        tabs: Vec::new(),
         style: Default::default(),
     }
 }
@@ -48,6 +49,7 @@ fn heading(text: &str) -> Paragraph {
         spacing: Default::default(),
         list: None,
         indents: Default::default(),
+        tabs: Vec::new(),
         style: Default::default(),
     }
 }
@@ -76,6 +78,7 @@ pub fn church_bulletin() -> Document {
                 spacing: Default::default(),
                 list: None,
                 indents: Default::default(),
+                tabs: Vec::new(),
                 style: Default::default(),
             },
             para(

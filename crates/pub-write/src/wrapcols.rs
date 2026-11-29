@@ -191,3 +191,125 @@ pub fn set_text_columns(
     }
     Ok(out)
 }
+
+// ---- Text direction (research 2026-11-29) ----
+
+/// Object item 52 of a text box and item 6 of a table cell record: 2 = text rotated 90 degrees.
+const ITEM_TEXT_DIRECTION: u16 = 52;
+const CELL_DIRECTION: u16 = 6;
+const CELL_ROW: u16 = 1;
+const CELL_COLUMN: u16 = 3;
+const TABLE_COLUMNS_ITEM: u16 = 103;
+const TABLE_CELLS_ITEM: u16 = 107;
+const CELL_LIST: u16 = 2;
+
+/// A 4-byte `Contents` item (class 4) holding `v`.
+fn dword_item(id: u16, v: u32) -> Vec<u8> {
+    let mut b = pub_format::items::header(id, 4).to_vec();
+    b.extend_from_slice(&v.to_le_bytes());
+    b
+}
+
+fn direction_item(id: u16, dir: pub_format::TextDirection) -> Option<Vec<u8>> {
+    match dir {
+        pub_format::TextDirection::Horizontal => None,
+        pub_format::TextDirection::Rotate90 => Some(dword_item(id, 2)),
+    }
+}
+
+/// Set the text direction of text box `shape_index` on page `page_index`: item 52 = 2 for
+/// rotated text, no item for horizontal text.
+pub fn set_text_direction(
+    input: &[u8],
+    page_index: usize,
+    shape_index: usize,
+    dir: pub_format::TextDirection,
+) -> Result<Vec<u8>> {
+    let doc = pub_format::read_bytes(input)?;
+    let shape = doc
+        .surface_shapes(page_index)
+        .ok_or(WriteError::NoSuchPage(page_index))?
+        .get(shape_index)
+        .ok_or(WriteError::NoSuchShape {
+            page: page_index,
+            shape: shape_index,
+        })?;
+    let streams = Streams::from_cfb(input)?;
+    let mut cts = Cts::parse(&streams.contents)?;
+    let off = cts.offset(shape.object_number as usize)?;
+    edit_item(&mut cts, off, ITEM_TEXT_DIRECTION, direction_item(ITEM_TEXT_DIRECTION, dir))?;
+    install(input, &cts.finish()?, &streams.escher)
+}
+
+/// Add `delta` to the length field of the block at `off`.
+fn grow_block(cts: &mut Cts, off: usize, delta: isize) -> Result<()> {
+    let len = rd(&cts.blocks, off)? as isize + delta;
+    put(&mut cts.blocks, off, len as u32)
+}
+
+/// Set the text direction of every cell of table object `table` (`dirs` is row-major, one
+/// per cell; missing entries mean horizontal): cell item 6 = 2 for rotated text, absent for
+/// horizontal text. The records of the cell list are in creation order; each names its row
+/// and column.
+pub fn set_table_cell_directions(
+    input: &[u8],
+    table: u32,
+    dirs: &[pub_format::TextDirection],
+) -> Result<Vec<u8>> {
+    let streams = Streams::from_cfb(input)?;
+    let mut cts = Cts::parse(&streams.contents)?;
+    let t = table as usize;
+    let table_off = cts.offset(t)?;
+    let table_items = items_of(&cts.blocks, table_off)?;
+    let table_int = |id: u16| {
+        table_items
+            .iter()
+            .find(|i| i.0 == id)
+            .map(|i| super::group::int_at(&cts.blocks, i.2, i.3 - i.2))
+    };
+    let columns = table_int(TABLE_COLUMNS_ITEM)
+        .ok_or_else(|| WriteError::Shape("the table has no column count".into()))?;
+    let cells_obj = table_int(TABLE_CELLS_ITEM)
+        .ok_or_else(|| WriteError::Shape("the table has no cell object".into()))?;
+    let cells_off = cts.offset(cells_obj)?;
+    let list = items_of(&cts.blocks, cells_off)?
+        .into_iter()
+        .find(|i| i.0 == CELL_LIST)
+        .ok_or_else(|| WriteError::Shape("the cell object has no list".into()))?;
+    let list_at = list.2;
+    let n = items_of(&cts.blocks, list_at)?.len();
+    for k in 0..n {
+        let recs = items_of(&cts.blocks, list_at)?;
+        let rec_at = recs[k].2;
+        let fields = items_of(&cts.blocks, rec_at)?;
+        let int_of = |id: u16| -> usize {
+            fields
+                .iter()
+                .find(|f| f.0 == id)
+                .map_or(0, |f| super::group::int_at(&cts.blocks, f.2, f.3 - f.2))
+        };
+        let slot = int_of(CELL_ROW) * columns + int_of(CELL_COLUMN);
+        let want = direction_item(CELL_DIRECTION, dirs.get(slot).copied().unwrap_or_default());
+        let old = fields.iter().find(|f| f.0 == CELL_DIRECTION).copied();
+        let (at, remove) = match old {
+            Some((_, h, _, e)) => (h, e - h),
+            None => (
+                fields
+                    .iter()
+                    .find(|f| f.0 > CELL_DIRECTION)
+                    .map_or(rec_at + rd(&cts.blocks, rec_at)? as usize, |f| f.1),
+                0,
+            ),
+        };
+        let ins = want.unwrap_or_default();
+        if remove == 0 && ins.is_empty() {
+            continue;
+        }
+        let delta = ins.len() as isize - remove as isize;
+        cts.splice(at, remove, &ins)?;
+        grow_block(&mut cts, rec_at, delta)?;
+        grow_block(&mut cts, list_at, delta)?;
+        grow_block(&mut cts, cells_off, delta)?;
+    }
+    install(input, &cts.finish()?, &streams.escher)
+}

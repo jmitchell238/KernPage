@@ -190,8 +190,8 @@ fn shape_format_greyed_controls_do_nothing() {
     ui.click_tab("Shape Format");
     let off = greyed(&ui);
     // Edit Shape, Change Shape, Edit Text, the style gallery, Shape Effects, Group, Ungroup,
-    // Measurement, and 17 of the 21 Insert Shapes gallery cells.
-    assert_eq!(off.iter().filter(|b| b.label.starts_with("shape_gal:")).count(), 17);
+    // Measurement, and 16 of the 21 Insert Shapes gallery cells.
+    assert_eq!(off.iter().filter(|b| b.label.starts_with("shape_gal:")).count(), 16);
     assert_eq!(off.iter().filter(|b| b.label == "gallery").count(), 1, "the Shape Styles gallery");
     for n in ["Edit Shape", "Change Shape", "Edit Text", "Shape Effects", "Group", "Ungroup", "Measurement"] {
         assert!(off.iter().any(|b| b.label == n), "{n} is in the greyed set");
@@ -638,7 +638,7 @@ fn text_box_greyed_controls_do_nothing() {
     select(&mut ui, A);
     ui.click_tab("Text Box");
     for n in [
-        "Text Fit", "Text Direction", "Hyphen- ation", "Margins", "Break", "Next",
+        "Text Fit", "Hyphen- ation", "Margins", "Break", "Next",
         "Previous", "Text Fill", "Text Outline", "Text Effects", "Drop Cap",
     ] {
         assert!(!on(&ui, n), "{n} is greyed");
@@ -759,12 +759,12 @@ fn table_layout_has_only_rows_columns_arrange_and_size_controls_live() {
     ui.click_tab("Layout");
     for n in [
         "Select", "View Gridlines", "Insert Above", "Insert Below", "Insert Left", "Insert Right",
-        "Merge Cells", "Split Cells...", "Diagonals", "Text Direction", "Hyphen- ation", "Cell Margins",
+        "Merge Cells", "Split Cells...", "Diagonals", "Hyphen- ation", "Cell Margins",
         "Group", "Ungroup",
     ] {
         assert!(!on(&ui, n), "{n} is greyed");
     }
-    for n in ["Delete", "Wrap Text", "Bring Forward", "Send Backward", "Align", "Rotate", "size:Height", "size:Width"] {
+    for n in ["Delete", "Text Direction", "Wrap Text", "Bring Forward", "Send Backward", "Align", "Rotate", "size:Height", "size:Width"] {
         assert!(on(&ui, n), "{n} is live");
     }
     let unnamed = greyed(&ui).iter().filter(|b| b.label.is_empty() && b.tip.is_empty()).count();

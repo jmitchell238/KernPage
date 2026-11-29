@@ -1426,6 +1426,10 @@ pub(crate) fn set_story_lists_based(
                 put_item(&mut items, id, signed_emu_item(id, emu_of(pt)));
             }
         }
+        drop_item(&mut items, pub_format::tabs::PROP_TABS);
+        if let Some(bytes) = pub_format::tabs::encode_tabs(&span.tabs) {
+            put_item(&mut items, pub_format::tabs::PROP_TABS, bytes);
+        }
         let out = join_items(&items);
         Ok(if out == rec { rec.to_vec() } else { out })
     })?;

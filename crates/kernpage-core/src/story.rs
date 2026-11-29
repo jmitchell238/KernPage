@@ -50,6 +50,7 @@ fn make(like: &Paragraph, mut runs: Vec<Run>) -> Paragraph {
         spacing: like.spacing,
         list: like.list.clone(),
         indents: like.indents,
+        tabs: like.tabs.clone(),
         style: like.style,
     }
 }
@@ -535,6 +536,7 @@ mod tests {
             list: None,
             indents: Default::default(),
             style: Default::default(),
+            tabs: Default::default(),
         }
     }
 

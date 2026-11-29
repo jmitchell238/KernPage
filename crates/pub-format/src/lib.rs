@@ -17,9 +17,13 @@ use std::path::Path;
 
 pub use color::{Color, ColorScheme};
 pub use error::PubError;
-pub use escher::{AnchorLocation, ChildInfo, Picture, PictureFormat, ShapeGeometry};
+pub use escher::{
+    AnchorLocation, ChildInfo, Picture, PictureFormat, ShapeGeometry, ADJUST_SCALE, DEFAULT_ADJUST1,
+};
 pub use items::IntSlot;
 pub mod wrap;
+pub mod tabs;
+pub use tabs::{TabAlign, TabLeader, TabStop};
 pub use list::{
     bullet_display_char, is_symbol_font, line_starts, symbol_unicode, list_labels, list_labels_for, number_text, LineStarts, ListInfo,
     ListType, ParaIndents,
@@ -57,6 +61,34 @@ const ITEM_HEIGHT: u16 = 171;
 /// Low byte = wrap type (spec 4K).
 const ITEM_WRAP: u16 = 4;
 const ITEM_WRAP2: u16 = 5;
+/// Object item 52 (a text box) and cell item 6 (a table cell): the text direction, 2 = rotated
+/// 90 degrees; absent = horizontal (research 2026-11-29).
+const ITEM_TEXT_DIRECTION: u16 = 52;
+const CELL_TEXT_DIRECTION: u16 = 6;
+
+/// Which way the lines of text in a text box or table cell run. Publisher offers only these two
+/// (its COM interface refuses every other value). `Rotate90` turns the text clockwise: lines run
+/// top to bottom and the first line is at the right edge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum TextDirection {
+    #[default]
+    Horizontal,
+    Rotate90,
+}
+
+impl TextDirection {
+    pub fn is_horizontal(&self) -> bool {
+        *self == TextDirection::Horizontal
+    }
+
+    fn from_item(v: Option<u64>) -> TextDirection {
+        if v == Some(2) {
+            TextDirection::Rotate90
+        } else {
+            TextDirection::Horizontal
+        }
+    }
+}
 /// Text-box story number and position in its chain of linked boxes (spec 4G).
 const ITEM_CHAIN_STORY: u16 = 39;
 const ITEM_CHAIN_POS: u16 = 40;
@@ -350,6 +382,11 @@ pub struct Shape {
     /// Text-frame margins left, top, right, bottom in EMU (Escher 0x81..0x84, spec 4N.1);
     /// 36,576 (0.04 in) when the shape has none.
     pub inset_emu: [u32; 4],
+    /// Corner adjust value of a rounded rectangle (1/21600 of the shorter side); `None`
+    /// when the file does not store it (then 3600).
+    pub adjust1: Option<u32>,
+    /// Direction of the text (object item 52).
+    pub text_direction: TextDirection,
     /// Text columns (spec 4I); 1 when unknown.
     pub columns: u32,
     /// Gap between columns in EMU (spec 4I).
@@ -522,6 +559,8 @@ pub struct CellProps {
     pub margin_top_emu: u32,
     pub margin_right_emu: u32,
     pub margin_bottom_emu: u32,
+    /// Direction of the cell's text (cell item 6).
+    pub direction: TextDirection,
 }
 
 /// The three raw streams the reader needs, extracted from the compound file.
@@ -739,6 +778,8 @@ pub fn assemble(streams: &Streams) -> Result<Document, PubError> {
             ),
             wrap_dist_emu: es.wrap_dist_emu,
             inset_emu: es.inset_emu,
+            adjust1: es.adjust1,
+            text_direction: TextDirection::from_item(items::find_int(&items, ITEM_TEXT_DIRECTION)),
             columns: es.columns.map_or(1, |c| c.0),
             column_gap_emu: es.columns.map_or(0, |c| c.1),
             story: es.story,
@@ -1031,6 +1072,7 @@ fn cell_props(
                 margin_top_emu: margin(11),
                 margin_right_emu: margin(12),
                 margin_bottom_emu: margin(13),
+                direction: TextDirection::from_item(items::find_int(f, CELL_TEXT_DIRECTION)),
             };
             (p.first_row <= p.last_row
                 && p.last_row < rows

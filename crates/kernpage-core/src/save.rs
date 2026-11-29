@@ -88,6 +88,25 @@ pub struct LookChange {
     pub look: pub_write::ShapeLook,
 }
 
+/// A text box whose text direction changed (research 2026-11-29).
+#[derive(Debug, Clone, PartialEq)]
+pub struct DirectionChange {
+    pub page: usize,
+    pub shape: usize,
+    pub id: ShapeId,
+    pub dir: pub_format::TextDirection,
+}
+
+/// A table of the file (same grid) whose cells' text directions changed: the direction of every
+/// cell, row-major.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CellDirectionChange {
+    pub id: ShapeId,
+    /// The table's `Contents` object number in the source file.
+    pub object: u32,
+    pub dirs: Vec<pub_format::TextDirection>,
+}
+
 /// A shape whose text wrap type changed (spec 4K).
 #[derive(Debug, Clone, PartialEq)]
 pub struct WrapChange {
@@ -211,6 +230,8 @@ pub struct NewTextBox {
     /// Text columns (1 = none) and the gap between them, EMU (spec 4I); written after the box is added.
     pub columns: u32,
     pub column_gap_emu: i64,
+    /// The direction of the box's text (research 2026-11-29); written after the box is added.
+    pub text_direction: pub_format::TextDirection,
 }
 
 /// A plain rectangle, oval or line created since the file was opened (spec 4N). Frame in
@@ -289,6 +310,8 @@ pub struct NewTableObject {
     pub texts: Vec<String>,
     /// The formatted paragraphs of all cells in story order, written after the table is added.
     pub paragraphs: Vec<Paragraph>,
+    /// The text direction of each cell, row-major.
+    pub directions: Vec<pub_format::TextDirection>,
 }
 
 /// A table of the file whose rows or columns changed: it is replaced (deleted and added again
@@ -308,6 +331,8 @@ pub struct TableRebuild {
     pub heights: Vec<u32>,
     pub texts: Vec<String>,
     pub paragraphs: Vec<Paragraph>,
+    /// The text direction of each cell, row-major.
+    pub directions: Vec<pub_format::TextDirection>,
     /// Filled in by [`SaveSource::build`]: the new table's object number.
     pub new_object: Option<u32>,
     /// Filled in by [`SaveSource::build`]: the page's stacking order was put back (the new
@@ -424,6 +449,10 @@ pub struct SavePlan {
     /// Wrap type changes, then column changes; applied after the looks.
     pub wraps: Vec<WrapChange>,
     pub columns: Vec<ColumnChange>,
+    /// Text direction changes of text boxes and of the cells of existing tables; applied
+    /// after the columns.
+    pub directions: Vec<DirectionChange>,
+    pub cell_directions: Vec<CellDirectionChange>,
     pub stories: Vec<StoryChange>,
     pub tables: Vec<TableChange>,
     pub formats: Vec<FormatChange>,
@@ -486,6 +515,8 @@ impl SavePlan {
             && self.looks.is_empty()
             && self.wraps.is_empty()
             && self.columns.is_empty()
+            && self.directions.is_empty()
+            && self.cell_directions.is_empty()
             && self.stories.is_empty()
             && self.tables.is_empty()
             && self.formats.is_empty()
@@ -715,7 +746,7 @@ fn format_spans(
 ) -> FormatSpans {
     let mut out = FormatSpans::default();
     let has_list_state =
-        |p: &Paragraph| p.list.is_some() || p.indents != crate::model::ParaIndents::default();
+        |p: &Paragraph| p.list.is_some() || p.indents != crate::model::ParaIndents::default() || !p.tabs.is_empty();
     let mut pos = 0;
     for (i, (p, &ch)) in paras.iter().zip(changed).enumerate() {
         let runs = crate::text::normalize_runs(&p.runs);
@@ -800,6 +831,7 @@ fn format_spans(
                     end: pos + len + 1,
                     list: p.list.clone(),
                     indents: p.indents,
+                    tabs: p.tabs.clone(),
                 });
             }
         }
@@ -1293,6 +1325,7 @@ impl SaveSource {
                         data_fields: Vec::new(),
                         columns: ns.columns,
                         column_gap_emu: ns.column_gap_emu,
+                        text_direction: ns.text_direction,
                     });
                 }
                 ShapeKind::TextBox { .. } => {
@@ -1996,7 +2029,12 @@ impl SaveSource {
             return Err("new shapes without an outline weight");
         }
         let kind = match s.kind {
-            ShapeKind::Rectangle => K::Rectangle,
+            ShapeKind::Rectangle => match s.corner {
+                Some(c) => K::RoundedRectangle {
+                    adjust: corner_adjust(c),
+                },
+                None => K::Rectangle,
+            },
             ShapeKind::Ellipse => K::Oval,
             _ => K::Line {
                 flip_h: s.flip_h,
@@ -2120,6 +2158,21 @@ impl SaveSource {
                 unsupported.add("wrap type changes");
             }
         }
+        if bs.text_direction != cs.text_direction {
+            if cs.is_text_box()
+                && pub_write::set_text_direction(&self.original, link.page, link.shape, cs.text_direction)
+                    .is_ok()
+            {
+                plan.directions.push(DirectionChange {
+                    page: link.page,
+                    shape: link.shape,
+                    id: cs.id,
+                    dir: cs.text_direction,
+                });
+            } else {
+                unsupported.add("text direction changes");
+            }
+        }
         if bs.columns != cs.columns || bs.column_gap_emu != cs.column_gap_emu {
             let gap = u32::try_from(cs.column_gap_emu).unwrap_or(0);
             if pub_write::set_text_columns(&self.original, link.page, link.shape, cs.columns, gap)
@@ -2154,6 +2207,9 @@ impl SaveSource {
                     }
                 }
             }
+        }
+        if bs.corner != cs.corner && matches!(cs.kind, ShapeKind::Rectangle) {
+            look.corner = Some(cs.corner.map(corner_adjust));
         }
         if bs.rotation_deg != cs.rotation_deg {
             look.rotation_deg = Some(cs.rotation_deg);
@@ -2334,15 +2390,35 @@ impl SaveSource {
             .collect();
         if flags.iter().any(|&c| c) {
             let f = format_spans(&bp, &ap, &flags, &plan.sheet_now);
+            // Only the tab stops of cell paragraphs are written as list items (research
+            // 2026-11-29); cell lists and indents are not saved yet.
+            let tab_lists: Vec<pub_write::ListSpan> =
+                f.lists.iter().filter(|l| !l.tabs.is_empty()).cloned().collect();
             plan.formats.push(FormatChange {
                 story_index,
                 table: Some(id),
                 chars: f.chars,
                 paras: f.paras,
-                lists: Vec::new(),
+                lists: tab_lists,
                 styled: f.styled,
                 bases: f.bases,
             });
+        }
+        let (bd, ad): (Vec<_>, Vec<_>) = (
+            b.iter().map(|c| c.text_direction).collect(),
+            a.iter().map(|c| c.text_direction).collect(),
+        );
+        if bd != ad {
+            let object = object_numbers(&self.original)
+                .and_then(|o| o.get(link.page)?.get(link.shape).copied());
+            match object {
+                Some(object) => plan.cell_directions.push(CellDirectionChange {
+                    id,
+                    object,
+                    dirs: ad,
+                }),
+                None => unsupported.add("text direction changes in table cells"),
+            }
         }
         if bt != at && (crate::data::has_data_fields(&bp) || crate::data::has_data_fields(&ap)) {
             unsupported.add(DATA_FIELDS_IN_TABLES);
@@ -2406,6 +2482,7 @@ impl SaveSource {
             heights: parts.heights,
             texts: parts.texts,
             paragraphs: parts.paragraphs,
+            directions: parts.directions,
             new_object: None,
             order_restored: false,
         });
@@ -2437,6 +2514,12 @@ impl SaveSource {
         for c in &plan.columns {
             let gap = u32::try_from(c.gap_emu).unwrap_or(0);
             bytes = pub_write::set_text_columns(&bytes, c.page, c.shape, c.columns, gap)?;
+        }
+        for d in &plan.directions {
+            bytes = pub_write::set_text_direction(&bytes, d.page, d.shape, d.dir)?;
+        }
+        for d in &plan.cell_directions {
+            bytes = pub_write::set_table_cell_directions(&bytes, d.object, &d.dirs)?;
         }
         for f in &plan.frames {
             let page = doc
@@ -2545,6 +2628,9 @@ impl SaveSource {
                 &r.texts,
             )?;
             bytes = write_table_format(b, new_object, &r.paragraphs)?;
+            if r.directions.iter().any(|d| !d.is_horizontal()) {
+                bytes = pub_write::set_table_cell_directions(&bytes, new_object, &r.directions)?;
+            }
             r.new_object = Some(new_object);
         }
         if !plan.table_rebuilds.is_empty() {
@@ -2611,6 +2697,9 @@ impl SaveSource {
                         &n.texts,
                     )?;
                     bytes = write_table_format(b, object, &n.paragraphs)?;
+                    if n.directions.iter().any(|d| !d.is_horizontal()) {
+                        bytes = pub_write::set_table_cell_directions(&bytes, object, &n.directions)?;
+                    }
                     continue;
                 }
                 NewObject::Picture(n) => {
@@ -2660,6 +2749,14 @@ impl SaveSource {
                     .ok_or_else(|| SaveError::Verify("the new text box is missing".into()))?;
                 let gap = u32::try_from(b.column_gap_emu).unwrap_or(0);
                 bytes = pub_write::set_text_columns(&bytes, b.page_index, shape, b.columns, gap)?;
+            }
+            if !b.text_direction.is_horizontal() {
+                let doc = pf::read_bytes(&bytes).map_err(|e| SaveError::Verify(e.to_string()))?;
+                let shape = doc
+                    .surface_shapes(b.page_index)
+                    .and_then(|p| p.len().checked_sub(1))
+                    .ok_or_else(|| SaveError::Verify("the new text box is missing".into()))?;
+                bytes = pub_write::set_text_direction(&bytes, b.page_index, shape, b.text_direction)?;
             }
             if !b.fields.is_empty()
                 || !b.data_fields.is_empty()
@@ -3218,6 +3315,21 @@ impl SaveSource {
             if let (Some(s), Some(n)) = (baseline_shape_mut(&mut self.baseline, l.id), now) {
                 (s.fill, s.line, s.rotation_deg) = (n.fill, n.line, n.rotation_deg);
                 (s.flip_h, s.flip_v) = (n.flip_h, n.flip_v);
+                s.corner = n.corner;
+            }
+        }
+        for d in &plan.directions {
+            if let Some(s) = baseline_shape_mut(&mut self.baseline, d.id) {
+                s.text_direction = d.dir;
+            }
+        }
+        for d in &plan.cell_directions {
+            if let Some(ShapeKind::Table { cells, .. }) =
+                baseline_shape_mut(&mut self.baseline, d.id).map(|s| &mut s.kind)
+            {
+                for (c, dir) in cells.iter_mut().zip(&d.dirs) {
+                    c.text_direction = *dir;
+                }
             }
         }
         for c in &plan.picture_changes {
@@ -3354,6 +3466,7 @@ struct TableParts {
     heights: Vec<u32>,
     texts: Vec<String>,
     paragraphs: Vec<Paragraph>,
+    directions: Vec<pub_format::TextDirection>,
 }
 
 /// Has a table's grid (row or column count, track sizes or cell count) changed?
@@ -3442,7 +3555,9 @@ fn table_parts(s: &Shape) -> Result<TableParts, &'static str> {
         .collect::<Result<Vec<_>, _>>()?;
     let mut texts = Vec::with_capacity(r * c);
     let mut paragraphs = Vec::new();
+    let mut directions = Vec::with_capacity(r * c);
     for i in 0..r * c {
+        directions.push(cells.get(i).map_or(Default::default(), |c| c.text_direction));
         let cell_paras: Vec<Paragraph> = match cells.get(i) {
             Some(cell) if !cell.paragraphs.is_empty() => cell.paragraphs.clone(),
             _ => vec![Paragraph::plain("")],
@@ -3455,6 +3570,7 @@ fn table_parts(s: &Shape) -> Result<TableParts, &'static str> {
         heights,
         texts,
         paragraphs,
+        directions,
     })
 }
 
@@ -3478,6 +3594,7 @@ fn new_table_object(
         heights: parts.heights,
         texts: parts.texts,
         paragraphs: parts.paragraphs,
+        directions: parts.directions,
     })
 }
 
@@ -3489,7 +3606,10 @@ fn write_table_format(
     object: u32,
     paragraphs: &[Paragraph],
 ) -> Result<Vec<u8>, SaveError> {
-    let flags: Vec<bool> = paragraphs.iter().map(|p| !is_table_plain_para(p)).collect();
+    let flags: Vec<bool> = paragraphs
+        .iter()
+        .map(|p| !is_table_plain_para(p) || !p.tabs.is_empty())
+        .collect();
     if !flags.iter().any(|&f| f) {
         return Ok(bytes);
     }
@@ -3505,7 +3625,13 @@ fn write_table_format(
         .and_then(|n| numbers.iter().position(|&x| x == n))
         .ok_or_else(|| SaveError::Verify("the table has no story".into()))?;
     let f = format_spans(&[], paragraphs, &flags, &[]);
-    Ok(pub_write::set_story_format(&bytes, story_index, &f.chars, &f.paras)?)
+    let bytes = pub_write::set_story_format(&bytes, story_index, &f.chars, &f.paras)?;
+    // Tab stops are written with the paragraph's list items (spec 4R, research 2026-11-29).
+    let lists: Vec<pub_write::ListSpan> = f.lists.into_iter().filter(|l| !l.tabs.is_empty()).collect();
+    if lists.is_empty() {
+        return Ok(bytes);
+    }
+    Ok(pub_write::set_story_lists(&bytes, story_index, &lists)?)
 }
 
 fn picture_kind(f: PictureFormat) -> Option<pub_write::PictureKind> {
@@ -3569,6 +3695,11 @@ fn new_picture(s: &Shape, page_index: usize, seq: usize) -> Result<NewPicture, &
     })
 }
 
+/// The corner adjust value Publisher stores for a corner radius of `c` times the shorter side.
+fn corner_adjust(c: f32) -> u32 {
+    (c.clamp(0.0, 0.5) * pub_format::ADJUST_SCALE as f32).round() as u32
+}
+
 /// A paragraph with no formatting beyond the editor's defaults (what a new box starts with).
 fn is_plain_para(p: &Paragraph) -> bool {
     let d = Run::plain("");
@@ -3577,6 +3708,7 @@ fn is_plain_para(p: &Paragraph) -> bool {
         && p.spacing == ParaSpacing::default()
         && p.list.is_none()
         && p.indents == crate::model::ParaIndents::default()
+        && p.tabs.is_empty()
         && p.runs.iter().all(|r| {
             r.font == d.font
                 && r.size_pt == d.size_pt

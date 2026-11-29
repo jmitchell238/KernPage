@@ -57,6 +57,11 @@ pub enum StyleChange {
     Wrap(crate::model::WrapType),
     /// Text box columns and the gap between them in EMU (text boxes only).
     Columns(u32, i64),
+    /// Rounded corners: `Some(radius)` (times the shorter side, 0 to 0.5) or `None` for square
+    /// corners (rectangles only).
+    Corner(Option<f32>),
+    /// The direction of the text in a text box.
+    Direction(crate::model::TextDirection),
 }
 
 /// How Align / Distribute places objects (Publisher's Arrange > Align menu).
@@ -221,6 +226,13 @@ pub enum Command {
         cell: Option<usize>,
         range: std::ops::Range<usize>,
         change: crate::text::ListChange,
+    },
+    /// The direction of the text in table cells (`cells` are row-major indexes).
+    CellDirection {
+        page: usize,
+        id: ShapeId,
+        cells: Vec<usize>,
+        dir: crate::model::TextDirection,
     },
     /// Fill, outline, rotation or flip of several shapes at once.
     StyleShapes {
@@ -433,6 +445,7 @@ impl Command {
             | Command::FormatParagraphs { page, .. }
             | Command::SpacingParagraphs { page, .. }
             | Command::ListParagraphs { page, .. }
+            | Command::CellDirection { page, .. }
             | Command::ApplyStyle { page, .. }
             | Command::AddStyleFromSelection { page, .. }
             | Command::UpdateStyleFromSelection { page, .. }
@@ -470,6 +483,7 @@ impl Command {
             | Command::FormatParagraphs { page, .. }
             | Command::SpacingParagraphs { page, .. }
             | Command::ListParagraphs { page, .. }
+            | Command::CellDirection { page, .. }
             | Command::ApplyStyle { page, .. }
             | Command::AddStyleFromSelection { page, .. }
             | Command::UpdateStyleFromSelection { page, .. }
@@ -512,6 +526,7 @@ impl Command {
                 crate::text::ListChange::Indents { .. } | crate::text::ListChange::StepIndent(_) => {
                     "Paragraph Indents"
                 },
+                crate::text::ListChange::Tabs(_) => "Tab Stops",
                 _ => "Bullets and Numbering",
             },
             Command::StyleShapes { change, .. } => match change {
@@ -522,6 +537,8 @@ impl Command {
                 StyleChange::FlipHorizontal | StyleChange::FlipVertical => "Flip",
                 StyleChange::Wrap(_) => "Wrap Text",
                 StyleChange::Columns(..) => "Columns",
+                StyleChange::Corner(_) => "Corner Radius",
+                StyleChange::Direction(_) => "Text Direction",
             },
             Command::BringForward { .. } => "Bring Forward",
             Command::SendBackward { .. } => "Send Backward",
@@ -562,6 +579,7 @@ impl Command {
             Command::SetEmbedRows { .. } => "Embed Data Rows",
             Command::ConvertLiteralFields => "Convert {{name}} Text into Fields",
             Command::SetTableRepeat { .. } => "Repeating Table Rows",
+            Command::CellDirection { .. } => "Text Direction",
         }
     }
 }
@@ -1551,6 +1569,16 @@ impl Editor {
                                     s.column_gap_emu = gap.max(0);
                                 }
                             }
+                            StyleChange::Corner(r) => {
+                                if matches!(s.kind, ShapeKind::Rectangle) {
+                                    s.corner = r.map(|v| v.clamp(0.0, 0.5));
+                                }
+                            }
+                            StyleChange::Direction(d) => {
+                                if s.is_text_box() {
+                                    s.text_direction = d;
+                                }
+                            }
                             StyleChange::FlipHorizontal => {
                                 if is_line {
                                     s.flip_h = !s.flip_h;
@@ -1882,6 +1910,19 @@ impl Editor {
                     let paras = paragraphs_mut(&mut s.kind, id, cell)?;
                     crate::text::list_range(paras, range, &change);
                     crate::table::fit_rows(s);
+                    Ok(())
+                })?);
+            }
+            Command::CellDirection { page, id, cells, dir } => {
+                patches.extend(self.modify(page, id, |s| {
+                    let ShapeKind::Table { cells: all, .. } = &mut s.kind else {
+                        return Err(CommandError::NotTable(s.id));
+                    };
+                    for &c in &cells {
+                        all.get_mut(c)
+                            .ok_or(CommandError::NoSuchCell(s.id, c))?
+                            .text_direction = dir;
+                    }
                     Ok(())
                 })?);
             }

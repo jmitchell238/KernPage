@@ -53,7 +53,15 @@ const BOOL_LINE: u32 = 0x08;
 const DEFAULT_LINE_WIDTH_EMU: u32 = 9525;
 /// Shape type values (the shape record's instance field, spec 4D).
 const SHAPE_RECTANGLE: u16 = 1;
+const SHAPE_ROUND_RECT: u16 = 2;
 const SHAPE_ELLIPSE: u16 = 3;
+/// Shape property 0x0147 (first adjust value): the corner radius of a rounded rectangle, in
+/// 1/21600 of the shorter side; absent = 3600 (research 2026-11-29).
+const PROP_ADJUST1: u16 = 0x0147;
+/// The corner adjust value Publisher assumes when the property is absent.
+pub const DEFAULT_ADJUST1: u32 = 3600;
+/// The full scale of an adjust value: 21600 = the whole shorter side.
+pub const ADJUST_SCALE: u32 = 21_600;
 const SHAPE_LINE: u16 = 20;
 /// Rotation: 16.16 fixed-point degrees, clockwise (spec 4H).
 const PROP_ROTATION: u16 = 0x0004;
@@ -75,6 +83,8 @@ const BSE_MIN_LEN: usize = 32;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum ShapeGeometry {
     Rectangle,
+    /// Rounded rectangle (shape type 2); the radius is in [`EscherShape::adjust1`].
+    RoundedRectangle,
     Ellipse,
     Line,
     Other(u16),
@@ -84,6 +94,7 @@ impl ShapeGeometry {
     fn from_type(t: u16) -> Self {
         match t {
             SHAPE_RECTANGLE => ShapeGeometry::Rectangle,
+            SHAPE_ROUND_RECT => ShapeGeometry::RoundedRectangle,
             SHAPE_ELLIPSE => ShapeGeometry::Ellipse,
             SHAPE_LINE => ShapeGeometry::Line,
             other => ShapeGeometry::Other(other),
@@ -165,6 +176,8 @@ pub struct EscherShape {
     /// Text-frame margins left, top, right, bottom in EMU (properties 0x81..0x84);
     /// [`DEFAULT_INSET_EMU`] where absent.
     pub inset_emu: [u32; 4],
+    /// Corner adjust value (property 0x0147) of a rounded rectangle; `None` = not stored.
+    pub adjust1: Option<u32>,
     /// Column count and gap in EMU from the tertiary option record (spec 4I: properties
     /// 0x8C, absent = 1, and 0x8D = 2 x gap); `None` when the shape has no such record.
     pub columns: Option<(u32, u32)>,
@@ -750,6 +763,7 @@ fn walk(
                 _ => None,
             },
             columns: tertiary_columns(&tertiary),
+            adjust1: props.iter().find(|p| p.0 == PROP_ADJUST1).map(|p| p.1),
             inset_emu: PROP_INSET.map(|id| {
                 props
                     .iter()

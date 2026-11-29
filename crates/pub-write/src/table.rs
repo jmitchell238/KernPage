@@ -735,6 +735,7 @@ fn blank_like(src: &[pub_format::Paragraph]) -> Vec<pub_format::Paragraph> {
         spacing: p.spacing,
         list: None,
         indents: Default::default(),
+        tabs: Vec::new(),
         style: p.style,
         continued: false,
     }]
@@ -897,7 +898,7 @@ fn restore_format(bytes: Vec<u8>, object: u32, l: &Layout) -> Result<Vec<u8>> {
             } else if let Some(r) = sp.runs.first() {
                 chars.push(CharSpan { start: pos, end: pos + len, format: char_format(r) });
             }
-            if np.list != sp.list || np.indents != sp.indents {
+            if np.list != sp.list || np.indents != sp.indents || np.tabs != sp.tabs {
                 lists_differ = true;
             }
             lists.push(ListSpan {
@@ -905,6 +906,7 @@ fn restore_format(bytes: Vec<u8>, object: u32, l: &Layout) -> Result<Vec<u8>> {
                 end: pos + len,
                 list: sp.list.clone(),
                 indents: sp.indents,
+                tabs: sp.tabs.clone(),
             });
             paras.push(ParaSpan {
                 start: pos,

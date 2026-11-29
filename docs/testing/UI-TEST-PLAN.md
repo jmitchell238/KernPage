@@ -487,3 +487,11 @@ Priority = where unseen input bugs hurt most (real mouse/keyboard on the editing
 - Fonts installed on the machine: system font scan runs on a thread; tests use egui's bundled fonts, so text metrics differ from the real app (assert on model, not on glyph positions).
 - Canvas underline (pw-enij): unit tests in `render::tests` lay a galley out with egui's bundled fonts and assert the segment sits 0.12 em below the baseline (not at the row bottom, also with extra line spacing), scales with size, follows a raised script run and skips non-underlined text; the on-screen look is not pixel-checked. Text inset (pw-dris): the canvas uses one inset (`INSET_PT`) on all four sides; the model has no per-box margins.
 - Editor rows that stay untested headless (all else in sections 1 to 11 is covered): the drawing of View > Boundaries and Guides and of the colour scheme names and gallery glyphs (painted shapes: only the flag / the gallery size and inertness are asserted); the hover tooltip texts of greyed controls (only their disabled state and inertness are asserted); what Explorer and the PDF viewer do with the file (the request is recorded); how the ribbon looks in the real font (tests use egui's bundled fonts, so the fit tests have the same widths as the app only approximately).
+
+## 13. Poster text (module `poster_text`) 5 tests, all pass
+
+- Tabs dialog: set a right stop at 4 in with a dots leader, OK; one undo step; the stop is on the paragraph.
+- Tabs dialog: opens prefilled; Clear All then Cancel keeps the stops; Clear All then OK removes them.
+- Text Box tab > Text Direction: Rotate all text 90 degrees, back to Horizontal, undo.
+- Table Layout tab > Text Direction turns every cell.
+- Rounded Rectangle tool draws one; Shape Format > Corner radius box and the Rounded corners check box change it.

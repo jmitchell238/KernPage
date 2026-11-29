@@ -40,7 +40,9 @@ pub use table::{
     insert_table_rows, replace_table, NewTable, MAX_CELLS, MIN_COLUMN_EMU, MIN_ROW_EMU,
 };
 pub use textbox::add_text_box;
-pub use wrapcols::{set_shape_wrap, set_text_columns};
+pub use wrapcols::{
+    set_shape_wrap, set_table_cell_directions, set_text_columns, set_text_direction,
+};
 
 use cfb::CompoundFile;
 use pub_format::{IntSlot, PubError, Streams};
@@ -684,6 +686,8 @@ pub struct ListSpan {
     /// residue, spec 4R.1).
     pub list: Option<pub_format::ListInfo>,
     pub indents: pub_format::ParaIndents,
+    /// The paragraph's tab stops (item 0x232); empty removes any it had.
+    pub tabs: Vec<pub_format::TabStop>,
 }
 
 impl ListSpan {
@@ -698,6 +702,7 @@ impl ListSpan {
             end,
             list,
             indents,
+            tabs: Vec::new(),
         }
     }
 }

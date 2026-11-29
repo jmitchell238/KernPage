@@ -240,7 +240,10 @@ impl PageView<'_> {
                     } else {
                         Vec::new()
                     };
-                    if obstacles.is_empty() {
+                    if shape.text_direction == kernpage_core::TextDirection::Rotate90 {
+                        let (r2, t2, ins) = rotated_text_frame(rect, turn, shape_inset_px(shape, self.zoom));
+                        self.draw_text(ctx, r2, paragraphs, Some(t2), Columns::default(), ins);
+                    } else if obstacles.is_empty() {
                         self.draw_text(ctx, rect, paragraphs, turn, cols, shape_inset_px(shape, self.zoom));
                     } else {
                         self.draw_wrapped(rect, paragraphs, &obstacles, shape_inset_px(shape, self.zoom));
@@ -274,6 +277,16 @@ impl PageView<'_> {
             },
             // A group draws nothing; its members draw themselves.
             ShapeKind::Group => {}
+            ShapeKind::Rectangle if shape.corner.is_some() => {
+                let radius = (shape.corner_radius_pt() * f64::from(pt_to_px(1.0, self.zoom) as f32)) as f32;
+                let pts = rounded_points(rect, radius, turn);
+                if let Some(f) = shape.fill {
+                    painter.add(egui::Shape::convex_polygon(pts.clone(), color(f), Stroke::NONE));
+                }
+                if let Some(s) = stroke {
+                    painter.add(egui::Shape::closed_line(pts, s));
+                }
+            }
             ShapeKind::Rectangle => {
                 if let Some(f) = shape.fill {
                     self.fill_rect(turn, rect, color(f));
@@ -376,14 +389,19 @@ impl PageView<'_> {
                         }
                         if let Some(cell) = cells.get(r * cols + c) {
                             let inset = [emu_to_px(cell.margins_emu[0], self.zoom) as f32; 4];
-                            self.draw_text_inset(
-                                ctx,
-                                cell_rect,
-                                &cell.paragraphs,
-                                turn,
-                                Columns::default(),
-                                inset,
-                            );
+                            if cell.text_direction == kernpage_core::TextDirection::Rotate90 && turn.is_none() {
+                                let (r2, t2, ins) = rotated_text_frame(cell_rect, None, inset);
+                                self.draw_text_inset(ctx, r2, &cell.paragraphs, Some(t2), Columns::default(), ins);
+                            } else {
+                                self.draw_text_inset(
+                                    ctx,
+                                    cell_rect,
+                                    &cell.paragraphs,
+                                    turn,
+                                    Columns::default(),
+                                    inset,
+                                );
+                            }
                         }
                     }
                 }
@@ -624,7 +642,6 @@ impl PageView<'_> {
         wrap: f32,
         y: f32,
     ) -> (Vec<(Pos2, Arc<egui::Galley>)>, f32) {
-        let mut row_height = |f: &FontId| painter.fonts_mut(|fv| fv.row_height(f));
         let label_galley = label.map(|text| {
             let (text, font_id, col) = self.label_style(p, text);
             painter.layout_no_wrap(text, font_id, col)
@@ -643,15 +660,10 @@ impl PageView<'_> {
         };
         // The first line, laid out at its own width; a paragraph of more rows is cut after
         // its first row and the rest laid out again at the left indent.
-        let full = painter.layout_job(paragraph_job(
-            self.fonts,
-            p,
-            geom.first_w,
-            self.zoom,
-            &mut row_height,
-        ));
-        let (first, rest) = match full.rows.get(1) {
-            None => (full, None),
+        let k = pt_to_px(1.0, self.zoom) as f32;
+        let (full, full_marks) = self.layout_p(painter, p, geom.first_w, geom.first_x / k, geom.rest_x / k);
+        let (first, rest, first_marks) = match full.rows.get(1) {
+            None => (full, None, full_marks),
             Some(_) => {
                 let n = full.rows[0].char_count_including_newline().0;
                 let mut head = take_chars(p, n);
@@ -661,21 +673,16 @@ impl PageView<'_> {
                         r.text.pop();
                     }
                 }
-                let first = painter.layout_job(paragraph_job(
-                    self.fonts,
-                    &head,
-                    geom.first_w,
-                    self.zoom,
-                    &mut row_height,
-                ));
-                let rest = painter.layout_job(paragraph_job(
-                    self.fonts,
+                let (first, marks) =
+                    self.layout_p(painter, &head, geom.first_w, geom.first_x / k, geom.rest_x / k);
+                let (rest, _) = self.layout_p(
+                    painter,
                     &skip_chars(p, n),
                     geom.rest_w,
-                    self.zoom,
-                    &mut row_height,
-                ));
-                (first, Some(rest))
+                    geom.rest_x / k,
+                    geom.rest_x / k,
+                );
+                (first, Some(rest), marks)
             }
         };
         let first_h = first.size().y;
@@ -685,7 +692,9 @@ impl PageView<'_> {
             let dy = (first_h - g.size().y).max(0.0);
             parts.push((Pos2::new(geom.label_x, y + dy), g));
         }
-        parts.push((Pos2::new(anchor(geom.first_x, geom.first_w), y), first));
+        let first_at = Pos2::new(anchor(geom.first_x, geom.first_w), y);
+        parts.extend(crate::tabtext::leader_galleys(painter, &first, first_at, &first_marks));
+        parts.push((first_at, first));
         let mut h = first_h;
         if let Some(rest) = rest {
             let rest_h = rest.size().y;
@@ -693,6 +702,26 @@ impl PageView<'_> {
             h += rest_h;
         }
         (parts, h)
+    }
+
+    /// One paragraph's galley with its tab stops applied, and the leaders to draw. `origin_pt`
+    /// / `rest_pt` are where the first line / later lines of text start (points from the edge).
+    fn layout_p(
+        &self,
+        painter: &Painter,
+        p: &Paragraph,
+        wrap: f32,
+        origin_pt: f32,
+        rest_pt: f32,
+    ) -> (Arc<egui::Galley>, Vec<crate::tabtext::LeaderMark>) {
+        let mut row_height = |f: &FontId| painter.fonts_mut(|fv| fv.row_height(f));
+        let job = paragraph_job(self.fonts, p, wrap, self.zoom, &mut row_height);
+        let mut width = |f: &FontId, t: &str| {
+            painter.layout_no_wrap(t.to_owned(), f.clone(), Color32::WHITE).size().x
+        };
+        let (job, marks) =
+            crate::tabtext::tabbed_job(job, p, origin_pt, rest_pt, self.zoom, &mut width);
+        (painter.layout_job(job), marks)
     }
 
     /// The text, font and colour a list label of `p` is drawn in: a bullet in its own font
@@ -754,19 +783,12 @@ impl PageView<'_> {
             // Spec 3.6: space before + lines + space after; line height is a multiple of
             // the font's row height or an exact size.
             y += pt_to_px(f64::from(p.spacing.space_before_pt), self.zoom) as f32;
-            let mut row_height = |f: &FontId| clipped.fonts_mut(|fv| fv.row_height(f));
             let h = if is_indented(p) {
                 let (parts, h) = self.indented_galleys(clipped, p, labels[pi].as_deref(), wrap, y);
                 placed.extend(parts);
                 h
             } else {
-                let galley = clipped.layout_job(paragraph_job(
-                    self.fonts,
-                    p,
-                    wrap,
-                    self.zoom,
-                    &mut row_height,
-                ));
+                let (galley, marks) = self.layout_p(clipped, p, wrap, 0.0, 0.0);
                 // The alignment anchor of a galley is the point it is placed at.
                 let x = match p.align {
                     PAlign::Center => wrap / 2.0,
@@ -774,7 +796,11 @@ impl PageView<'_> {
                     _ => 0.0,
                 };
                 let h = galley.size().y;
-                placed.push((Pos2::new(x, y), galley));
+                let at = Pos2::new(x, y);
+                for (pos, g) in crate::tabtext::leader_galleys(clipped, &galley, at, &marks) {
+                    placed.push((pos, g));
+                }
+                placed.push((at, galley));
                 h
             };
             y += h + pt_to_px(f64::from(p.spacing.space_after_pt), self.zoom) as f32;
@@ -926,9 +952,9 @@ fn skip_chars(p: &Paragraph, mut n: usize) -> Paragraph {
 
 /// A rotation of a drawn shape about its centre, in screen space (angle clockwise, radians).
 #[derive(Clone, Copy)]
-struct Turn {
-    centre: Pos2,
-    angle: f32,
+pub struct Turn {
+    pub centre: Pos2,
+    pub angle: f32,
 }
 
 impl Turn {
@@ -961,6 +987,37 @@ impl Default for Columns {
     fn default() -> Self {
         Columns { count: 1, gap: 0.0 }
     }
+}
+
+/// The frame text of a box turned 90 degrees clockwise is laid out in: the box's rectangle
+/// with width and height swapped about its centre, turned a quarter more than the box, and
+/// the box's insets going round with it (the box's top inset becomes the layout's left).
+pub fn rotated_text_frame(rect: egui::Rect, turn: Option<Turn>, inset: [f32; 4]) -> (egui::Rect, Turn, [f32; 4]) {
+    let c = rect.center();
+    let r2 = egui::Rect::from_center_size(c, Vec2::new(rect.height(), rect.width()));
+    let angle = turn.map_or(0.0, |t| t.angle) + std::f32::consts::FRAC_PI_2;
+    (r2, Turn { centre: c, angle }, [inset[1], inset[2], inset[3], inset[0]])
+}
+
+/// The outline of `rect` with corners of `radius` pixels, turned.
+pub fn rounded_points(rect: egui::Rect, radius: f32, turn: Option<Turn>) -> Vec<Pos2> {
+    const STEPS: usize = 12;
+    let r = radius.clamp(0.0, rect.width().min(rect.height()) / 2.0);
+    let corners = [
+        (Pos2::new(rect.max.x - r, rect.min.y + r), -std::f32::consts::FRAC_PI_2),
+        (Pos2::new(rect.max.x - r, rect.max.y - r), 0.0),
+        (Pos2::new(rect.min.x + r, rect.max.y - r), std::f32::consts::FRAC_PI_2),
+        (Pos2::new(rect.min.x + r, rect.min.y + r), std::f32::consts::PI),
+    ];
+    let mut pts = Vec::new();
+    for (c, a0) in corners {
+        for i in 0..=STEPS {
+            let a = a0 + std::f32::consts::FRAC_PI_2 * i as f32 / STEPS as f32;
+            let p = c + Vec2::new(r * a.cos(), r * a.sin());
+            pts.push(turn.map_or(p, |t| t.pt(p)));
+        }
+    }
+    pts
 }
 
 /// Points around an ellipse inscribed in `rect`, turned.

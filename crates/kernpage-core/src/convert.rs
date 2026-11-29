@@ -54,6 +54,7 @@ pub(crate) fn paragraph(p: &pf::Paragraph, sch: Option<&pf::ColorScheme>) -> Par
         spacing: p.spacing,
         list: p.list.clone(),
         indents: p.indents,
+        tabs: p.tabs.clone(),
         style: p.style,
     }
 }
@@ -92,6 +93,7 @@ fn slice_paragraph(p: &pf::Paragraph, from: usize, to: usize) -> pf::Paragraph {
         spacing: p.spacing,
         list: p.list.clone(),
         indents: p.indents,
+        tabs: p.tabs.clone(),
         style: p.style,
         continued: false,
     }
@@ -168,6 +170,7 @@ fn shape_with(
                         i64::from(p.margin_bottom_emu),
                     ];
                     cell.merged = p.first_row != p.last_row || p.first_column != p.last_column;
+                    cell.text_direction = p.direction;
                 }
                 cell
             })
@@ -191,6 +194,8 @@ fn shape_with(
             Some(pf::ShapeGeometry::Line) => ShapeKind::Line,
             // UNCONFIRMED: text inside an ellipse is dropped.
             Some(pf::ShapeGeometry::Ellipse) => ShapeKind::Ellipse,
+            // A rounded rectangle is a rectangle with a corner radius (research 2026-11-29).
+            Some(pf::ShapeGeometry::RoundedRectangle) => ShapeKind::Rectangle,
             _ if !paragraphs.is_empty() => ShapeKind::TextBox { paragraphs },
             _ if fill.is_some() || line.is_some() => ShapeKind::Rectangle,
             _ => ShapeKind::TextBox {
@@ -198,6 +203,9 @@ fn shape_with(
             },
         }
     };
+    let corner = (s.geometry == Some(pf::ShapeGeometry::RoundedRectangle)).then(|| {
+        s.adjust1.unwrap_or(pf::DEFAULT_ADJUST1) as f32 / pf::ADJUST_SCALE as f32
+    });
     Shape {
         id: 0,
         rect,
@@ -213,6 +221,8 @@ fn shape_with(
         wrap_dist_emu: s.wrap_dist_emu.map(i64::from),
         inset_emu: s.inset_emu.map(i64::from),
         group: None,
+        corner,
+        text_direction: s.text_direction,
     }
 }
 

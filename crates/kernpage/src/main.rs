@@ -29,6 +29,8 @@ mod printing;
 mod recent;
 mod search;
 mod render;
+mod tabs_ui;
+mod tabtext;
 mod ribbon;
 mod ribbon_fit;
 mod status;
@@ -47,7 +49,7 @@ use app::{App, Options};
 use std::path::PathBuf;
 
 const USAGE: &str =
-    "Usage: kernpage [file.pub] [--screenshot out.png] [--open file.pub] [--page N] [--tab name] [--file-screen home|new|open|info|saveas|print|share|export|about|feedback|options] [--edit-cell shape-index,cell] [--edit-text shape-index[,start-end]] [--spacing-dialog] [--preview-data] [--dialog page-setup|custom-margins|manage-styles|data-list|style|style:<name>] [--menu wrap|columns|margins|orientation|size|styles|insert-field|finish] [--select i,j,...] [--window-size WxH] [--scale F] [--open-group name] [--print-layout one|copies|pages|booklet] [--print-sheet N] [--theme light|dark|system] [--accent teal|blue|purple|graphite|orange] [--demo] [--master]";
+    "Usage: kernpage [file.pub] [--screenshot out.png] [--open file.pub] [--page N] [--tab name] [--file-screen home|new|open|info|saveas|print|share|export|about|feedback|options] [--edit-cell shape-index,cell] [--edit-text shape-index[,start-end]] [--spacing-dialog] [--preview-data] [--dialog page-setup|custom-margins|manage-styles|data-list|tabs|style|style:<name>] [--menu wrap|columns|margins|orientation|size|styles|insert-field|finish] [--select i,j,...] [--window-size WxH] [--scale F] [--open-group name] [--print-layout one|copies|pages|booklet] [--print-sheet N] [--theme light|dark|system] [--accent teal|blue|purple|graphite|orange] [--demo] [--master]";
 
 fn parse_args() -> Result<Options, String> {
     let mut opts = Options::default();
@@ -90,11 +92,11 @@ fn parse_args() -> Result<Options, String> {
             "--preview-data" => opts.preview_data = true,
             "--dialog" => {
                 let v = value("--dialog")?;
-                if !matches!(v.as_str(), "page-setup" | "custom-margins" | "manage-styles" | "data-list")
+                if !matches!(v.as_str(), "page-setup" | "custom-margins" | "manage-styles" | "data-list" | "tabs")
                     && !v.starts_with("style")
                 {
                     return Err(format!(
-                        "--dialog needs page-setup, custom-margins, manage-styles, style or style:<name>, got {v:?}"
+                        "--dialog needs page-setup, custom-margins, manage-styles, tabs, style or style:<name>, got {v:?}"
                     ));
                 }
                 opts.dialog = Some(v);

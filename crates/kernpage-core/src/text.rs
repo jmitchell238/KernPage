@@ -120,6 +120,7 @@ pub fn canonical(paragraphs: &[Paragraph]) -> Vec<Paragraph> {
             spacing: p.spacing,
             list: p.list.clone(),
             indents: p.indents,
+            tabs: p.tabs.clone(),
             style: p.style,
         })
         .collect()
@@ -327,6 +328,8 @@ pub enum ListChange {
         first_line_pt: Option<f32>,
         right_pt: Option<f32>,
     },
+    /// The paragraphs' tab stops, replacing the ones they have (empty = the default stops).
+    Tabs(Vec<crate::model::TabStop>),
 }
 
 /// Apply `change` to every paragraph touched by `range`. Returns whether anything changed.
@@ -337,8 +340,9 @@ pub fn list_range(paragraphs: &mut [Paragraph], range: Range<usize>, change: &Li
         if !touches(&range, ps, pe) {
             continue;
         }
-        let (old_list, old_indents) = (p.list.clone(), p.indents);
+        let (old_list, old_indents, old_tabs) = (p.list.clone(), p.indents, p.tabs.clone());
         match change {
+            ListChange::Tabs(stops) => p.tabs = pub_format::tabs::normalized(stops),
             ListChange::Set(info) => {
                 p.indents = ParaIndents {
                     right_pt: p.indents.right_pt,
@@ -404,7 +408,7 @@ pub fn list_range(paragraphs: &mut [Paragraph], range: Range<usize>, change: &Li
                 }
             }
         }
-        any |= p.list != old_list || p.indents != old_indents;
+        any |= p.list != old_list || p.indents != old_indents || p.tabs != old_tabs;
     }
     any
 }
@@ -413,6 +417,23 @@ pub fn list_range(paragraphs: &mut [Paragraph], range: Range<usize>, change: &Li
 /// for paragraphs not in a list.
 pub fn list_labels(paragraphs: &[Paragraph]) -> Vec<Option<String>> {
     pub_format::list_labels_for(paragraphs.iter().map(|p| (p.list.as_ref(), false)))
+}
+
+/// The tab stops shared by every paragraph `range` touches; `None` where they differ.
+pub fn selection_tabs(paragraphs: &[Paragraph], range: Range<usize>) -> Option<Vec<crate::model::TabStop>> {
+    let spans = para_spans(paragraphs);
+    let mut found: Option<&Vec<crate::model::TabStop>> = None;
+    for (p, &(ps, pe)) in paragraphs.iter().zip(&spans) {
+        if !touches(&range, ps, pe) {
+            continue;
+        }
+        match found {
+            None => found = Some(&p.tabs),
+            Some(f) if *f != p.tabs => return None,
+            _ => {}
+        }
+    }
+    found.cloned()
 }
 
 /// The list and indents shared by every paragraph `range` touches; `None` where they differ.
@@ -590,6 +611,7 @@ fn rebuild_with_info(old: &[Paragraph], new_text: &str) -> (Vec<Paragraph>, (usi
                         spacing: p.spacing,
                         list: p.list.clone(),
                         indents: p.indents,
+                        tabs: p.tabs.clone(),
                         style: p.style,
                     },
                 )];
@@ -706,6 +728,7 @@ fn rebuild_middle(old: &[Paragraph], new_lines: &[&str]) -> Vec<Paragraph> {
             spacing: src.spacing,
             list: src.list.clone(),
             indents: src.indents,
+            tabs: src.tabs.clone(),
             style: src.style,
         });
         at += n + 1;
@@ -728,6 +751,7 @@ mod tests {
             list: None,
             indents: Default::default(),
             style: Default::default(),
+            tabs: Default::default(),
         }
     }
 
@@ -780,6 +804,7 @@ mod tests {
                 list: None,
                 indents: Default::default(),
                 style: Default::default(),
+                tabs: Default::default(),
             },
             Paragraph::plain("Second"),
         ]
@@ -855,6 +880,7 @@ mod tests {
             list: None,
             indents: Default::default(),
             style: Default::default(),
+            tabs: Default::default(),
         };
         let b = Paragraph::plain("abcd");
         assert_ne!(a, b);

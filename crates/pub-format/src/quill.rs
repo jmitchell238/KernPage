@@ -142,6 +142,8 @@ pub struct Paragraph {
     /// `Some` exactly when the paragraph has the list descriptor `0x257`.
     pub list: Option<ListInfo>,
     pub indents: ParaIndents,
+    /// Tab stops (item 0x232); empty = the default grid.
+    pub tabs: Vec<crate::tabs::TabStop>,
     /// The index of the paragraph's named style in [`Quill::styles`]; 0 = Normal.
     pub style: u32,
     /// Never set by the reader. Set by the editor's PDF export for the piece after a line
@@ -395,6 +397,7 @@ pub fn read(data: &[u8]) -> Result<Quill, PubError> {
     let mut aligns = vec![Alignment::Left; text.len()];
     let mut spacings = vec![ParaSpacing::default(); text.len()];
     let mut lists = vec![(None, ParaIndents::default()); text.len()];
+    let mut tabs_at: Vec<Vec<crate::tabs::TabStop>> = vec![Vec::new(); text.len()];
     let mut style_at = vec![0u32; text.len()];
     let mut next_run = text_chunk.offset;
     for c in all(b"FDPP") {
@@ -408,6 +411,10 @@ pub fn read(data: &[u8]) -> Result<Quill, PubError> {
             aligns[from..to].fill(alignment_over(&record, sf.align));
             spacings[from..to].fill(spacing_over(&record, sf.spacing));
             lists[from..to].fill(list_and_indents_over(&record, &fonts, &(sf.list.clone(), sf.indents)));
+            let tabs = crate::tabs::read_tabs(&record);
+            if !tabs.is_empty() {
+                tabs_at[from..to].fill(tabs);
+            }
         }
     }
     let mut fmts: Vec<CharFmt> = style_at.iter().map(|&k| style_fmt(k).c).collect();
@@ -478,6 +485,7 @@ pub fn read(data: &[u8]) -> Result<Quill, PubError> {
             &aligns[start..end],
             &spacings[start..end],
             &lists[start..end],
+            &tabs_at[start..end],
             &style_at[start..end],
             &fonts,
             &palette,
@@ -929,6 +937,7 @@ fn paragraphs(
     aligns: &[Alignment],
     spacings: &[ParaSpacing],
     lists: &[(Option<ListInfo>, ParaIndents)],
+    tabs_at: &[Vec<crate::tabs::TabStop>],
     style_at: &[u32],
     fonts: &[String],
     palette: &[Color],
@@ -975,6 +984,7 @@ fn paragraphs(
             spacing: spacings[start],
             list: lists[start].0.clone(),
             indents: lists[start].1,
+            tabs: tabs_at[start].clone(),
             style: style_at[start],
             continued: false,
         });
