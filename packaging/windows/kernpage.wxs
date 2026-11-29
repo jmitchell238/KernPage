@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- KernPage MSI (WiX 5). Build with package.ps1, which supplies the variables
-     Version, ExePath, LauncherExePath, IconPath, DocIconPath, LicenseRtf, NoticesDir and FontsDir, plus BannerBmp, DialogBmp and
+     Version, ExePath, LauncherExePath, IconPath, DocIconPath, LicenseRtf, NoticesDir, FontsDir and OpenFontsDir, plus BannerBmp, DialogBmp and
      CustomArt when built with -CustomArt.
      The UpgradeCode below identifies this product family forever: never change it. -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
@@ -108,6 +108,9 @@
       <ComponentRef Id="DesktopShortcutLauncher" />
       <ComponentGroupRef Id="Notices" />
       <ComponentGroupRef Id="FallbackFont" />
+      <ComponentGroupRef Id="BundledFontLilitaOne" />
+      <ComponentGroupRef Id="BundledFontFredoka" />
+      <ComponentGroupRef Id="BundledFontCaprasimo" />
     </Feature>
   </Package>
 
@@ -216,6 +219,20 @@
     <ComponentGroup Id="FallbackFont" Directory="INSTALLFOLDER" Subdirectory="fonts">
       <Files Include="$(var.FontsDir)\NotoSans-Regular.ttf" />
       <Files Include="$(var.FontsDir)\OFL.txt" />
+    </ComponentGroup>
+
+    <!-- Lilita One, Fredoka and Caprasimo (SIL OFL 1.1), unmodified, each with its OFL.txt, in
+         INSTALLFOLDER\fonts\<family> next to kernpage.exe, so schedule templates that use them look right on
+         any PC. KernPage reads them from there (pub2pdf::bundled_font_dirs); they are NOT installed into
+         Windows. -->
+    <ComponentGroup Id="BundledFontLilitaOne" Directory="INSTALLFOLDER" Subdirectory="fonts\lilita-one">
+      <Files Include="$(var.OpenFontsDir)\lilita-one\*" />
+    </ComponentGroup>
+    <ComponentGroup Id="BundledFontFredoka" Directory="INSTALLFOLDER" Subdirectory="fonts\fredoka">
+      <Files Include="$(var.OpenFontsDir)\fredoka\*" />
+    </ComponentGroup>
+    <ComponentGroup Id="BundledFontCaprasimo" Directory="INSTALLFOLDER" Subdirectory="fonts\caprasimo">
+      <Files Include="$(var.OpenFontsDir)\caprasimo\*" />
     </ComponentGroup>
   </Fragment>
 </Wix>

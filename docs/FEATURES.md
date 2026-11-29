@@ -261,7 +261,7 @@ Status is judged from the code and the ROADMAP. A row is ✅ only when all of it
 | TXT-UNDERLINE | Underline with 18 styles | Underline with 18 styles *Note: Single underline only; the other styles are not done.* | ✅ | ✅ | 🟡 | 🟡 | pw-4m4 |
 | TXT-STRIKE | Strikethrough | Strikethrough | 🔬 | 🔬 | ⬜ | 🔬 | pw-h9y |
 | TXT-SCRIPT | Superscript and subscript | Superscript and subscript *Note: Read, write, draw (canvas and PDF) and Home buttons done and tested; saved files not yet opened in real Publisher; no Font dialog yet; draw offsets are measured approximations.* | 🟡 | 🟡 | 🟡 | 🟡 | pw-df5 |
-| TXT-CASE | All caps and small caps | All caps and small caps | 🔬 | 🔬 | ⬜ | 🔬 | pw-8po |
+| TXT-CASE | All caps and small caps | All caps and small caps *Note: Home > Font Effects (capitals) menu: No Caps, All Caps, Small Caps (exclusive); stored text unchanged; drawn in the editor, PDF export and printing, data fields included; saved to .pub (character items 0x213 / 0x214) and .kern (1.6, feature `caps`). Not in named text styles. Small capitals are drawn at 0.8 of the size (estimate).* | ✅ | ✅ | ✅ | ✅ | pw-8po |
 | TXT-EFFECTS-LEGACY | Outline, shadow, emboss, engrave | Outline, shadow, emboss, engrave | 🔬 | 🔬 | ⬜ | 🔬 | pw-e56 |
 | TXT-COLOR | Text colour | Text colour (scheme, RGB, CMYK, spot) | ✅ | ✅ | ✅ | ✅ | — |
 | TXT-TRACKING | Character spacing presets and custom | Character spacing presets and custom | 🔬 | 🔬 | ⬜ | 🔬 | pw-piy |
@@ -337,7 +337,7 @@ Status is judged from the code and the ROADMAP. A row is ✅ only when all of it
 | TB-MARGINS | Internal margins | Internal margins | 🔬 | 🔬 | ⬜ | 🔬 | pw-ws9v |
 | TB-COLUMNS | Columns with spacing | Columns with spacing | ✅ | ✅ | ✅ | ✅ | — |
 | TB-VALIGN | Vertical alignment | Vertical alignment | 🔬 | 🔬 | ⬜ | 🔬 | pw-vghm |
-| TB-ORIENT | Text direction | Text direction (horizontal, vertical, right to left) *Note: Horizontal and rotated 90 degrees, for a text box and for table cells (Text Box tab and Table Layout tab > Text Direction); saved to .pub and .kern (1.5); drawn in the PDF export and printing.* | ✅ | ✅ | ✅ | 🟡 | pw-xg60 |
+| TB-ORIENT | Text direction | Text direction (horizontal, vertical, right to left) *Note: Horizontal, rotated 90 degrees and rotated 270 degrees (a KernPage extension: Publisher cannot store it), for a text box and for table cells (Text Box tab and Table Layout tab > Text Direction); 90 saved to .pub and .kern (1.5), 270 only in .kern (1.6; a .pub gets horizontal text); drawn in the PDF export and printing.* | ✅ | ✅ | ✅ | 🟡 | pw-xg60 |
 | TB-AUTOFIT | Shrink on overflow, best fit, grow to fit | Shrink on overflow, best fit, grow to fit | 🔬 | 🔬 | ⬜ | 🔬 | pw-azu3 |
 | TB-LINK | Create link to next text box | Create link to next text box *Note: Linked boxes display and flow; creating and breaking links not yet.* | ✅ | 🔬 | ⬜ | 🟡 | pw-g0cd |
 | TB-UNLINK | Break forward link | Break forward link | 🔬 | 🔬 | ⬜ | 🔬 | pw-v23b |

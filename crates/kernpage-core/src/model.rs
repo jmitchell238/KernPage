@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 pub use pub_format::{
-    Field, LineSpacing, ListInfo, ListType, NumberFormat, ParaIndents, ParaSpacing, Section, TabAlign,
+    Caps, Field, LineSpacing, ListInfo, ListType, NumberFormat, ParaIndents, ParaSpacing, Section, TabAlign,
     TabLeader, TabStop, TextDirection, WrapType,
 };
 
@@ -56,6 +56,10 @@ pub struct Run {
     /// Superscript / subscript (old AutoRecover snapshots have none).
     #[serde(default)]
     pub script: Script,
+    /// All Caps / Small Caps: the text is shown in capitals, the stored text is unchanged
+    /// (`.kern` writes it only when set, feature `caps`).
+    #[serde(default)]
+    pub caps: Caps,
     pub color: Rgb,
     /// Set on the one-character run of a page-number field (spec 4T.3): the text stays `#`
     /// and is drawn as the number of the page being shown. A data field's run holds its code,
@@ -77,6 +81,8 @@ struct RunRepr {
     underline: bool,
     #[serde(default)]
     script: Script,
+    #[serde(default, skip_serializing_if = "caps_is_none")]
+    caps: Caps,
     color: Rgb,
     #[serde(default)]
     field: Option<Field>,
@@ -98,6 +104,7 @@ impl From<Run> for RunRepr {
             italic: r.italic,
             underline: r.underline,
             script: r.script,
+            caps: r.caps,
             color: r.color,
             field,
             data_field,
@@ -115,12 +122,54 @@ impl From<RunRepr> for Run {
             italic: r.italic,
             underline: r.underline,
             script: r.script,
+            caps: r.caps,
             color: r.color,
             field: match r.data_field {
                 Some(name) => Some(Field::Data(name)),
                 None => r.field,
             },
         }
+    }
+}
+
+fn caps_is_none(c: &Caps) -> bool {
+    *c == Caps::None
+}
+
+/// The text a run shows: its stored text, in capitals for All Caps and Small Caps (small caps
+/// are drawn as capitals at 0.8 of the size for the letters that were lower case; see
+/// [`Run::display_segments`]). One character stays one character ([`Caps::shown`]).
+pub fn caps_text(text: &str, caps: Caps) -> String {
+    text.chars().map(|c| caps.shown(c)).collect()
+}
+
+/// Size factor of the capitals that stand in for lower-case letters in Small Caps.
+pub const SMALL_CAPS_FACTOR: f32 = 0.8;
+
+impl Run {
+    /// The text as shown for this run: capitals under All Caps; under Small Caps every
+    /// character is a capital too (the lower-case ones are drawn smaller, see
+    /// [`Run::display_segments`]).
+    pub fn shown_text(&self) -> String {
+        caps_text(&self.text, self.caps)
+    }
+
+    /// The shown text split into stretches of one size factor: `(text, factor)`. Only Small
+    /// Caps has factors other than 1: letters that were lower case get [`SMALL_CAPS_FACTOR`].
+    pub fn display_segments(&self) -> Vec<(String, f32)> {
+        if self.caps != Caps::Small {
+            return vec![(caps_text(&self.text, self.caps), 1.0)];
+        }
+        let mut out: Vec<(String, f32)> = Vec::new();
+        for ch in self.text.chars() {
+            let f = if ch.is_lowercase() { SMALL_CAPS_FACTOR } else { 1.0 };
+            let up = Caps::Small.shown(ch);
+            match out.last_mut() {
+                Some((s, lf)) if (*lf - f).abs() < f32::EPSILON => s.push(up),
+                _ => out.push((up.to_string(), f)),
+            }
+        }
+        out
     }
 }
 
@@ -162,6 +211,7 @@ impl Run {
             italic: false,
             underline: false,
             script: Script::Normal,
+            caps: Caps::None,
             color: Rgb::BLACK,
             field: None,
         }

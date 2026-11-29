@@ -25,6 +25,8 @@ const PROP_ITALIC: u16 = 0x203;
 const PROP_SIZE: u16 = 0x20C;
 const PROP_SCRIPT: u16 = 0x20F;
 const PROP_UNDERLINE: u16 = 0x21E;
+const PROP_SMALL_CAPS: u16 = 0x213;
+const PROP_ALL_CAPS: u16 = 0x214;
 const PROP_FONT: u16 = 0x224;
 const PROP_COLOR: u16 = 0x244;
 /// Paragraph property id of alignment (spec 3.6).
@@ -64,6 +66,32 @@ pub enum Script {
     Subscript,
 }
 
+/// Capital-letter effect of a run (character items 0x213 small caps, 0x214 all caps; research
+/// 2026-11-29: Publisher keeps the two exclusive). The stored text is unchanged.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Caps {
+    #[default]
+    None,
+    All,
+    Small,
+}
+
+impl Caps {
+    /// The character as shown: its capital under All Caps and Small Caps. One character always
+    /// maps to one character (a capital that would take two, like the one for the German sharp s, is not
+    /// used), so positions in the stored text stay positions in the shown text.
+    pub fn shown(self, ch: char) -> char {
+        if self == Caps::None {
+            return ch;
+        }
+        let mut up = ch.to_uppercase();
+        match (up.next(), up.next()) {
+            (Some(c), None) => c,
+            _ => ch,
+        }
+    }
+}
+
 /// A stretch of story text with uniform character formatting. Paragraph breaks stay as `\r`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct TextRun {
@@ -76,6 +104,7 @@ pub struct TextRun {
     pub font: String,
     pub underline: bool,
     pub script: Script,
+    pub caps: Caps,
     /// Text colour from the `PL` colour list (spec 3.5, 3.8); `None` = default (black).
     pub color: Option<Color>,
     /// Set on a one-character run that is a field (spec 4T.3): its text is a literal `#`,
@@ -237,6 +266,7 @@ struct CharFmt {
     font: usize,
     underline: bool,
     script: Script,
+    caps: Caps,
     /// Index into the `PL` colour list.
     color: Option<usize>,
     /// The unit is a `TOKN` page-number field (spec 4T.3).
@@ -254,6 +284,7 @@ impl Default for CharFmt {
             font: 0,
             underline: false,
             script: Script::Normal,
+            caps: Caps::None,
             color: None,
             field: false,
             data: 0,
@@ -789,6 +820,15 @@ fn char_fmt_over(record: &[Item], base: CharFmt) -> CharFmt {
             Some(_) => Script::Normal,
             None => base.script,
         },
+        caps: if items::find(record, PROP_ALL_CAPS).is_some_and(|i| i.class == 1) {
+            Caps::All
+        } else if items::find(record, PROP_SMALL_CAPS).is_some_and(|i| i.class == 1) {
+            Caps::Small
+        } else if items::find(record, PROP_ALL_CAPS).is_some() || items::find(record, PROP_SMALL_CAPS).is_some() {
+            Caps::None
+        } else {
+            base.caps
+        },
         color: inner_int(record, PROP_COLOR, 0x200).map_or(base.color, |v| Some(v as usize)),
         field: false,
         data: 0,
@@ -966,6 +1006,7 @@ fn paragraphs(
                 font: fonts.get(f.font).cloned().unwrap_or_default(),
                 underline: f.underline,
                 script: f.script,
+                caps: f.caps,
                 color: f.color.and_then(|i| palette.get(i).copied()),
                 field: if f.field {
                     Some(Field::PageNumber)

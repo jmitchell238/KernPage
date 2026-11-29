@@ -310,7 +310,29 @@ impl App {
                     {
                         self.toggle_script(&ctx, Script::Superscript);
                     }
-                    soon_dd(ui, Icon::Case, "", false);
+                    // Capitals as a font effect: the stored text does not change.
+                    let resp = Btn::small(Icon::Case, "")
+                        .enabled(can_char)
+                        .dropdown()
+                        .tip("Font Effects (capitals)")
+                        .show(ui);
+                    let mut chosen = None;
+                    Popup::menu(&resp).show(|ui| {
+                        ui.set_min_width(120.0);
+                        for (label, c) in [
+                            ("No Caps", kernpage_core::Caps::None),
+                            ("All Caps", kernpage_core::Caps::All),
+                            ("Small Caps", kernpage_core::Caps::Small),
+                        ] {
+                            if ui.selectable_label(fmt.caps == Some(c), label).clicked() {
+                                chosen = Some(c);
+                                ui.close();
+                            }
+                        }
+                    });
+                    if let Some(c) = chosen {
+                        self.format_chars(&ctx, CharChange::Caps(c));
+                    }
                     widgets::divider(ui);
                     soon_dd(ui, Icon::Spacing, "", false);
                     widgets::divider(ui);

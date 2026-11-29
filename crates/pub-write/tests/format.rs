@@ -17,6 +17,7 @@ fn fmt(bold: bool, italic: bool, underline: bool, size_pt: f32, font: &str) -> C
         italic,
         underline,
         script: pub_format::Script::Normal,
+        caps: pub_format::Caps::None,
         size_pt,
         font: font.to_owned(),
         color: None,

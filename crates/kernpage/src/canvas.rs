@@ -101,7 +101,7 @@ fn edit_job(
             // A paragraph with tab characters: its sections get the gaps up to the tab stops.
             let mut sub = LayoutJob::default();
             for r in &p.runs {
-                sub.append(&r.text, 0.0, tf(r));
+                crate::render::append_run(&mut sub, r, tf(r));
             }
             let (sub, ms) = crate::tabtext::tabbed_job(sub, p, 0.0, 0.0, zoom, width);
             let base_chars = job.text.chars().count();
@@ -115,7 +115,7 @@ fn edit_job(
             continue;
         }
         for r in &p.runs {
-            job.append(&r.text, 0.0, tf(r));
+            crate::render::append_run(&mut job, r, tf(r));
         }
     }
     if job.sections.is_empty() {

@@ -86,6 +86,15 @@ impl FontDb {
                 .filter(|f| f.typographic.contains(&want) && matches!(f.weight, 400 | 700));
             best_match(second, bold, italic)
         })
+        // A family whose only face is neither regular nor bold (the default instance of a
+        // variable font such as Fredoka is Light): the face nearest to the weight asked for.
+        .or_else(|| {
+            let target: i32 = if bold { 700 } else { 400 };
+            self.faces
+                .iter()
+                .filter(|f| f.typographic.contains(&want) && f.italic == italic)
+                .min_by_key(|f| (i32::from(f.weight) - target).abs())
+        })
     }
 
     /// Sorted, de-duplicated family names (as written in the fonts) for font menus.
@@ -171,12 +180,14 @@ fn read_face(f: &mut File, path: &Path, index: u32, off: u64) -> Option<FontFace
     let mut name_tab = None;
     let mut os2_tab = None;
     let mut has_glyf = false;
+    let mut variable = false;
     for e in dir.as_chunks::<16>().0 {
         let (offset, len) = (u32_at(e, 8)?, u32_at(e, 12)?);
         match &e[..4] {
             b"name" => name_tab = Some((offset, len)),
             b"OS/2" => os2_tab = Some((offset, len)),
             b"glyf" => has_glyf = true,
+            b"fvar" => variable = true,
             _ => {}
         }
     }
@@ -191,11 +202,15 @@ fn read_face(f: &mut File, path: &Path, index: u32, off: u64) -> Option<FontFace
     let names = ttf_parser::name::Table::parse(&name_bytes)?.names;
     let (mut families, mut typographic) = (Vec::new(), Vec::new());
     let mut display_family = String::new();
+    let mut display_typographic = String::new();
     for i in 0..names.len() {
         let Some(n) = names.get(i) else { continue };
         let Some(s) = n.to_string() else { continue };
         if n.name_id == name_id::FAMILY && display_family.is_empty() {
             display_family = s.clone();
+        }
+        if n.name_id == name_id::TYPOGRAPHIC_FAMILY && display_typographic.is_empty() {
+            display_typographic = s.clone();
         }
         let s = s.to_lowercase();
         // Any language: localized names are extra aliases.
@@ -228,6 +243,11 @@ fn read_face(f: &mut File, path: &Path, index: u32, off: u64) -> Option<FontFace
         ) && t.is_subsetting_allowed()
             && t.is_outline_embedding_allowed()
     });
+    // A variable font is listed by its typographic family ("Fredoka"), not by the name of its
+    // default instance ("Fredoka Light"): the document stores the family.
+    if variable && !display_typographic.is_empty() {
+        display_family = display_typographic;
+    }
     Some(FontFace {
         path: path.to_path_buf(),
         index,

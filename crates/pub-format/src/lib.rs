@@ -29,7 +29,7 @@ pub use list::{
     ListType, ParaIndents,
 };
 pub use styles::StyleDef;
-pub use quill::{Alignment, Field, Frame, LineSpacing, ParaSpacing, Paragraph, Script, TextRun};
+pub use quill::{Alignment, Caps, Field, Frame, LineSpacing, ParaSpacing, Paragraph, Script, TextRun};
 
 const KIND_PAGE: u16 = 67;
 const KIND_SECTIONS: u16 = 117;
@@ -66,14 +66,30 @@ const ITEM_WRAP2: u16 = 5;
 const ITEM_TEXT_DIRECTION: u16 = 52;
 const CELL_TEXT_DIRECTION: u16 = 6;
 
-/// Which way the lines of text in a text box or table cell run. Publisher offers only these two
-/// (its COM interface refuses every other value). `Rotate90` turns the text clockwise: lines run
-/// top to bottom and the first line is at the right edge.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+/// Which way the lines of text in a text box or table cell run. Publisher stores only the first
+/// two (its COM interface refuses every other value, and the other values a file can carry open
+/// but show horizontal text; research caps-2026-11-29). `Rotate90` turns the text clockwise:
+/// lines run top to bottom and the first line is at the right edge. `Rotate270` turns it the
+/// other way (text reads bottom to top, the first line is at the left edge); it exists only in
+/// KernPage documents (`.kern`), a `.pub` file cannot hold it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
 pub enum TextDirection {
     #[default]
     Horizontal,
     Rotate90,
+    Rotate270,
+}
+
+impl<'de> Deserialize<'de> for TextDirection {
+    /// A direction this version does not know reads as horizontal.
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let s = String::deserialize(d)?;
+        Ok(match s.as_str() {
+            "Rotate90" => TextDirection::Rotate90,
+            "Rotate270" => TextDirection::Rotate270,
+            _ => TextDirection::Horizontal,
+        })
+    }
 }
 
 impl TextDirection {
@@ -1220,6 +1236,7 @@ fn merged_runs(paras: &[Paragraph]) -> Vec<TextRun> {
                     && last.font == run.font
                     && last.underline == run.underline
                     && last.script == run.script
+                    && last.caps == run.caps
                     && last.color == run.color
                     && last.field.is_none()
                     && run.field.is_none() =>

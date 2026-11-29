@@ -782,6 +782,7 @@ fn format_spans(
                         italic: r.italic,
                         underline: r.underline,
                         script: script_out(r.script),
+                        caps: r.caps,
                         size_pt: r.size_pt,
                         font: r.font.clone(),
                         color: color(r),
@@ -801,6 +802,7 @@ fn format_spans(
                         italic: r.italic,
                         underline: r.underline,
                         script: script_out(r.script),
+                        caps: r.caps,
                         size_pt: r.size_pt,
                         font: r.font.clone(),
                         color: color(r),
@@ -3511,6 +3513,7 @@ fn is_table_plain_para(p: &Paragraph) -> bool {
                 && !r.italic
                 && !r.underline
                 && r.script == crate::model::Script::Normal
+                && r.caps == crate::model::Caps::None
                 && r.color == Rgb::BLACK
         })
 }
@@ -3716,6 +3719,7 @@ fn is_plain_para(p: &Paragraph) -> bool {
                 && r.italic == d.italic
                 && r.underline == d.underline
                 && r.script == d.script
+                && r.caps == crate::model::Caps::None
                 && r.color == d.color
         })
 }

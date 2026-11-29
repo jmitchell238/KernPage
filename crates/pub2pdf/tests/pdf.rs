@@ -309,6 +309,7 @@ fn justify_spreads_words_but_not_the_last_line() {
         font: "Arial".into(),
         underline: false,
         script: pub_format::Script::Normal,
+        caps: pub_format::Caps::None,
         color: None,
         field: None,
     };

@@ -30,6 +30,7 @@ fn same_format(a: &Run, b: &Run) -> bool {
         && a.italic == b.italic
         && a.underline == b.underline
         && a.script == b.script
+        && a.caps == b.caps
         && a.color == b.color
 }
 

@@ -212,7 +212,8 @@ fn dword_item(id: u16, v: u32) -> Vec<u8> {
 
 fn direction_item(id: u16, dir: pub_format::TextDirection) -> Option<Vec<u8>> {
     match dir {
-        pub_format::TextDirection::Horizontal => None,
+        // A `.pub` file cannot hold a 270 degree turn (research caps-2026-11-29): no item.
+        pub_format::TextDirection::Horizontal | pub_format::TextDirection::Rotate270 => None,
         pub_format::TextDirection::Rotate90 => Some(dword_item(id, 2)),
     }
 }

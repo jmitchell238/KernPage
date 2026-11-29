@@ -22,6 +22,7 @@ fn p(text: &str, font: &str, size: f32, bold: bool, italic: bool, color: Rgb, al
             italic,
             underline: false,
             script: Script::Normal,
+            caps: kernpage_core::Caps::None,
             color,
             field: None,
         }],

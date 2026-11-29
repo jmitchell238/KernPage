@@ -33,6 +33,7 @@ fn run(r: &Run, text: &str) -> pf::TextRun {
             crate::model::Script::Superscript => pf::Script::Superscript,
             crate::model::Script::Subscript => pf::Script::Subscript,
         },
+        caps: r.caps,
         color: Some(color(r.color)),
         field: r.field.clone(),
     }

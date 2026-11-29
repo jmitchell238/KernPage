@@ -471,7 +471,7 @@ impl App {
     }
 
     /// Text > Text Direction (text boxes, and the cells of a selected table): horizontal or
-    /// rotated 90 degrees. Publisher offers no other direction.
+    /// rotated 90 degrees or 270 degrees (270 is saved in `.kern`; a `.pub` file cannot hold it).
     fn text_direction_menu(&mut self, ui: &mut Ui) {
         use kernpage_core::{Command, TextDirection};
         let Some(s) = self.selected() else {
@@ -500,6 +500,7 @@ impl App {
             for (label, d) in [
                 ("Horizontal", TextDirection::Horizontal),
                 ("Rotate all text 90\u{b0}", TextDirection::Rotate90),
+                ("Rotate all text 270\u{b0}", TextDirection::Rotate270),
             ] {
                 if ui.selectable_label(current == d, label).clicked() {
                     chosen = Some(d);

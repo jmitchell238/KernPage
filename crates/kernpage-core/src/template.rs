@@ -25,6 +25,7 @@ fn run(text: &str, font: &str, size: f32, bold: bool, italic: bool, color: Rgb) 
         italic,
         underline: false,
         script: crate::model::Script::Normal,
+        caps: crate::model::Caps::None,
         color,
         field: None,
     }

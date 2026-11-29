@@ -94,7 +94,49 @@ pub fn default_font_dirs() -> Vec<PathBuf> {
     if let Some(local) = std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()) {
         dirs.push(user_font_dir(std::path::Path::new(&local)));
     }
-    dirs.into_iter().filter(|p| p.is_dir()).collect()
+    let mut dirs: Vec<PathBuf> = dirs.into_iter().filter(|p| p.is_dir()).collect();
+    // The fonts that ship with KernPage come last: a font the user installed wins.
+    for d in bundled_font_dirs() {
+        if !dirs.contains(&d) {
+            dirs.push(d);
+        }
+    }
+    dirs
+}
+
+/// The open fonts KernPage ships (Lilita One, Fredoka, Caprasimo, Noto Sans): the `fonts` folder
+/// next to the running program (where the installer puts them, one subfolder per family) and, in
+/// debug and test builds only, `assets/fonts` of this repository. Each root and each of its
+/// immediate subfolders that exists is returned. The fonts are never installed into Windows.
+pub fn bundled_font_dirs() -> Vec<PathBuf> {
+    let mut roots: Vec<PathBuf> = Vec::new();
+    if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.join("fonts"))) {
+        roots.push(dir);
+    }
+    #[cfg(debug_assertions)]
+    roots.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts"));
+    bundled_dirs_in(&roots)
+}
+
+/// Each existing root of `roots`, followed by its immediate subfolders in name order.
+fn bundled_dirs_in(roots: &[PathBuf]) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = Vec::new();
+    for root in roots {
+        if !root.is_dir() {
+            continue;
+        }
+        let root = root.clone();
+        let mut subs: Vec<PathBuf> = std::fs::read_dir(&root)
+            .map(|rd| rd.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.is_dir()).collect())
+            .unwrap_or_default();
+        subs.sort();
+        for d in std::iter::once(root).chain(subs) {
+            if !out.contains(&d) {
+                out.push(d);
+            }
+        }
+    }
+    out
 }
 
 /// The per-user font folder under a given `%LOCALAPPDATA%`.
@@ -1026,28 +1068,37 @@ fn draw_shape_upright(
     if shape.paragraphs.is_empty() {
         return;
     }
-    if shape.text_direction == pub_format::TextDirection::Rotate90 {
-        draw_rotated_text(c, &shape.paragraphs, (left, bottom, right, top), inset, res);
+    if !shape.text_direction.is_horizontal() {
+        draw_rotated_text(c, &shape.paragraphs, (left, bottom, right, top), inset, shape.text_direction, res);
         return;
     }
     draw_text(c, &shape.paragraphs, left + inset[0], top - inset[1], width, res);
 }
 
-/// Text turned 90 degrees clockwise inside `(left, bottom, right, top)`: laid out in the frame
-/// with width and height swapped about its centre, under a `cm` that turns it a quarter, the
-/// insets (left, top, right, bottom) going round with it (as the editor does).
+/// Text turned a quarter inside `(left, bottom, right, top)`: 90 degrees clockwise (lines run
+/// top to bottom) or 270 (lines run bottom to top). Laid out in the frame with width and height
+/// swapped about its centre, under a `cm` that turns it a quarter, the insets (left, top, right,
+/// bottom) going round with it (as the editor does).
 fn draw_rotated_text(
     c: &mut Content,
     paras: &[Paragraph],
     (left, bottom, right, top): (f32, f32, f32, f32),
     inset: [f32; 4],
+    dir: pub_format::TextDirection,
     res: &mut Resources,
 ) {
     let (cx, cy) = ((left + right) / 2.0, (bottom + top) / 2.0);
     let (w2, h2) = (top - bottom, right - left);
-    let ins = [inset[1], inset[2], inset[3], inset[0]];
-    // A clockwise quarter turn about (cx, cy): (x, y) -> (cx + (y - cy), cy - (x - cx)).
-    c.save_state().transform([0.0, -1.0, 1.0, 0.0, cx - cy, cy + cx]);
+    c.save_state();
+    let ins = if dir == pub_format::TextDirection::Rotate270 {
+        // A counter-clockwise quarter turn about (cx, cy): (x, y) -> (cx - (y - cy), cy + (x - cx)).
+        c.transform([0.0, 1.0, -1.0, 0.0, cx + cy, cy - cx]);
+        [inset[3], inset[0], inset[1], inset[2]]
+    } else {
+        // A clockwise quarter turn about (cx, cy): (x, y) -> (cx + (y - cy), cy - (x - cx)).
+        c.transform([0.0, -1.0, 1.0, 0.0, cx - cy, cy + cx]);
+        [inset[1], inset[2], inset[3], inset[0]]
+    };
     let width = (w2 - ins[0] - ins[2]).max(0.0);
     draw_text(c, paras, cx - w2 / 2.0 + ins[0], cy + h2 / 2.0 - ins[1], width, res);
     c.restore_state();
@@ -1213,11 +1264,11 @@ fn draw_table(
             }
         };
         if !paras.is_empty() {
-            let rotated = table.cell_props.get(i).is_some_and(|p| p.direction == pub_format::TextDirection::Rotate90);
-            if rotated {
+            let turn = table.cell_props.get(i).map(|p| p.direction).filter(|d| !d.is_horizontal());
+            if let Some(dir) = turn {
                 let (_, y0, _, y1) = cell_rect(i);
                 let mb = table.cell_props.get(i).map_or(INSET, |p| p.margin_bottom_emu as f32 / EMU_PER_POINT);
-                draw_rotated_text(c, paras, (l + x0, t - y1, l + x1, t - y0), [ml, mt, mr, mb], res);
+                draw_rotated_text(c, paras, (l + x0, t - y1, l + x1, t - y0), [ml, mt, mr, mb], dir, res);
             } else {
                 draw_text(c, paras, l + x0 + ml, t - y0 - mt, (x1 - x0 - ml - mr).max(0.0), res);
             }
@@ -1679,7 +1730,19 @@ fn layout(
                     '\r' | '\n' => {}
                     '\t' => glyphs.push(Glyph { ch: '\t', style }),
                     c if c.is_control() => {}
-                    _ => glyphs.push(Glyph { ch, style }),
+                    // All Caps / Small Caps draw capitals; the stored text is unchanged. Small
+                    // caps draw the letters that were lower case at 0.8 of the size.
+                    _ => match run.caps {
+                        pub_format::Caps::None => glyphs.push(Glyph { ch, style }),
+                        caps => {
+                            let st = if caps == pub_format::Caps::Small && ch.is_lowercase() {
+                                Style { size: style.size * 0.8, ..style }
+                            } else {
+                                style
+                            };
+                            glyphs.push(Glyph { ch: caps.shown(ch), style: st });
+                        }
+                    },
                 }
             }
         }
