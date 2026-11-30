@@ -22,7 +22,7 @@ Only download KernPage from that release page. If you got the installer anywhere
 Your browser may say the file "isn't commonly downloaded". In Edge, open the downloads list, click
 **…** next to the file, choose **Keep**, then **Show more** and **Keep anyway**.
 
-## 2. Windows will warn you first
+## 2. Windows will warn you first (SmartScreen)
 
 **Every new user sees a warning once. It is expected, and it is safe to continue.** KernPage isn't
 signed with a paid certificate yet, so Windows doesn't know who made it. You will see one of these:
@@ -41,7 +41,9 @@ signed with a paid certificate yet, so Windows doesn't know who made it. You wil
 **Why it happens:** Windows warns about any downloaded program that isn't code-signed. A signing
 certificate costs money every year, and KernPage is free. The warning means "Windows doesn't know
 this publisher yet", not "this program is harmful". If you want to check the download yourself,
-compare its SHA-256 with the one shown next to the file on the release page.
+compare its SHA-256 with the one shown next to the file on the release page. In PowerShell, `Get-FileHash KernPage-<version>-Setup.exe` prints the SHA-256 of your copy.
+
+<!-- screenshot: smartscreen-more-info.png -->
 
 ## 3. Run the installer
 
@@ -63,9 +65,13 @@ compare its SHA-256 with the one shown next to the file on the release page.
 
    ![KernPage Setup showing Installation Successfully Completed, with Launch and Close buttons](docs/images/install/4-finished.png)
 
+## First run
+
 Afterwards, open KernPage from the **Start menu** or from the desktop shortcut.
 
 ![The KernPage and KernPage Launcher shortcuts on the desktop](docs/images/install/5-desktop-shortcuts.png)
+
+<!-- screenshot: first-run.png -->
 
 ## 4. Your files
 
@@ -78,6 +84,8 @@ Afterwards, open KernPage from the **Start menu** or from the desktop shortcut.
   AutoRecover copies are in `%APPDATA%\KernPage`. Your publications stay wherever you save them.
 
 ## 5. Updating
+
+See [UPDATING.md](UPDATING.md) for the short version.
 
 Open the **KernPage Launcher** and click **Check**. If there is a new version, the Launcher downloads
 it, checks its signature and size, and installs it. KernPage does not check for updates on its own
