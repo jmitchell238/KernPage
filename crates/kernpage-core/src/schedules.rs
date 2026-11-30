@@ -165,8 +165,7 @@ fn banner(p: &Poster, shapes: &mut Vec<Shape>) {
     ));
 }
 
-fn pill(p: &Poster, shapes: &mut Vec<Shape>, label: Vec<Run>, chars: usize, x: f64, y: f64) {
-    let w = 32.0 + chars.max(3) as f64 * (p.pill_px * 0.72);
+fn pill(p: &Poster, shapes: &mut Vec<Shape>, label: Vec<Run>, w: f64, x: f64, y: f64) {
     let h = p.pill_px * 1.25 + 6.0;
     shapes.push(rect_shape(x, y, w, h, PLUM, Some(0.5)));
     let inset = (h - p.pill_px * 1.2) / 2.0 - 0.5;
@@ -194,13 +193,15 @@ fn poster_doc(p: &Poster) -> Document {
     let pill_h = p.pill_px * 1.25 + 6.0;
     let pill_y = ty + 4.0 + (40.0 - pill_h) / 2.0;
     let plain = |t: &str| vec![run(t, FREDOKA, pxpt(p.pill_px), true, Rgb::WHITE, Caps::None)];
-    pill(p, &mut shapes, plain("DATE"), 4, tx + badge_w + gap_w, pill_y);
-    pill(p, &mut shapes, plain("LESSON"), 6, tx + badge_w + gap_w + p.date_w, pill_y);
+    let chars_w = |chars: usize| 32.0 + chars.max(3) as f64 * (p.pill_px * 0.72);
+    pill(p, &mut shapes, plain("DATE"), chars_w(4), tx + badge_w + gap_w, pill_y);
+    pill(p, &mut shapes, plain("LESSON"), chars_w(6), tx + badge_w + gap_w + p.date_w, pill_y);
     let mut col_x = tx + badge_w + gap_w + p.date_w + lesson_w;
     for k in 1..=p.teachers {
         let name = format!("teacher_{k}_header");
         let label = vec![field(&name, FREDOKA, pxpt(p.pill_px), true, Rgb::WHITE, Caps::All)];
-        pill(p, &mut shapes, label, 6, col_x + 16.0, pill_y);
+        // The pill spans its column, so a long class name stays on one line inside it.
+        pill(p, &mut shapes, label, p.teacher_w - 24.0, col_x + 16.0, pill_y);
         col_x += p.teacher_w;
     }
     // Rule under the header.
@@ -312,7 +313,10 @@ pub fn teacher_schedule_1() -> Document {
 }
 
 pub fn teacher_schedule_3() -> Document {
-    poster_doc(&landscape("Teacher Schedule 3", 3, 170.0, 15.0))
+    // 170 px columns leave 146 px for the pill; "ADULT SUNDAY SCHOOL" is 148.8 px at 13 px, so 12 px.
+    let mut p = landscape("Teacher Schedule 3", 3, 170.0, 15.0);
+    p.pill_px = 12.0;
+    poster_doc(&p)
 }
 
 pub fn teacher_schedule_portrait_1() -> Document {
