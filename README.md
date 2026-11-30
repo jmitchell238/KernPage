@@ -111,4 +111,7 @@ are accepted under the GPL-3.0 and the [Contributor Licence Agreement](CLA.md). 
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The icons come from Kernicons, published separately
 under MIT OR Apache-2.0.
 
+"KernPage" and the KernPage logo are trademarks of James Mitchell. The GPL covers the code, not the name or
+logo: a changed version must use a different name and logo. See [TRADEMARKS.md](TRADEMARKS.md).
+
 KernPage is an independent project. It is not affiliated with, endorsed by or sponsored by Microsoft. Microsoft, Publisher, Office and Windows are trademarks of the Microsoft group of companies.
