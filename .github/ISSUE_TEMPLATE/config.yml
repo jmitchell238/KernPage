@@ -1,1 +1,5 @@
 blank_issues_enabled: true
+contact_links:
+  - name: Help and common questions
+    url: https://github.com/jmitchell238/KernPage/blob/main/SUPPORT.md
+    about: Answers to common questions, and how to get help
