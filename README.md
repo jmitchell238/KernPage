@@ -30,6 +30,8 @@ Windows may show a "Windows protected your PC" (SmartScreen) warning, because th
 code-signed yet. Click **More info**, then **Run anyway**. Step-by-step help is in
 [INSTALL.md](INSTALL.md).
 
+Website: [238apps.com/kernpage](https://238apps.com/kernpage)
+
 ## Why KernPage?
 
 - It is free. No subscription and no account.
