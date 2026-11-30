@@ -129,7 +129,7 @@ impl Entry {
 enum Tile {
     Blank { landscape: bool },
     Bulletin,
-    Schedule,
+    Schedule(usize),
 }
 
 fn paint_home(p: &egui::Painter, r: Rect, col: Color32) {
@@ -326,11 +326,12 @@ fn bulletin_preview<'a>(
 fn schedule_preview<'a>(
     thumbs: &'a mut crate::thumbs::StartThumbs,
     fonts: &'a crate::fontmgr::FontMgr,
+    which: usize,
 ) -> impl FnMut(&Ui, Rect) + 'a {
     move |ui, page| {
-        let drew = thumbs.paint_schedule(ui, page.shrink(1.0), fonts);
+        let drew = thumbs.paint_schedule(ui, page.shrink(1.0), fonts, which);
         #[cfg(test)]
-        seen(format!("preview:{}", if drew { "Teacher Schedule" } else { "none" }), page, true, false);
+        seen(format!("preview:{}", if drew { kernpage_core::schedules::schedule_templates()[which].1 } else { "none" }), page, true, false);
         let _ = drew;
     }
 }
@@ -763,7 +764,7 @@ impl App {
             Tile::Blank { landscape: false } => template::blank_portrait(),
             Tile::Blank { landscape: true } => template::blank_landscape(),
             Tile::Bulletin => template::church_bulletin(),
-            Tile::Schedule => template::teacher_schedule(),
+            Tile::Schedule(i) => (kernpage_core::schedules::schedule_templates()[i].2)(),
         };
         self.request(Pending::New(Box::new(doc)));
     }
@@ -970,16 +971,18 @@ impl App {
                 });
                 ui.add_space(10.0);
                 subheading(ui, "Schedules");
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = Vec2::new(6.0, 10.0);
-                    if tile(
-                        ui,
-                        "Teacher Schedule",
-                        true,
-                        true,
-                        Some(&mut schedule_preview(&mut self.start_thumbs, &self.fonts)),
-                    ) {
-                        chosen = Some(Tile::Schedule);
+                    for (i, (_, name, _)) in kernpage_core::schedules::schedule_templates().into_iter().enumerate() {
+                        if tile(
+                            ui,
+                            name,
+                            true,
+                            i <= 2,
+                            Some(&mut schedule_preview(&mut self.start_thumbs, &self.fonts, i)),
+                        ) {
+                            chosen = Some(Tile::Schedule(i));
+                        }
                     }
                 });
                 ui.add_space(10.0);

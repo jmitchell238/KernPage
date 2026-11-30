@@ -323,6 +323,9 @@ pub fn fit_rows(shape: &mut Shape) {
         let ctx = guard
             .get_or_insert_with(|| pub2pdf::FlowContext::new(&pub2pdf::Options::default()));
         for (i, cell) in cells.iter().enumerate().take(r * c) {
+            if cell.text_direction != TextDirection::Horizontal {
+                continue; // turned text runs along the column; it does not set the row height
+            }
             let m = cell.margins_emu;
             let width_pt = (widths[i % c] - m[0] - m[2]) as f32 / 12_700.0;
             let paras = crate::export::flow_paragraphs(&cell.paragraphs);
