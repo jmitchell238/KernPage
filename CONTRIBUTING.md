@@ -3,7 +3,7 @@
 Thank you for helping. Please read this short page first.
 
 ## Licence of contributions
-KernPage is licensed under the GNU General Public License, version 3 only (GPL-3.0-only); see [LICENSE](LICENSE). Contributions are accepted under the GPL-3.0 **and** the [Contributor Licence Agreement](CLA.md) (CLA). You keep the copyright in your work. The CLA also lets the project owner offer KernPage under other terms, such as a commercial licence, while promising the contribution stays available under the GPL-3.0.
+KernPage is licensed under the GNU General Public License, version 3 only (GPL-3.0-only); see [LICENSE](LICENSE). Contributions are accepted under the GPL-3.0 **and** the [Contributor Licence Agreement](CLA.md) (CLA). You keep the copyright in your work. KernPage, including your contribution, is released only under the GPL-3.0; it is free software and is not sold or offered under a commercial licence. The KernPage name and logo are covered separately by [TRADEMARKS.md](TRADEMARKS.md).
 
 The first time you open a pull request, the CLA Assistant check on the pull request asks you to sign the CLA with your GitHub account. You sign once. A pull request cannot be merged until the check passes.
 
@@ -26,7 +26,7 @@ bd import .beads/issues.jsonl
 - Study Publisher only through its public automation interface, what it shows on screen and files you made yourself. Never look inside Microsoft program code, and never paste or translate code from one.
 - Do not copy Microsoft's icons, artwork, templates, clip art, help text, dialog text, screenshots or colour-scheme names. Write feature names and descriptions in your own words (plain command names like "Bold" are fine).
 - Learn about the `.pub` format only from files you created yourself and from Microsoft's published Open Specifications (for example [MS-CFB] and [MS-ODRAW]). Do not use `.pub` files you do not have the right to share.
-- Do not add code or data from other projects unless its licence is compatible with the GPL-3.0 (and, because the project owner may also offer commercial licences, is permissive such as MIT, Apache-2.0 or BSD; never GPL, LGPL or AGPL code), and record it in THIRD_PARTY_NOTICES.
+- Do not add code or data from other projects unless its licence is compatible with the GPL-3.0-only, and record it in THIRD_PARTY_NOTICES.
 - Do not add network calls, telemetry or crash reporting without discussing it first (see PRIVACY.md).
 - AI tools: you are responsible for what you submit. Do not submit AI output you cannot show is yours to license, and say in the pull request if AI wrote a significant part.
 

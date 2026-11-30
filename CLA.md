@@ -4,8 +4,9 @@ This agreement is between you ("You") and James Mitchell, the owner of KernPage 
 contribution You submit to KernPage ("Contribution"): code, documentation, artwork, translations, or anything else
 You send for inclusion in the project, for example in a pull request.
 
-In plain words: You keep the copyright in your work. You let the Owner use it, including under other licences,
-and the Owner promises KernPage stays available under the GPL-3.0.
+In plain words: You keep the copyright in your work. You let the Owner include it in KernPage, and KernPage,
+including your work, is released only under the GPL-3.0. KernPage is free software and will not be sold or
+offered under a commercial or proprietary licence.
 
 ## 1. You keep your copyright
 You keep the copyright and any other rights in your Contributions. Nothing here takes them away from You.
@@ -13,7 +14,8 @@ You keep the copyright and any other rights in your Contributions. Nothing here 
 ## 2. Copyright licence to the Owner
 You give the Owner a perpetual, worldwide, non-exclusive, royalty-free, irrevocable licence to reproduce, prepare
 derivative works of, publicly display, publicly perform, distribute and sublicense your Contributions and
-derivative works, **and to relicense them under other terms, including commercial or proprietary licences**.
+derivative works as part of KernPage, under the GNU General Public License, version 3 (GPL-3.0). This licence
+does not allow the Owner to relicense your Contributions under commercial or proprietary terms.
 
 ## 3. Patent licence to the Owner
 You give the Owner and everyone who receives KernPage a perpetual, worldwide, non-exclusive, royalty-free,
@@ -23,9 +25,9 @@ by combining it with KernPage. If anyone sues You over a patent claiming that Ke
 infringes, the patent licence You gave for that Contribution ends on the date You file it.
 
 ## 4. The Owner's promise
-Every Contribution the Owner publishes in a released version of KernPage will also stay available under the
+Every Contribution the Owner publishes in a released version of KernPage will be available under the
 GNU General Public License, version 3 (GPL-3.0), or a later version of that licence if the Owner chooses to move to it.
-The Owner may additionally offer KernPage, including your Contribution, under other licences.
+The Owner will not offer KernPage, or your Contribution, under a commercial or proprietary licence.
 
 ## 5. Your promises
 - Each Contribution is your own original work, or You have the right to submit it under this agreement. If it
