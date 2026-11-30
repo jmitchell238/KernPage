@@ -37,6 +37,13 @@ pub struct TableRepeat {
     /// Columns (0-based) that get a vertical rule on their left edge, as long as the data rows.
     #[serde(default)]
     pub rule_columns: Vec<u32>,
+    /// Badges only: the gap above and below a badge, EMU; 0 = the default 0.04 in.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub badge_inset_y_emu: i64,
+}
+
+fn is_zero(v: &i64) -> bool {
+    *v == 0
 }
 
 /// Group badges sit this far inside the first column (0.04 in) and have this corner radius.
@@ -52,7 +59,7 @@ pub fn default_group_fills() -> Vec<Rgb> {
 
 impl TableRepeat {
     pub fn new(shape: ShapeId) -> TableRepeat {
-        TableRepeat { shape, repeat_row: None, group_by: None, group_rule: false, group_fills: default_group_fills(), group_badges: false, rule_columns: Vec::new() }
+        TableRepeat { shape, repeat_row: None, group_by: None, group_rule: false, group_fills: default_group_fills(), group_badges: false, rule_columns: Vec::new(), badge_inset_y_emu: 0 }
     }
 }
 
@@ -320,7 +327,8 @@ impl Document {
                         let mut r = Shape::new(Rect::new(s.rect.x, y0 + top, widths[0], h), ShapeKind::Rectangle);
                         if rep.group_badges {
                             let m = BADGE_INSET_EMU;
-                            r.rect = Rect::new(r.rect.x + m, r.rect.y + m, (r.rect.w - 2 * m).max(1), (r.rect.h - 2 * m).max(1));
+                            let my = if rep.badge_inset_y_emu > 0 { rep.badge_inset_y_emu } else { m };
+                            r.rect = Rect::new(r.rect.x + m, r.rect.y + my, (r.rect.w - 2 * m).max(1), (r.rect.h - 2 * my).max(1));
                             r.corner = Some(BADGE_CORNER);
                         }
                         r.fill = Some(f);

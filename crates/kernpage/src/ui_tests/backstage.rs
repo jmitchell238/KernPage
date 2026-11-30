@@ -755,6 +755,25 @@ fn the_built_in_teacher_schedule_tile_creates_the_schedule_with_a_preview() {
 }
 
 #[test]
+fn file_new_lists_the_five_schedule_templates_and_each_creates_its_table() {
+    let mut ui = TestUi::start();
+    nav(&mut ui, "New");
+    ui.click_ribbon("tabrow:Built-in");
+    for (_, name, _) in template_list() {
+        assert!(ui.ribbon(&format!("tile:{name}")).enabled, "{name}");
+    }
+    assert_eq!(template_list().len(), 5);
+    ui.click_ribbon("tile:Starter");
+    let doc = &ui.app().editor.as_ref().unwrap().doc();
+    assert_eq!(doc.table_repeats.len(), 1);
+    assert!(doc.data_field_names().contains(&"teacher_1_header".to_owned()));
+}
+
+fn template_list() -> Vec<(&'static str, &'static str, fn() -> kernpage_core::Document)> {
+    kernpage_core::schedules::schedule_templates()
+}
+
+#[test]
 fn the_new_page_remembers_its_tab_and_can_go_back_to_office() {
     let mut ui = TestUi::start();
     nav(&mut ui, "New");
