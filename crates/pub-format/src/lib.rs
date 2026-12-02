@@ -1069,10 +1069,12 @@ fn cell_props(
     let items::Value::List(list) = &items::find(&decoded, 2)?.value else {
         return None;
     };
-    if list.len() as u64 != u64::from(rows) * u64::from(columns) {
+    let total = u64::from(rows) * u64::from(columns);
+    if list.is_empty() || list.len() as u64 > total || total > 1 << 20 {
         return None;
     }
-    list.iter()
+    let props: Vec<CellProps> = list
+        .iter()
         .map(|rec| {
             let items::Value::Record(f) = &rec.value else {
                 return None;
@@ -1096,7 +1098,21 @@ fn cell_props(
                 && p.last_column < columns)
                 .then_some(p)
         })
-        .collect()
+        .collect::<Option<_>>()?;
+    // The records (one per cell, merged cells span several slots) must tile the grid
+    // exactly: every slot lies in one record (spec 4E.2).
+    let mut seen = vec![false; total as usize];
+    for p in &props {
+        for r in p.first_row..=p.last_row {
+            for c in p.first_column..=p.last_column {
+                let slot = r as usize * columns as usize + c as usize;
+                if std::mem::replace(&mut seen[slot], true) {
+                    return None;
+                }
+            }
+        }
+    }
+    seen.iter().all(|&s| s).then_some(props)
 }
 
 /// Fill the table's cell text. The `TCD ` chunk is `cell_ends` (the one whose instance is
@@ -1108,13 +1124,26 @@ fn fill_table(t: &mut Table, paras: &[Paragraph], cell_ends: &[u32]) {
     let wanted = (t.rows as usize)
         .saturating_mul(t.columns as usize)
         .min(1 << 16);
-    if let Some(mut groups) = split_cells(paras, cell_ends, wanted) {
+    // One story cell per cell record; a table with merged cells has fewer than rows * columns.
+    let records = if t.cell_props.is_empty() { wanted } else { t.cell_props.len() };
+    if let Some(mut groups) = split_cells(paras, cell_ends, records) {
         if let Some(slots) = cell_slots(&t.cell_props, t.rows, t.columns) {
             let mut placed: Vec<Vec<Paragraph>> = vec![Vec::new(); wanted];
             let mut props = t.cell_props.clone();
+            props.resize(wanted, t.cell_props[0]);
             for (k, &slot) in slots.iter().enumerate() {
                 placed[slot] = std::mem::take(&mut groups[k]);
                 props[slot] = t.cell_props[k];
+                // The slots a merged cell covers hold no text and the same span as the cell.
+                let p = t.cell_props[k];
+                for r in p.first_row..=p.last_row {
+                    for c in p.first_column..=p.last_column {
+                        let covered = r as usize * t.columns as usize + c as usize;
+                        if covered != slot {
+                            props[covered] = p;
+                        }
+                    }
+                }
             }
             groups = placed;
             t.cell_props = props;
@@ -1148,7 +1177,7 @@ fn fill_table(t: &mut Table, paras: &[Paragraph], cell_ends: &[u32]) {
 /// (each record's first row/column is a distinct slot inside the grid).
 fn cell_slots(props: &[CellProps], rows: u32, columns: u32) -> Option<Vec<usize>> {
     let total = (rows as usize).checked_mul(columns as usize)?;
-    if props.len() != total {
+    if props.is_empty() || props.len() > total {
         return None;
     }
     let mut seen = vec![false; total];
