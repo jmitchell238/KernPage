@@ -170,7 +170,18 @@ fn shape_with(
                         i64::from(p.margin_right_emu),
                         i64::from(p.margin_bottom_emu),
                     ];
+                    // A merged cell: its top left slot spans the rectangle, the slots it covers
+                    // hold a copy of its span and show nothing (spec 4E.2).
+                    let (r, c) = ((i / t.columns.max(1) as usize) as u32, (i % t.columns.max(1) as usize) as u32);
                     cell.merged = p.first_row != p.last_row || p.first_column != p.last_column;
+                    if cell.merged {
+                        if (p.first_row, p.first_column) == (r, c) {
+                            cell.row_span = p.last_row - p.first_row + 1;
+                            cell.col_span = p.last_column - p.first_column + 1;
+                        } else {
+                            cell.row_span = 0;
+                        }
+                    }
                     cell.text_direction = p.direction;
                 }
                 cell
