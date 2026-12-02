@@ -96,3 +96,11 @@ Observed through the object model (the buttons themselves were disabled in the t
 - The **Table Formats** gallery contents (what the 65 styles look like), **Fill** and **Borders** drop-downs, **Merge Cells**, **Split Cells...**, **Diagonals**, **Alignment** and **Size** groups, the **Size**, **Layout** and **Cell Properties** tabs of Format Table.
 - Dragging column/row borders with the mouse, Tab key in the last cell (a new row in Word), pasting a table, Table menu on right-click, undo behaviour.
 - Tables on master pages, tables on page 2, tables spanning a page edge, text wrap around a table.
+
+## 9. Merge Cells (2026-12-02, object model and our own files; see PUB-FORMAT-SPEC.md 4E.2)
+
+- **Layout** tab, **Merge** group: **Merge Cells** (large button), **Split Cells...**, **Diagonals**. In KernPage Merge Cells is on only for a block of two or more cells; Split Cells... and Diagonals stay greyed (coming soon).
+- Selecting the cells: Publisher selects by dragging across cells or with Shift and the arrow keys (not observed on screen; the object model was used). KernPage selects with **Shift+click**: put the text cursor in the first cell, Shift+click the last; the block between them is highlighted and the cursor leaves the cell. A second Shift+click moves the far corner. Clicking a cell puts the cursor there and drops the block. Merge Cells is greyed with the whole table selected and with the cursor in one cell.
+- `Cell.Merge(other)` merges the bounding rectangle of the two cells; a block that cuts through a merged cell grows to hold it; a single cell is refused (`E_ACCESSDENIED`; KernPage greys the button).
+- Text: the cells in reading order, one space after the text of each non-empty cell except the last, empty cells add nothing, paragraphs run on across the join, each run keeps its formatting (spec 4E.2.2).
+- The merged cell is one cell: clicking anywhere in it puts the cursor in it; Ctrl+Z splits it back with the text of every cell (one undo step). Insert and delete of rows and columns are refused for a table with merged cells (message: "rows and columns of a table with merged cells cannot be changed yet").

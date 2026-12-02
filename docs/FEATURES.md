@@ -480,7 +480,7 @@ Status is judged from the code and the ROADMAP. A row is ✅ only when all of it
 | TBL-COL-DELETE | Delete columns | Delete columns | ✅ | ✅ | ✅ | ✅ | pw-i820 |
 | TBL-ROW-HEIGHT | Row height | Row height | ✅ | 🔬 | ⬜ | 🟡 | pw-4avx |
 | TBL-COL-WIDTH | Column width | Column width | ✅ | 🔬 | ⬜ | 🟡 | pw-8byq |
-| TBL-MERGE | Merge cells | Merge cells | 🟡 | 🔬 | ⬜ | 🟡 | pw-2hqp |
+| TBL-MERGE | Merge cells | Merge cells | ✅ | ✅ | ✅ | ✅ | pw-2hqp |
 | TBL-SPLIT | Split cell | Split cell | 🔬 | 🔬 | ⬜ | 🔬 | pw-y4yl |
 | TBL-SELECT | Select cells, rows, columns, table | Select cells, rows, columns, table | 🔬 | 🔬 | ⬜ | 🔬 | pw-176s |
 | TBL-BORDERS | Cell borders with weight and colour | Cell borders with weight and colour | 🔬 | 🔬 | ⬜ | 🔬 | pw-e7re |
@@ -497,6 +497,8 @@ Status is judged from the code and the ROADMAP. A row is ✅ only when all of it
 | TBL-NUMBER-FORMAT | Format numbers in cells | Format numbers in cells: decimals, percent | 🔬 | 🔬 | ⬜ | 🔬 | pw-db6y |
 | TBL-CURRENCY-FORMAT | Currency format with symbol and locale | Currency format with symbol and locale | 🔬 | 🔬 | ⬜ | 🔬 | pw-nlnc |
 | TBL-CREATE-DIRECTION | Choose table direction on creation | Choose table direction on creation | 🔬 | 🔬 | ⬜ | 🔬 | pw-ekbn |
+
+*Note 2026-12-02 (TBL-MERGE): Merge Cells is in the Merge group of the Layout tab, enabled for a block of two or more cells selected with Shift+click (the first cell is the one with the text cursor). The block grows to hold any merged cell it touches, the text is joined the way Publisher joins it (cells in reading order, one space after each non-empty cell except the last), and one Ctrl+Z splits it back. Merged cells are read from .pub, drawn on the canvas, in PDF and when printing, written back to .pub (opened in Publisher 2021 without repair, merge shown), and kept in .kern (1.7, feature `merged-cells`) and autorecover. Not done: selecting cells by dragging (TBL-SELECT), inserting or deleting rows and columns in a table that has merged cells (refused with a message), growing a row for the merged text, Split Cells (TBL-SPLIT, pw-y4yl).*
 
 ## Colour
 
