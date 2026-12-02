@@ -143,7 +143,9 @@ pub fn caps_text(text: &str, caps: Caps) -> String {
     text.chars().map(|c| caps.shown(c)).collect()
 }
 
-/// Size factor of the capitals that stand in for lower-case letters in Small Caps.
+/// Size factor of the capitals that stand in for lower-case letters in Small Caps. Measured in
+/// Publisher 2021 (research smallcaps-size-2026-12-02): exactly 0.8 of the font size for fonts
+/// without small-capital letters of their own, which are the ones KernPage draws this way.
 pub const SMALL_CAPS_FACTOR: f32 = 0.8;
 
 impl Run {

@@ -35,6 +35,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 pub use fonts::{FontDb as Fonts, FontFace};
 
+/// Size factor of small capitals (measured in Publisher 2021; same value as kernpage-core).
+const SMALL_CAPS_FACTOR: f32 = 0.8;
 const EMU_PER_POINT: f32 = 12_700.0; // 914,400 EMU per inch / 72 pt per inch
 const LINE_SPACING: f32 = 1.2;
 /// Baseline distance below the top of a line, as a fraction of the font size.
@@ -1731,12 +1733,13 @@ fn layout(
                     '\t' => glyphs.push(Glyph { ch: '\t', style }),
                     c if c.is_control() => {}
                     // All Caps / Small Caps draw capitals; the stored text is unchanged. Small
-                    // caps draw the letters that were lower case at 0.8 of the size.
+                    // caps draw the letters that were lower case at 0.8 of the size (measured, same as
+                    // kernpage-core SMALL_CAPS_FACTOR).
                     _ => match run.caps {
                         pub_format::Caps::None => glyphs.push(Glyph { ch, style }),
                         caps => {
                             let st = if caps == pub_format::Caps::Small && ch.is_lowercase() {
-                                Style { size: style.size * 0.8, ..style }
+                                Style { size: style.size * SMALL_CAPS_FACTOR, ..style }
                             } else {
                                 style
                             };
