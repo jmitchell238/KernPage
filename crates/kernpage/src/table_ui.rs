@@ -410,20 +410,58 @@ impl App {
         }
     }
 
+    /// The merged cell Split Cells would split: the one that holds the cursor, or the one the
+    /// selected block lies in, as `(table, a slot of it, its top left slot)`. `None` for an
+    /// ordinary cell or a block that is more than one cell.
+    fn split_target(&self) -> Option<(kernpage_core::ShapeId, usize, usize, usize)> {
+        let (id, row, col, block) = if let Some(c) = self.table_caret() {
+            (c.id, c.row, c.col, None)
+        } else {
+            let (id, rect) = self.cell_selection()?;
+            (id, rect[0], rect[2], Some(rect))
+        };
+        let shape = self.editor.as_ref()?.doc().shape(self.page, id)?;
+        let ShapeKind::Table { rows, cols, cells, .. } = &shape.kind else {
+            return None;
+        };
+        let (rows, cols) = ((*rows).max(1) as usize, (*cols).max(1) as usize);
+        let m = kernpage_core::table::merged_cell_at(rows, cols, cells, row, col)?;
+        let inside = block.is_none_or(|b| b[0] >= m[0] && b[1] <= m[1] && b[2] >= m[2] && b[3] <= m[3]);
+        inside.then_some((id, row, col, m[0] * cols + m[2]))
+    }
+
+    /// Layout > Split Cells: the merged cell becomes its separate cells again, the text staying in
+    /// the top left one; that cell stays selected.
+    fn split_selected_cell(&mut self) {
+        let Some((id, row, col, top_left)) = self.split_target() else { return };
+        let rev = self.revision();
+        self.exec(Command::SplitTableCells { page: self.page, shape: id, row, col });
+        if self.revision() != rev {
+            self.edit = None;
+            self.select_cells(id, top_left, top_left);
+        }
+    }
+
     /// Layout > Merge: Merge Cells (on only for a block of two or more cells selected with
-    /// Shift+click), Split Cells... and Diagonals (coming soon).
+    /// Shift+click) and Split Cells... (on only with the cursor or the selection in a merged
+    /// cell); Diagonals is coming soon.
     pub(crate) fn merge_group(&mut self, ui: &mut Ui) {
         let can = self.merge_target().is_some();
+        let can_split = self.split_target().is_some();
         let mut merge = false;
+        let mut split = false;
         group(ui, "Merge", false, |ui| {
             merge = Btn::large(Icon::Table, "Merge
 Cells").enabled(can).show(ui).clicked();
-            crate::ribbon::soon(ui, Icon::Table, "Split
-Cells...", true);
+            split = Btn::large(Icon::Table, "Split
+Cells...").enabled(can_split).show(ui).clicked();
             crate::ribbon::soon_dd(ui, Icon::Table, "Diagonals", true);
         });
         if merge {
             self.merge_selected_cells();
+        }
+        if split {
+            self.split_selected_cell();
         }
     }
 

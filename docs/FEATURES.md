@@ -481,7 +481,7 @@ Status is judged from the code and the ROADMAP. A row is ✅ only when all of it
 | TBL-ROW-HEIGHT | Row height | Row height | ✅ | 🔬 | ⬜ | 🟡 | pw-4avx |
 | TBL-COL-WIDTH | Column width | Column width | ✅ | 🔬 | ⬜ | 🟡 | pw-8byq |
 | TBL-MERGE | Merge cells | Merge cells | ✅ | ✅ | ✅ | ✅ | pw-2hqp |
-| TBL-SPLIT | Split cell | Split cell | 🔬 | 🔬 | ⬜ | 🔬 | pw-y4yl |
+| TBL-SPLIT | Split cell | Split cell | ✅ | ✅ | ✅ | ✅ | pw-y4yl |
 | TBL-SELECT | Select cells, rows, columns, table | Select cells, rows, columns, table | 🔬 | 🔬 | ⬜ | 🔬 | pw-176s |
 | TBL-BORDERS | Cell borders with weight and colour | Cell borders with weight and colour | 🔬 | 🔬 | ⬜ | 🔬 | pw-e7re |
 | TBL-DIAGONAL | Diagonal borders | Diagonal borders | 🔬 | 🔬 | ⬜ | 🔬 | pw-3bij |
@@ -499,6 +499,7 @@ Status is judged from the code and the ROADMAP. A row is ✅ only when all of it
 | TBL-CREATE-DIRECTION | Choose table direction on creation | Choose table direction on creation | 🔬 | 🔬 | ⬜ | 🔬 | pw-ekbn |
 
 *Note 2026-12-02 (TBL-MERGE): Merge Cells is in the Merge group of the Layout tab, enabled for a block of two or more cells selected with Shift+click (the first cell is the one with the text cursor). The block grows to hold any merged cell it touches, the text is joined the way Publisher joins it (cells in reading order, one space after each non-empty cell except the last), and one Ctrl+Z splits it back. Merged cells are read from .pub, drawn on the canvas, in PDF and when printing, written back to .pub (opened in Publisher 2021 without repair, merge shown), and kept in .kern (1.7, feature `merged-cells`) and autorecover. Not done: selecting cells by dragging (TBL-SELECT), inserting or deleting rows and columns in a table that has merged cells (refused with a message), growing a row for the merged text, Split Cells (TBL-SPLIT, pw-y4yl).*
+*Note 2026-12-02 (TBL-SPLIT): Split Cells... is in the Merge group of the Layout tab, enabled when the text cursor or the selected cell is in a merged cell. It splits that merged cell back into its separate cells (every slot of its rectangle, also after a merge over a merge); as in Publisher 2021 (`Cell.Split()`, no arguments) all the text stays in the top left cell and the others are empty, and nothing is resized. One Ctrl+Z puts the merged cell back. A split table takes row and column inserts and deletes again. Read from, drawn, exported to PDF, written to .pub (opened in Publisher 2021 without repair, same cells and sizes as its own split), .kern and autorecover through the merged-cell paths. Not done: Publisher's dialog for splitting an ordinary cell into rows and columns (not observed; its object model refuses unmerged cells), row heights that Publisher keeps grown after a split.*
 
 ## Colour
 

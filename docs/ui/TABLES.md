@@ -99,8 +99,15 @@ Observed through the object model (the buttons themselves were disabled in the t
 
 ## 9. Merge Cells (2026-12-02, object model and our own files; see PUB-FORMAT-SPEC.md 4E.2)
 
-- **Layout** tab, **Merge** group: **Merge Cells** (large button), **Split Cells...**, **Diagonals**. In KernPage Merge Cells is on only for a block of two or more cells; Split Cells... and Diagonals stay greyed (coming soon).
+- **Layout** tab, **Merge** group: **Merge Cells** (large button), **Split Cells...**, **Diagonals**. In KernPage Merge Cells is on only for a block of two or more cells; Split Cells... is on only with the cursor or the selection in a merged cell; Diagonals stays greyed (coming soon).
 - Selecting the cells: Publisher selects by dragging across cells or with Shift and the arrow keys (not observed on screen; the object model was used). KernPage selects with **Shift+click**: put the text cursor in the first cell, Shift+click the last; the block between them is highlighted and the cursor leaves the cell. A second Shift+click moves the far corner. Clicking a cell puts the cursor there and drops the block. Merge Cells is greyed with the whole table selected and with the cursor in one cell.
 - `Cell.Merge(other)` merges the bounding rectangle of the two cells; a block that cuts through a merged cell grows to hold it; a single cell is refused (`E_ACCESSDENIED`; KernPage greys the button).
 - Text: the cells in reading order, one space after the text of each non-empty cell except the last, empty cells add nothing, paragraphs run on across the join, each run keeps its formatting (spec 4E.2.2).
 - The merged cell is one cell: clicking anywhere in it puts the cursor in it; Ctrl+Z splits it back with the text of every cell (one undo step). Insert and delete of rows and columns are refused for a table with merged cells (message: "rows and columns of a table with merged cells cannot be changed yet").
+
+## 10. Split Cells (2026-12-02, object model and our own files; see PUB-FORMAT-SPEC.md 4E.2.6)
+
+- Same place and wording as Publisher: **Layout** tab, **Merge** group, **Split Cells...**. On only when the text cursor is in a merged cell, or the selected cell (right after Merge Cells, or Shift+click on the merged cell) is a merged cell. Greyed for an ordinary cell, for a block of ordinary cells and with the whole table selected (the object model refuses a cell that is not merged: "Non-merged table cells cannot be split.").
+- `Cell.Split()` takes no arguments and returns the cells it made. It splits a merged cell into every slot of its rectangle (a merge over a merge is one cell and splits all the way), from any slot of the merged cell. The text stays whole in the top left cell, the other cells are empty. Column widths, row heights and the table size do not change.
+- KernPage splits directly (no dialog: the object model has none, and the dialog Publisher shows on screen was not observed). The top left cell stays selected. One Ctrl+Z puts the merged cell back with its text.
+- Not done: splitting an ordinary cell into rows and columns (the dialog's other job).
