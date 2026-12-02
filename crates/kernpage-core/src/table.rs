@@ -87,6 +87,7 @@ pub fn empty_cell_like(src: &TableCell) -> TableCell {
         margins_emu: src.margins_emu,
         merged: false,
         row_span: 1,
+        col_span: 1,
         text_direction: src.text_direction,
     }
 }
@@ -288,6 +289,146 @@ pub fn delete_tracks(
     *g.widths = w;
     *g.heights = h;
     *g.cells = cells;
+    Ok(())
+}
+
+/// The rectangle `[first_row, last_row, first_col, last_col]` (0-based, inclusive) of the
+/// cell each slot (row-major) belongs to: its own slot for an ordinary cell, the whole
+/// rectangle of a merged cell for the cell's top left slot and for every slot it covers
+/// (spec 4E.2; `row_span` / `col_span` of [`TableCell`]).
+pub fn slot_rects(rows: usize, cols: usize, cells: &[TableCell]) -> Vec<[usize; 4]> {
+    let mut out: Vec<[usize; 4]> = (0..rows * cols)
+        .map(|i| [i / cols, i / cols, i % cols, i % cols])
+        .collect();
+    for (i, c) in cells.iter().enumerate().take(rows * cols) {
+        if c.row_span == 0 || (c.row_span == 1 && c.col_span <= 1) {
+            continue;
+        }
+        let (r, k) = (i / cols, i % cols);
+        let rect = [
+            r,
+            (r + c.row_span as usize - 1).min(rows - 1),
+            k,
+            (k + c.col_span.max(1) as usize - 1).min(cols - 1),
+        ];
+        for rr in rect[0]..=rect[1] {
+            for cc in rect[2]..=rect[3] {
+                out[rr * cols + cc] = rect;
+            }
+        }
+    }
+    out
+}
+
+/// The rectangle Merge Cells would make from the slot rectangle `rect` (`[first_row, last_row,
+/// first_col, last_col]`): it grows until it holds every merged cell it touches, as Publisher's
+/// does (merging two cells that are the corners of a block merges the whole block, and a block
+/// that cuts through a merged cell takes the whole cell). `None` when the result is one cell.
+pub fn merge_rect(rows: usize, cols: usize, cells: &[TableCell], rect: [usize; 4]) -> Option<[usize; 4]> {
+    if rows == 0 || cols == 0 || rect[0] > rect[1] || rect[2] > rect[3] || rect[1] >= rows || rect[3] >= cols {
+        return None;
+    }
+    let rects = slot_rects(rows, cols, cells);
+    let mut r = rect;
+    loop {
+        let before = r;
+        for rr in r[0]..=r[1] {
+            for cc in r[2]..=r[3] {
+                let q = rects[rr * cols + cc];
+                r = [r[0].min(q[0]), r[1].max(q[1]), r[2].min(q[2]), r[3].max(q[3])];
+            }
+        }
+        if r == before {
+            break;
+        }
+    }
+    let one_cell = rects[r[0] * cols + r[2]] == r;
+    (!one_cell).then_some(r)
+}
+
+fn has_text(c: &TableCell) -> bool {
+    c.paragraphs.iter().any(|p| p.runs.iter().any(|r| !r.text.is_empty()))
+}
+
+/// The text of merged cells, joined the way Publisher joins it (research 2026-12-02): the cells
+/// in reading order, each cell's text running on from the one before (its last paragraph
+/// continues into the next cell's first) with one space after the text of every non-empty
+/// cell except the last cell of the merge; empty cells add nothing; each cell's runs keep their
+/// own formatting. All cells empty: the first cell's (empty) paragraphs.
+pub fn join_cell_text(cells: &[&TableCell]) -> Vec<Paragraph> {
+    let mut out: Vec<Paragraph> = Vec::new();
+    let n = cells.len();
+    for (k, cell) in cells.iter().enumerate() {
+        if !has_text(cell) {
+            continue;
+        }
+        let mut paras = cell.paragraphs.clone();
+        if k + 1 < n {
+            if let Some(run) = paras.last_mut().and_then(|p| p.runs.iter_mut().rev().find(|r| !r.text.is_empty())) {
+                run.text.push(' ');
+            }
+        }
+        if out.is_empty() {
+            out = paras;
+        } else {
+            let first = paras.remove(0);
+            if let Some(last) = out.last_mut() {
+                last.runs.extend(first.runs);
+            }
+            out.extend(paras);
+        }
+    }
+    if out.is_empty() {
+        out = cells[0].paragraphs.clone();
+    }
+    out
+}
+
+/// Layout > Merge Cells: the slots of `rect` (`[first_row, last_row, first_col, last_col]`,
+/// grown by [`merge_rect`]) become one cell. Its top left slot holds the joined text
+/// ([`join_cell_text`]) and spans the rectangle; the other slots are covered (`row_span` 0, empty).
+pub fn merge_cells(shape: &mut Shape, rect: [usize; 4]) -> Result<(), CommandError> {
+    let id = shape.id;
+    let ShapeKind::Table { rows, cols, cells, .. } = &mut shape.kind else {
+        return Err(CommandError::NotTable(id));
+    };
+    let (r, c) = ((*rows).clamp(1, 1000) as usize, (*cols).clamp(1, 1000) as usize);
+    if rect[0] > rect[1] || rect[2] > rect[3] || rect[1] >= r || rect[3] >= c {
+        return Err(CommandError::BadCellRange(id));
+    }
+    cells.resize_with(r * c, empty_cell);
+    let rect = merge_rect(r, c, cells, rect).ok_or(CommandError::NothingToMerge(id))?;
+    let rects = slot_rects(r, c, cells);
+    // The cells inside the rectangle, each once, in reading order (a merged cell by its top
+    // left slot).
+    let anchors: Vec<usize> = (rect[0]..=rect[1])
+        .flat_map(|rr| (rect[2]..=rect[3]).map(move |cc| rr * c + cc))
+        .filter(|&i| rects[i][0] * c + rects[i][2] == i)
+        .collect();
+    let joined = {
+        let list: Vec<&TableCell> = anchors.iter().map(|&i| &cells[i]).collect();
+        join_cell_text(&list)
+    };
+    let first = rect[0] * c + rect[2];
+    for rr in rect[0]..=rect[1] {
+        for cc in rect[2]..=rect[3] {
+            let i = rr * c + cc;
+            if i == first {
+                continue;
+            }
+            let mut covered = empty_cell();
+            covered.margins_emu = cells[i].margins_emu;
+            covered.text_direction = cells[i].text_direction;
+            covered.merged = true;
+            covered.row_span = 0;
+            cells[i] = covered;
+        }
+    }
+    let cell = &mut cells[first];
+    cell.paragraphs = joined;
+    cell.merged = true;
+    cell.row_span = (rect[1] - rect[0] + 1) as u32;
+    cell.col_span = (rect[3] - rect[2] + 1) as u32;
     Ok(())
 }
 

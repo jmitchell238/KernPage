@@ -748,11 +748,7 @@ impl App {
             soon(ui, Icon::Table, "View\nGridlines", true);
         });
         self.rows_columns_group(ui);
-        group(ui, "Merge", false, |ui| {
-            soon(ui, Icon::Table, "Merge\nCells", true);
-            soon(ui, Icon::Table, "Split\nCells...", true);
-            soon_dd(ui, Icon::Table, "Diagonals", true);
-        });
+        self.merge_group(ui);
         group(ui, "Alignment", true, |ui| {
             anchor_grid(ui);
             self.text_direction_menu(ui);

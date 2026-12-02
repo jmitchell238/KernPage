@@ -172,6 +172,18 @@ pub enum Command {
         first: usize,
         count: usize,
     },
+    /// Layout > Merge Cells: the cells of the rectangle `first_row..=last_row` x
+    /// `first_col..=last_col` (0-based) become one cell. The rectangle grows to hold every
+    /// merged cell it touches; the text of the cells is joined in reading order (see
+    /// [`crate::table::merge_cells`]). Refused for a single cell. One undo step.
+    MergeTableCells {
+        page: usize,
+        shape: ShapeId,
+        first_row: usize,
+        last_row: usize,
+        first_col: usize,
+        last_col: usize,
+    },
     SetText {
         page: usize,
         id: ShapeId,
@@ -440,6 +452,7 @@ impl Command {
             | Command::InsertTableColumns { page, .. }
             | Command::DeleteTableRows { page, .. }
             | Command::DeleteTableColumns { page, .. }
+            | Command::MergeTableCells { page, .. }
             | Command::SetText { page, .. }
             | Command::SetCellText { page, .. }
             | Command::SetTextFormat { page, .. }
@@ -478,6 +491,7 @@ impl Command {
             | Command::InsertTableColumns { page, .. }
             | Command::DeleteTableRows { page, .. }
             | Command::DeleteTableColumns { page, .. }
+            | Command::MergeTableCells { page, .. }
             | Command::SetText { page, .. }
             | Command::SetCellText { page, .. }
             | Command::SetTextFormat { page, .. }
@@ -519,6 +533,7 @@ impl Command {
             Command::InsertTableColumns { .. } => "Insert Columns",
             Command::DeleteTableRows { .. } => "Delete Rows",
             Command::DeleteTableColumns { .. } => "Delete Columns",
+            Command::MergeTableCells { .. } => "Merge Cells",
             Command::SetText { .. } | Command::SetStoryText { .. } => "Edit Text",
             Command::SetCellText { .. } => "Edit Cell Text",
             Command::SetTextFormat { .. } | Command::FormatRuns { .. } => "Format Text",
@@ -602,6 +617,10 @@ pub enum CommandError {
     BadTrackRange(Axis),
     /// The last remaining row or column of a table cannot be deleted.
     LastTrack(Axis),
+    /// Merge Cells needs a rectangle of cells inside the table.
+    BadCellRange(ShapeId),
+    /// Merge Cells needs two or more cells (a rectangle that is one cell is refused).
+    NothingToMerge(ShapeId),
     NotPicture(ShapeId),
     NoSuchCell(ShapeId, usize),
     NoSuchStory(StoryId),
@@ -659,6 +678,8 @@ impl fmt::Display for CommandError {
             CommandError::LastTrack(a) => {
                 write!(f, "the last {} of a table cannot be deleted (delete the table instead)", a.name())
             }
+            CommandError::BadCellRange(id) => write!(f, "those cells are not in table {id}"),
+            CommandError::NothingToMerge(_) => write!(f, "select two or more cells to merge"),
             CommandError::NoSuchCell(id, c) => write!(f, "table {id} has no cell {c}"),
             CommandError::NoSuchStory(id) => write!(f, "there is no story {id}"),
             CommandError::NotGroupable => write!(
@@ -1765,6 +1786,18 @@ impl Editor {
             } => {
                 patches.extend(self.modify(page, shape, |s| {
                     crate::table::delete_tracks(s, Axis::Columns, first, count)
+                })?);
+            }
+            Command::MergeTableCells {
+                page,
+                shape,
+                first_row,
+                last_row,
+                first_col,
+                last_col,
+            } => {
+                patches.extend(self.modify(page, shape, |s| {
+                    crate::table::merge_cells(s, [first_row, last_row, first_col, last_col])
                 })?);
             }
             Command::SetText {

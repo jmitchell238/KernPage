@@ -339,6 +339,7 @@ pub fn table_cell_rect(shape: &Shape, cell: usize) -> Option<Rect> {
         cols,
         col_widths_emu,
         row_heights_emu,
+        cells,
         ..
     } = &shape.kind
     else {
@@ -351,14 +352,19 @@ pub fn table_cell_rect(shape: &Shape, cell: usize) -> Option<Rect> {
     if cell >= rows * cols {
         return None;
     }
-    let (r, c) = (cell / cols, cell % cols);
+    // A merged cell (and every slot it covers) has the rectangle of the whole merged cell.
+    let [r0, r1, c0, c1] = if cells.iter().any(|c| c.row_span != 1 || c.col_span > 1) {
+        crate::table::slot_rects(rows, cols, cells)[cell]
+    } else {
+        [cell / cols, cell / cols, cell % cols, cell % cols]
+    };
     let xs = track_edges(col_widths_emu, cols, shape.rect.w);
     let ys = track_edges(row_heights_emu, rows, shape.rect.h);
     Some(Rect::new(
-        shape.rect.x + xs[c],
-        shape.rect.y + ys[r],
-        xs[c + 1] - xs[c],
-        ys[r + 1] - ys[r],
+        shape.rect.x + xs[c0],
+        shape.rect.y + ys[r0],
+        xs[c1 + 1] - xs[c0],
+        ys[r1 + 1] - ys[r0],
     ))
 }
 

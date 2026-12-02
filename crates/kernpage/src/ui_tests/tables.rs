@@ -327,11 +327,11 @@ fn the_rest_of_the_layout_tab_stays_coming_soon() {
     let (mut ui, id) = table_ui(3, 2);
     click_cell(&mut ui, id, 0, 0);
     ui.click_tab("Layout");
-    for n in ["Select", "View Gridlines", "Merge Cells", "Split Cells...", "Diagonals"] {
+    for n in ["Select", "View Gridlines", "Split Cells...", "Diagonals"] {
         assert!(!on(&ui, n), "{n} is greyed");
     }
     let rev = ui.revision();
-    for n in ["Select", "View Gridlines", "Merge Cells", "Split Cells...", "Diagonals"] {
+    for n in ["Select", "View Gridlines", "Split Cells...", "Diagonals"] {
         ui.click_ribbon(n);
         assert_eq!(ui.revision(), rev, "{n} does nothing");
     }
@@ -573,4 +573,152 @@ fn a_table_inserted_from_the_dialog_saves_and_reopens() {
     let t = again.shapes().iter().find(|s| matches!(s.kind, ShapeKind::Table { .. })).expect("table");
     let ShapeKind::Table { rows, cols, .. } = &t.kind else { unreachable!() };
     assert_eq!((*rows, *cols), (2, 6));
+}
+
+// ---- Merge Cells (pw-2hqp) ---------------------------------------------------------------------------------------------
+
+fn texts(ui: &TestUi, id: ShapeId) -> Vec<String> {
+    let ShapeKind::Table { cells, .. } = &ui.shape(id).kind else { panic!() };
+    cells.iter().map(|c| c.paragraphs.iter().map(|p| p.text()).collect::<Vec<_>>().join("
+")).collect()
+}
+
+fn spans(ui: &TestUi, id: ShapeId) -> Vec<(u32, u32)> {
+    let ShapeKind::Table { cells, .. } = &ui.shape(id).kind else { panic!() };
+    cells.iter().map(|c| (c.row_span, c.col_span)).collect()
+}
+
+/// A 3 x 3 table with "a".."i" typed into its cells, caret left in the last one.
+fn lettered() -> (TestUi, ShapeId) {
+    let (mut ui, id) = table_ui(3, 3);
+    for (i, ch) in "abcdefghi".chars().enumerate() {
+        click_cell(&mut ui, id, i / 3, i % 3);
+        ui.type_text(&ch.to_string());
+    }
+    (ui, id)
+}
+
+/// Shift+click the block from cell (`r0`, `c0`) to (`r1`, `c1`): caret in the first, shift-click the last.
+fn select_block(ui: &mut TestUi, id: ShapeId, from: (usize, usize), to: (usize, usize)) {
+    click_cell(ui, id, from.0, from.1);
+    let at = cell_at(ui, id, to.0, to.1);
+    ui.click_mods(at, SHIFT);
+}
+
+#[test]
+fn merge_cells_sits_in_the_merge_group_of_the_layout_tab_and_needs_two_cells() {
+    let (mut ui, id) = table_ui(3, 3);
+    ui.click_tab("Layout");
+    assert!(ui.has_ribbon("Merge Cells"));
+    assert!(!on(&ui, "Merge Cells"), "greyed with the whole table selected");
+    click_cell(&mut ui, id, 1, 1);
+    assert!(!on(&ui, "Merge Cells"), "greyed with the caret in one cell");
+    let rev = ui.revision();
+    ui.click_ribbon("Merge Cells");
+    assert_eq!(ui.revision(), rev, "nothing happens");
+}
+
+#[test]
+fn shift_click_selects_a_block_of_cells_and_enables_merge_cells() {
+    let (mut ui, id) = lettered();
+    select_block(&mut ui, id, (0, 0), (1, 1));
+    assert_eq!(ui.app().cell_selection(), Some((id, [0, 1, 0, 1])), "rows 1-2, columns 1-2");
+    assert!(ui.app().edit.is_none(), "the cursor leaves the cell");
+    assert_eq!(ui.selected(), vec![id], "the table stays selected");
+    ui.click_tab("Layout");
+    assert!(on(&ui, "Merge Cells"));
+    // A second shift+click moves the far corner and keeps the first cell.
+    let at = cell_at(&ui, id, 1, 2);
+    ui.click_mods(at, SHIFT);
+    assert_eq!(ui.app().cell_selection(), Some((id, [0, 1, 0, 2])), "grown to columns 1-3");
+    // Clicking a cell puts the cursor there again and drops the block.
+    click_cell(&mut ui, id, 2, 2);
+    assert_eq!(ui.app().cell_selection(), None);
+    assert!(!on(&ui, "Merge Cells"));
+}
+
+#[test]
+fn merge_cells_joins_the_selected_cells_into_one_and_undo_brings_them_back() {
+    let (mut ui, id) = lettered();
+    let before = texts(&ui, id);
+    select_block(&mut ui, id, (0, 0), (0, 1));
+    ui.click_tab("Layout");
+    ui.click_ribbon("Merge Cells");
+    assert_eq!(texts(&ui, id)[..3], ["a b", "", "c"], "joined with a space, the covered cell is empty");
+    assert_eq!(spans(&ui, id)[..3], [(1, 2), (0, 1), (1, 1)]);
+    assert_eq!(ui.selected(), vec![id]);
+    assert!(!on(&ui, "Merge Cells"), "the merged cell is one cell: nothing more to merge");
+    ui.undo();
+    assert_eq!(texts(&ui, id), before, "Ctrl+Z splits it back with the text of every cell");
+    assert!(spans(&ui, id).iter().all(|s| *s == (1, 1)));
+}
+
+#[test]
+fn a_block_merge_makes_one_cell_and_a_click_in_it_edits_the_merged_cell() {
+    let (mut ui, id) = lettered();
+    select_block(&mut ui, id, (0, 0), (1, 1));
+    ui.click_tab("Layout");
+    ui.click_ribbon("Merge Cells");
+    assert_eq!(texts(&ui, id)[0], "a b d e");
+    assert_eq!(spans(&ui, id)[0], (2, 2));
+    // The covered slots are not separate cells any more: clicking where "e" was edits the merged cell.
+    let at = ui.at_emu(
+        ui.shape(id).rect.x + ui.shape(id).rect.w / 6,
+        ui.shape(id).rect.y + ui.shape(id).rect.h / 6,
+    );
+    ui.click_at(at);
+    assert_eq!(caret_cell(&mut ui), Some(0));
+    ui.type_text("!");
+    ui.click_at(ui.at_in(0.5, 0.5)); // away: commits the typing
+    assert!(texts(&ui, id)[0].contains('!'));
+}
+
+#[test]
+fn merging_over_a_merged_cell_takes_all_of_it() {
+    let (mut ui, id) = lettered();
+    select_block(&mut ui, id, (0, 0), (0, 1));
+    ui.click_tab("Layout");
+    ui.click_ribbon("Merge Cells");
+    // Rows 1-2 of columns 2-3 cut through the merged cell "a b": the block grows to hold it.
+    select_block(&mut ui, id, (1, 1), (0, 2));
+    ui.click_ribbon("Merge Cells");
+    assert_eq!(spans(&ui, id)[0], (2, 3));
+    assert_eq!(texts(&ui, id)[0], "a b c d e f");
+}
+
+#[test]
+fn rows_and_columns_of_a_merged_table_say_they_cannot_be_changed_yet() {
+    let (mut ui, id) = lettered();
+    select_block(&mut ui, id, (0, 0), (0, 1));
+    ui.click_tab("Layout");
+    ui.click_ribbon("Merge Cells");
+    click_cell(&mut ui, id, 2, 2);
+    let rev = ui.revision();
+    ui.click_ribbon("Insert Below");
+    assert_eq!(ui.revision(), rev, "the table is unchanged");
+    assert_eq!(dims(&ui, id), (3, 3));
+}
+
+#[test]
+fn a_merged_table_saves_and_reopens_with_the_merge() {
+    let (mut ui, id) = lettered();
+    select_block(&mut ui, id, (0, 0), (1, 1));
+    ui.click_tab("Layout");
+    ui.click_ribbon("Merge Cells");
+    let target = ui.env.files.join("merged.pub");
+    ui.dialogs.script_save(Some(target.clone()));
+    ui.key(CTRL, Key::S);
+    assert!(ui.app().error.is_none(), "{:?}", ui.app().error);
+
+    let mut again = TestUi::start();
+    again.app().open_path(&target);
+    assert!(again.app().error.is_none());
+    again.settle();
+    let t = again.shapes().iter().find(|s| matches!(s.kind, ShapeKind::Table { .. })).expect("the table came back");
+    let ShapeKind::Table { cells, .. } = &t.kind else { unreachable!() };
+    assert_eq!((cells[0].row_span, cells[0].col_span), (2, 2));
+    assert_eq!(cells[0].paragraphs[0].text(), "a b d e");
+    assert_eq!(cells[1].row_span, 0, "the covered cell is part of the merged cell");
+    assert_eq!(cells[2].paragraphs[0].text(), "c");
+    assert_eq!(cells[8].paragraphs[0].text(), "i");
 }

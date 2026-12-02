@@ -696,6 +696,9 @@ mod tests {
         if let ShapeKind::Table { cells, .. } = &mut doc.pages[0].shapes[0].kind {
             cells[0] = TableCell::plain("kept");
             cells[1].merged = true;
+            // A merged cell (spans of two rows and two columns) comes back from a snapshot.
+            cells[2].col_span = 2;
+            cells[2].row_span = 2;
         }
         let bytes = encode(&meta(1, 1), &doc).unwrap();
         assert_eq!(decode(&bytes).unwrap().document, doc);
@@ -712,6 +715,7 @@ mod tests {
         };
         assert_eq!((*rows, *cols, cells.len()), (3, 2, 6));
         assert!(cells.iter().all(|c| !c.merged));
+        assert_eq!((cells[2].row_span, cells[2].col_span), (2, 2), "spans are kept");
     }
 
     fn linked_doc() -> Document {

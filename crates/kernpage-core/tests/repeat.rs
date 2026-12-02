@@ -315,7 +315,7 @@ fn pdf_export_of_the_filled_publication_works_with_merged_groups() {
 }
 
 #[test]
-fn a_filled_publication_without_groups_saves_to_pub_and_groups_are_reported() {
+fn a_filled_publication_saves_to_pub_with_or_without_merged_groups() {
     use kernpage_core::SaveSource;
     let src = source();
     let save = |rep: TableRepeat| {
@@ -328,6 +328,7 @@ fn a_filled_publication_without_groups_saves_to_pub_and_groups_are_reported() {
         s.plan(ed.doc()).unsupported
     };
     assert!(save(repeat(false, false)).is_empty(), "a plain filled table is written");
+    // A merged group cell is written as a merged cell (spec 4E.2).
     let merged = save(repeat(true, false));
-    assert_eq!(merged, ["tables with merged cells"], "a merged group cell is reported");
+    assert!(merged.is_empty(), "a merged group cell is saved: {merged:?}");
 }

@@ -116,14 +116,15 @@ fn grid_list(columns: &[(u32, u32)], rows: &[(u32, u32)]) -> Vec<Vec<u8>> {
         .collect()
 }
 
-/// One record of the cells object for the cell at (`row`, `column`) (spec 4E.1.2).
-fn cell_record(row: u32, column: u32) -> Vec<u8> {
+/// One record of the cells object for the cell that spans rows `r0..=r1` and columns `c0..=c1`
+/// (spec 4E.1.2; an ordinary cell has `r0 == r1` and `c0 == c1`, a merged cell spans more, 4E.2).
+/// Zero items are omitted.
+fn cell_record(r0: u32, r1: u32, c0: u32, c1: u32) -> Vec<u8> {
     let mut b = Blk::new();
-    if row > 0 {
-        b = b.u32(1, row).u32(2, row);
-    }
-    if column > 0 {
-        b = b.u32(3, column).u32(4, column);
+    for (id, v) in [(1, r0), (2, r1), (3, c0), (4, c1)] {
+        if v > 0 {
+            b = b.u32(id, v);
+        }
     }
     b = b.u32(9, LINE_HEIGHT);
     for id in 10..=13 {
@@ -274,6 +275,36 @@ fn registry_slot(cts: &Cts, root: usize, kind: u64) -> Option<usize> {
 
 /// Insert a new table with the given frame on page `page_index` (0-based). Returns the new
 /// file and the table's `Contents` object number (`Shape::object_number`).
+/// For every slot (row-major) the rectangle `[first_row, last_row, first_column, last_column]` of
+/// the cell it belongs to, given the merged rectangles `merges` of the same form: its own slot
+/// unless a merge covers it. Refuses a rectangle outside the grid, one that is a single cell,
+/// and two that overlap.
+fn merged_slots(rows: usize, cols: usize, merges: &[[u32; 4]]) -> Result<Vec<[u32; 4]>> {
+    let mut out: Vec<[u32; 4]> = (0..rows * cols)
+        .map(|i| {
+            let (r, c) = ((i / cols) as u32, (i % cols) as u32);
+            [r, r, c, c]
+        })
+        .collect();
+    let mut taken = vec![false; rows * cols];
+    for m in merges {
+        let ok = m[0] <= m[1] && m[2] <= m[3] && (m[1] as usize) < rows && (m[3] as usize) < cols;
+        if !ok || (m[0] == m[1] && m[2] == m[3]) {
+            return fail(format!("merged cells {m:?} are outside the {rows} x {cols} grid or one cell"));
+        }
+        for r in m[0]..=m[1] {
+            for c in m[2]..=m[3] {
+                let i = r as usize * cols + c as usize;
+                if std::mem::replace(&mut taken[i], true) {
+                    return fail(format!("merged cells {m:?} overlap another merge"));
+                }
+                out[i] = *m;
+            }
+        }
+    }
+    Ok(out)
+}
+
 pub fn add_table(input: &[u8], page_index: usize, t: &NewTable) -> Result<(Vec<u8>, u32)> {
     let cells_total = u64::from(t.rows) * u64::from(t.columns);
     if t.rows == 0 || t.columns == 0 || cells_total > u64::from(MAX_CELLS) {
@@ -298,7 +329,7 @@ pub fn add_table(input: &[u8], page_index: usize, t: &NewTable) -> Result<(Vec<u
     }
     let mut texts: Vec<String> = t.cells.to_vec();
     texts.resize(cell_count, String::new());
-    add_table_tracks(input, page_index, t.left_emu, t.top_emu, &cols, &rows, &texts, false)
+    add_table_tracks(input, page_index, t.left_emu, t.top_emu, &cols, &rows, &texts, &[], false)
 }
 
 /// Insert a table whose columns and rows have the given `(running edge, size)` tracks and
@@ -313,6 +344,7 @@ fn add_table_tracks(
     cols: &[(u32, u32)],
     rows: &[(u32, u32)],
     texts: &[String],
+    merges: &[[u32; 4]],
     edited: bool,
 ) -> Result<(Vec<u8>, u32)> {
     let t = NewTable {
@@ -324,7 +356,13 @@ fn add_table_tracks(
         columns: cols.len() as u32,
         cells: &[],
     };
-    let cell_count = rows.len() * cols.len();
+    let slot_rects = merged_slots(rows.len(), cols.len(), merges)?;
+    // The cells of the file, in story order: every slot that is the top left of its rectangle, in
+    // row-major order (a merged cell once, covered slots not at all).
+    let cell_slots: Vec<usize> = (0..rows.len() * cols.len())
+        .filter(|&i| slot_rects[i][0] as usize * cols.len() + slot_rects[i][2] as usize == i)
+        .collect();
+    let cell_count = cell_slots.len();
     let doc = pub_format::read_bytes(input)?;
     let page = doc
         .surface(page_index)
@@ -347,26 +385,26 @@ fn add_table_tracks(
 
     // ---- Quill: the story, its TCD chunk and one MCLD frame per cell.
     let mut frames = Vec::with_capacity(cell_count);
-    for r in 0..t.rows as usize {
-        for c in 0..t.columns as usize {
-            let (x0, w) = (cols[c].0 - cols[c].1, cols[c].1);
-            let (y0, h) = (rows[r].0 - rows[r].1, rows[r].1);
-            let pt = |emu: f64| emu / EMU_PER_POINT;
-            let (x, y) = (pt(l + f64::from(x0)), pt(tp + f64::from(y0)));
-            let (wp, hp) = (pt(f64::from(w)), pt(f64::from(h)));
-            frames.push(NewFrame {
-                cache: Some(layout_cache(x, y, wp, hp)),
-                left_pt: x,
-                top_pt: y,
-                width_pt: wp,
-                height_pt: hp,
-                width_emu: w,
-                height_emu: h,
-            });
-        }
+    for &i in &cell_slots {
+        let [r0, r1, c0, c1] = slot_rects[i].map(|v| v as usize);
+        let (x0, w) = (cols[c0].0 - cols[c0].1, cols[c1].0 - (cols[c0].0 - cols[c0].1));
+        let (y0, h) = (rows[r0].0 - rows[r0].1, rows[r1].0 - (rows[r0].0 - rows[r0].1));
+        let pt = |emu: f64| emu / EMU_PER_POINT;
+        let (x, y) = (pt(l + f64::from(x0)), pt(tp + f64::from(y0)));
+        let (wp, hp) = (pt(f64::from(w)), pt(f64::from(h)));
+        frames.push(NewFrame {
+            cache: Some(layout_cache(x, y, wp, hp)),
+            left_pt: x,
+            top_pt: y,
+            width_pt: wp,
+            height_pt: hp,
+            width_emu: w,
+            height_emu: h,
+        });
     }
+    let story_texts: Vec<String> = cell_slots.iter().map(|&i| texts.get(i).cloned().unwrap_or_default()).collect();
     let streams = Streams::from_cfb(input)?;
-    let (quill, story) = quill::add_table_story(&streams.quill, texts, &frames)?;
+    let (quill, story) = quill::add_table_story(&streams.quill, &story_texts, &frames)?;
 
     // ---- Escher: one rectangle per cell, one frame in the page drawing.
     let mut esc = EscherDoc::parse(&streams.escher)?;
@@ -469,8 +507,12 @@ fn add_table_tracks(
         .u32(112, 0xFFFF_FFFD)
         .u32(183, 0)
         .encode();
-    let records: Vec<Vec<u8>> = (0..t.rows)
-        .flat_map(|r| (0..t.columns).map(move |c| cell_record(r, c)))
+    let records: Vec<Vec<u8>> = cell_slots
+        .iter()
+        .map(|&i| {
+            let [r0, r1, c0, c1] = slot_rects[i];
+            cell_record(r0, r1, c0, c1)
+        })
         .collect();
     let cells_body = Blk::new()
         .u16(1, cell_count as u16)
@@ -751,6 +793,12 @@ impl Layout {
 }
 
 fn read_layout(input: &[u8], table_id: u32) -> Result<Layout> {
+    read_layout_any(input, table_id, false)
+}
+
+/// [`read_layout`]; with `allow_merged` a table with merged cells is read too (its covered
+/// slots have no text).
+fn read_layout_any(input: &[u8], table_id: u32, allow_merged: bool) -> Result<Layout> {
     let doc = pub_format::read_bytes(input)?;
     let found = doc
         .pages
@@ -782,7 +830,9 @@ fn read_layout(input: &[u8], table_id: u32) -> Result<Layout> {
     {
         return fail("the table's grid or cells could not be read");
     }
-    if t.cell_props.iter().any(|p| p.first_row != p.last_row || p.first_column != p.last_column) {
+    if !allow_merged
+        && t.cell_props.iter().any(|p| p.first_row != p.last_row || p.first_column != p.last_column)
+    {
         return fail("tables with merged cells cannot be edited");
     }
     Ok(Layout {
@@ -972,6 +1022,7 @@ fn rebuild(input: &[u8], table_id: u32, l: &Layout) -> Result<(Vec<u8>, u32)> {
         &tracks(&l.widths),
         &tracks(&l.heights),
         &l.texts,
+        &[],
         true,
     )?;
     Ok((restore_format(bytes, object, l)?, object))
@@ -1020,6 +1071,25 @@ pub fn add_table_tracks_emu(
     heights: &[u32],
     texts: &[String],
 ) -> Result<(Vec<u8>, u32)> {
+    add_table_merged_emu(input, page_index, left_emu, top_emu, widths, heights, texts, &[])
+}
+
+/// [`add_table_tracks_emu`] with merged cells: each entry of `merges` is a rectangle
+/// `[first_row, last_row, first_column, last_column]` (0-based, inclusive, not one cell, no
+/// two overlapping) that is one cell holding the text of its top left slot; the texts of the
+/// other slots it covers are ignored. `texts` still has one string per grid slot, row-major.
+/// The cells go in the story in row-major order of their top left slots (spec 4E.2).
+#[allow(clippy::too_many_arguments)]
+pub fn add_table_merged_emu(
+    input: &[u8],
+    page_index: usize,
+    left_emu: i64,
+    top_emu: i64,
+    widths: &[u32],
+    heights: &[u32],
+    texts: &[String],
+    merges: &[[u32; 4]],
+) -> Result<(Vec<u8>, u32)> {
     check_tracks(widths, heights, texts)?;
     add_table_tracks(
         input,
@@ -1029,6 +1099,7 @@ pub fn add_table_tracks_emu(
         &tracks(widths),
         &tracks(heights),
         texts,
+        merges,
         !(is_uniform(widths) && is_uniform(heights)),
     )
 }
@@ -1047,8 +1118,24 @@ pub fn replace_table(
     heights: &[u32],
     texts: &[String],
 ) -> Result<(Vec<u8>, u32)> {
+    replace_table_merged(input, table_id, left_emu, top_emu, widths, heights, texts, &[])
+}
+
+/// [`replace_table`] with merged cells, see [`add_table_merged_emu`]. The table being
+/// replaced may itself have merged cells.
+#[allow(clippy::too_many_arguments)]
+pub fn replace_table_merged(
+    input: &[u8],
+    table_id: u32,
+    left_emu: i64,
+    top_emu: i64,
+    widths: &[u32],
+    heights: &[u32],
+    texts: &[String],
+    merges: &[[u32; 4]],
+) -> Result<(Vec<u8>, u32)> {
     check_tracks(widths, heights, texts)?;
-    let page = read_layout(input, table_id)?.page;
+    let page = read_layout_any(input, table_id, true)?.page;
     let without = delete_table(input, table_id)?;
     add_table_tracks(
         &without,
@@ -1058,6 +1145,7 @@ pub fn replace_table(
         &tracks(widths),
         &tracks(heights),
         texts,
+        merges,
         true,
     )
 }

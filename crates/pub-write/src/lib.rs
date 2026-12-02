@@ -36,8 +36,8 @@ pub use picture::{
 pub use shape::{add_shape, NewShapeKind, ShapeStyle};
 pub use style::{set_shape_style, ShapeLook};
 pub use table::{
-    add_table, add_table_tracks_emu, delete_table, delete_table_columns, delete_table_rows, insert_table_columns,
-    insert_table_rows, replace_table, NewTable, MAX_CELLS, MIN_COLUMN_EMU, MIN_ROW_EMU,
+    add_table, add_table_merged_emu, add_table_tracks_emu, delete_table, delete_table_columns, delete_table_rows, insert_table_columns,
+    insert_table_rows, replace_table, replace_table_merged, NewTable, MAX_CELLS, MIN_COLUMN_EMU, MIN_ROW_EMU,
 };
 pub use textbox::add_text_box;
 pub use wrapcols::{

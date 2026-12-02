@@ -237,6 +237,23 @@ fn table2_uses_real_sizes_and_multi_paragraph_cells() {
     }
 }
 
+#[kernpage_samples::test]
+fn merged_table_cells_are_drawn_as_one_cell_with_the_joined_text() {
+    // Publisher's merges (spec 4E.2): cells are 120 x 40 pt; the merged cell is 240 x 40 or 240 x 80 pt
+    // and its text is drawn once, from the top left slot.
+    let (_, pdf) = render_gen("table-merge-h");
+    let text = String::from_utf8_lossy(&pdf);
+    assert!(text.contains("240 40 re"), "the two cells are one 240 x 40 pt rectangle");
+    assert_eq!(text.matches("r1c1").count(), 1, "the joined text is drawn once");
+    assert!(text.contains("r1c2"), "...and holds the second cell's text");
+    assert!(text.contains("(r1c3) Tj") && text.contains("(r3c3) Tj"), "the other cells are drawn");
+
+    let (_, pdf) = render_gen("table-merge-block");
+    let text = String::from_utf8_lossy(&pdf);
+    assert!(text.contains("240 80 re"), "the block is one 240 x 80 pt rectangle");
+    assert_eq!(text.matches("r2c2").count(), 1);
+}
+
 fn has_font(name: &str) -> bool {
     Fonts::scan(&default_font_dirs())
         .find(name, false, false)

@@ -338,15 +338,20 @@ pub struct TableCell {
     pub paragraphs: Vec<Paragraph>,
     /// Left, top, right, bottom margins, EMU (default 36,576).
     pub margins_emu: [i64; 4],
-    /// The cell spans several rows or columns in the file (merged cells). The editor shows
-    /// such a table as plain cells; row and column commands refuse it.
+    /// The cell is part of a merged cell (it spans several rows or columns, or it is one of the
+    /// cells such a cell covers). Row and column commands refuse such a table.
     #[serde(default)]
     pub merged: bool,
     /// How many rows this cell covers going down (1 = an ordinary cell; more = the cell
-    /// spans the rows below it, as in a filled repeating table, spec KERN 1.4); 0 = the cell
-    /// is covered by the one above it and shows nothing.
+    /// spans the rows below it, as in a merged cell or a filled repeating table, spec KERN
+    /// 1.4); 0 = the cell is covered by another cell (above it or to its left) and shows
+    /// nothing.
     #[serde(default = "one_span", skip_serializing_if = "is_one_span")]
     pub row_span: u32,
+    /// How many columns this cell covers going right (1 = an ordinary cell; new in `.kern` 1.7).
+    /// Only meaningful while `row_span` is not 0.
+    #[serde(default = "one_span", skip_serializing_if = "is_one_span")]
+    pub col_span: u32,
     /// Direction of the cell's text (new in `.kern` 1.4).
     #[serde(default, skip_serializing_if = "TextDirection::is_horizontal")]
     pub text_direction: TextDirection,
@@ -369,6 +374,7 @@ impl TableCell {
             margins_emu: [Self::DEFAULT_MARGIN_EMU; 4],
             merged: false,
             row_span: 1,
+            col_span: 1,
             text_direction: TextDirection::Horizontal,
         }
     }

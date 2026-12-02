@@ -312,6 +312,8 @@ pub struct NewTableObject {
     pub paragraphs: Vec<Paragraph>,
     /// The text direction of each cell, row-major.
     pub directions: Vec<pub_format::TextDirection>,
+    /// The merged cells as rectangles `[first_row, last_row, first_column, last_column]`.
+    pub merges: Vec<[u32; 4]>,
 }
 
 /// A table of the file whose rows or columns changed: it is replaced (deleted and added again
@@ -333,6 +335,8 @@ pub struct TableRebuild {
     pub paragraphs: Vec<Paragraph>,
     /// The text direction of each cell, row-major.
     pub directions: Vec<pub_format::TextDirection>,
+    /// The merged cells as rectangles `[first_row, last_row, first_column, last_column]`.
+    pub merges: Vec<[u32; 4]>,
     /// Filled in by [`SaveSource::build`]: the new table's object number.
     pub new_object: Option<u32>,
     /// Filled in by [`SaveSource::build`]: the page's stacking order was put back (the new
@@ -2337,7 +2341,11 @@ impl SaveSource {
         unsupported: &mut Unsupported,
     ) {
         let id = cs.id;
-        if table_grid_changed(before, after) {
+        // A table with merged cells is written whole (the story holds one cell per merged
+        // rectangle, so the cell texts cannot be patched in place): the same replacement as a
+        // row or column change.
+        let has_merged = |k: &ShapeKind| matches!(k, ShapeKind::Table { cells, .. } if cells.iter().any(|c| c.merged));
+        if table_grid_changed(before, after) || has_merged(before) || has_merged(after) {
             self.plan_table_rebuild(before, cs, link, plan, unsupported);
             return;
         }
@@ -2448,18 +2456,18 @@ impl SaveSource {
             unsupported.add(WHY);
             return;
         }
-        let merged_before = matches!(before, ShapeKind::Table { cells, .. } if cells.iter().any(|c| c.merged));
+        let _ = before;
         let Ok(parts) = table_parts(cs) else {
             unsupported.add(WHY);
             return;
         };
         let object = object_numbers(&self.original)
             .and_then(|o| o.get(link.page)?.get(link.shape).copied());
-        let Some(object) = object.filter(|_| !merged_before) else {
+        let Some(object) = object else {
             unsupported.add(WHY);
             return;
         };
-        let ok = pub_write::replace_table(
+        let ok = pub_write::replace_table_merged(
             &self.original,
             object,
             cs.rect.x,
@@ -2467,6 +2475,7 @@ impl SaveSource {
             &parts.widths,
             &parts.heights,
             &parts.texts,
+            &parts.merges,
         )
         .is_ok();
         if !ok {
@@ -2485,6 +2494,7 @@ impl SaveSource {
             texts: parts.texts,
             paragraphs: parts.paragraphs,
             directions: parts.directions,
+            merges: parts.merges,
             new_object: None,
             order_restored: false,
         });
@@ -2620,7 +2630,7 @@ impl SaveSource {
             bytes = pub_write::delete_table(&bytes, d.object)?;
         }
         for r in &mut plan.table_rebuilds {
-            let (b, new_object) = pub_write::replace_table(
+            let (b, new_object) = pub_write::replace_table_merged(
                 &bytes,
                 r.object,
                 r.left_emu,
@@ -2628,6 +2638,7 @@ impl SaveSource {
                 &r.widths,
                 &r.heights,
                 &r.texts,
+                &r.merges,
             )?;
             bytes = write_table_format(b, new_object, &r.paragraphs)?;
             if r.directions.iter().any(|d| !d.is_horizontal()) {
@@ -2689,7 +2700,7 @@ impl SaveSource {
         for item in new_objects_in_order(&plan) {
             let b = match item {
                 NewObject::Table(n) => {
-                    let (b, object) = pub_write::add_table_tracks_emu(
+                    let (b, object) = pub_write::add_table_merged_emu(
                         &bytes,
                         n.page_index,
                         n.left_emu,
@@ -2697,6 +2708,7 @@ impl SaveSource {
                         &n.widths,
                         &n.heights,
                         &n.texts,
+                        &n.merges,
                     )?;
                     bytes = write_table_format(b, object, &n.paragraphs)?;
                     if n.directions.iter().any(|d| !d.is_horizontal()) {
@@ -3469,6 +3481,7 @@ struct TableParts {
     texts: Vec<String>,
     paragraphs: Vec<Paragraph>,
     directions: Vec<pub_format::TextDirection>,
+    merges: Vec<[u32; 4]>,
 }
 
 /// Has a table's grid (row or column count, track sizes or cell count) changed?
@@ -3531,9 +3544,6 @@ fn table_parts(s: &Shape) -> Result<TableParts, &'static str> {
     else {
         return Err("new objects");
     };
-    if cells.iter().any(|c| c.merged) {
-        return Err("tables with merged cells");
-    }
     if cells.iter().any(|c| crate::data::has_data_fields(&c.paragraphs)) {
         return Err(DATA_FIELDS_IN_TABLES);
     }
@@ -3556,11 +3566,26 @@ fn table_parts(s: &Shape) -> Result<TableParts, &'static str> {
         .iter()
         .map(to_u32)
         .collect::<Result<Vec<_>, _>>()?;
+    // Merged cells: each rectangle is one cell, written at its top left slot; the slots it
+    // covers have no text (spec 4E.2).
+    let rects = crate::table::slot_rects(r, c, cells);
+    let covered = |i: usize| rects[i][0] * c + rects[i][2] != i;
+    let mut merges: Vec<[u32; 4]> = Vec::new();
+    for i in 0..r * c {
+        let q = rects[i];
+        if !covered(i) && (q[0] != q[1] || q[2] != q[3]) {
+            merges.push(q.map(|v| v as u32));
+        }
+    }
     let mut texts = Vec::with_capacity(r * c);
     let mut paragraphs = Vec::new();
     let mut directions = Vec::with_capacity(r * c);
     for i in 0..r * c {
         directions.push(cells.get(i).map_or(Default::default(), |c| c.text_direction));
+        if covered(i) {
+            texts.push(String::new());
+            continue;
+        }
         let cell_paras: Vec<Paragraph> = match cells.get(i) {
             Some(cell) if !cell.paragraphs.is_empty() => cell.paragraphs.clone(),
             _ => vec![Paragraph::plain("")],
@@ -3574,6 +3599,7 @@ fn table_parts(s: &Shape) -> Result<TableParts, &'static str> {
         texts,
         paragraphs,
         directions,
+        merges,
     })
 }
 
@@ -3598,6 +3624,7 @@ fn new_table_object(
         texts: parts.texts,
         paragraphs: parts.paragraphs,
         directions: parts.directions,
+        merges: parts.merges,
     })
 }
 

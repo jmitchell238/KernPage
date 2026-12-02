@@ -47,8 +47,13 @@ pub const FORMAT_VERSION_CAPS: &str = "1.6";
 pub const FEATURE_CAPS: &str = "caps";
 /// The optional feature named in the manifest of a file with text turned 270 degrees.
 pub const FEATURE_ROTATE_270: &str = "rotate-270";
+/// The version written when a table cell spans several columns (spec KERN-FORMAT.md, "Version
+/// 1.7").
+pub const FORMAT_VERSION_MERGED: &str = "1.7";
+/// The optional feature named in the manifest of a file with cells that span columns.
+pub const FEATURE_MERGED_CELLS: &str = "merged-cells";
 const MAJOR: u32 = 1;
-const MINOR: u32 = 6;
+const MINOR: u32 = 7;
 pub const MIMETYPE: &str = "application/vnd.kernpage.document+zip";
 const DOCUMENT_ENTRY: &str = "document.json";
 const IMAGE_DIR: &str = "assets/images/";
@@ -290,9 +295,19 @@ pub fn write_kern_with_id(doc: &Document, document_id: &str) -> Result<Vec<u8>> 
     if rotate270 {
         features.push(FEATURE_ROTATE_270.to_owned());
     }
+    // Cells that span columns: 1.7, optional feature `merged-cells`; an older reader draws the
+    // cell one column wide (the cells it covers stay hidden).
+    let merged = doc.pages.iter().flat_map(|p| &p.shapes).chain(doc.masters.iter().flat_map(|m| m.all_shapes())).any(|s| {
+        matches!(&s.kind, crate::model::ShapeKind::Table { cells, .. } if cells.iter().any(|c| c.col_span != 1))
+    });
+    if merged {
+        features.push(FEATURE_MERGED_CELLS.to_owned());
+    }
     let manifest = serde_json::to_vec(&ManifestOut {
         format: "KERN",
-        format_version: if caps || rotate270 {
+        format_version: if merged {
+            FORMAT_VERSION_MERGED
+        } else if caps || rotate270 {
             FORMAT_VERSION_CAPS
         } else if poster {
             FORMAT_VERSION_POSTER

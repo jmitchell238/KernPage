@@ -129,6 +129,8 @@ enum Request {
     Create(Shape, bool),
     BeginEdit(ShapeId),
     BeginCellEdit(ShapeId, usize),
+    /// Shift+click in a table: select the cells from the first cell (anchor) to this one.
+    SelectCells(ShapeId, usize, usize),
     CommitEdit,
     /// The text of the editor changed: flow a linked story on at once.
     LiveSync,
@@ -356,6 +358,19 @@ impl App {
         // Preview Results: the row whose values the data fields show.
         let data_row = self.data.preview_row(ed.doc());
         let edit_cell = self.edit.as_ref().and_then(|e| e.cell);
+        // The table cells selected as a block (Merge Cells), as a page rectangle to highlight.
+        let cell_block = self.cell_selection().and_then(|(id, rect)| {
+            let s = ed.doc().shape(self.page, id)?;
+            let ShapeKind::Table { cols, .. } = &s.kind else { return None };
+            let cols = (*cols).max(1) as usize;
+            let a = kernpage_core::geometry::table_cell_rect(s, rect[0] * cols + rect[2])?;
+            let b = kernpage_core::geometry::table_cell_rect(s, rect[1] * cols + rect[3])?;
+            let (l, t) = (a.x.min(b.x), a.y.min(b.y));
+            Some(Rect::new(l, t, a.right().max(b.right()) - l, a.bottom().max(b.bottom()) - t))
+        });
+        // The cell the text cursor is in, for Shift+click to start a block from.
+        let caret_in = self.edit.as_ref().and_then(|e| e.cell.map(|c| (e.id, c)));
+        let block_anchor = self.cell_sel.map(|s| (s.id, s.anchor));
         let sel_all = self.selected_ids();
         let multi_on = sel_all.len() > 1;
         // Resize handles and the single-object shortcuts only apply to a lone selection.
@@ -513,7 +528,24 @@ impl App {
             } else if resp.clicked_by(PointerButton::Primary) {
                 if let Some(pp) = resp.interact_pointer_pos() {
                     let (x, y) = to_emu(pp);
-                    if tool == Tool::Select {
+                    // Shift+click in the selected table: select the cells from the one with the
+                    // text cursor (or the block's first cell) to the one clicked.
+                    let shift_only = ui.input(|i| i.modifiers.shift && !i.modifiers.command);
+                    let block_to = if tool == Tool::Select && shift_only {
+                        hit_test(pg, x, y, tol)
+                            .filter(|h| selection == Some(*h))
+                            .and_then(|id| pg.shape(id).and_then(|s| table_cell_at(s, x, y)).map(|c| (id, c)))
+                    } else {
+                        None
+                    };
+                    if let Some((id, focus)) = block_to {
+                        let anchor = block_anchor
+                            .filter(|a| a.0 == id)
+                            .or(caret_in.filter(|a| a.0 == id))
+                            .map_or(focus, |a| a.1);
+                        requests.push(Request::CommitEdit);
+                        requests.push(Request::SelectCells(id, anchor, focus));
+                    } else if tool == Tool::Select {
                         requests.push(Request::CommitEdit);
                         let hit = hit_test(pg, x, y, tol);
                         // Clicking a cell of the already-selected table edits that cell.
@@ -901,6 +933,12 @@ impl App {
                 }
             }
 
+            // The cells selected as a block.
+            if let Some(r) = cell_block {
+                let sr = view.screen_rect(r);
+                painter.rect_filled(sr, 0.0, ACCENT_COLOR.gamma_multiply(0.25));
+                painter.rect_stroke(sr, 0.0, Stroke::new(1.5, ACCENT_COLOR), StrokeKind::Middle);
+            }
             // Selection outline and handles.
             if let Some(id) = selection {
                 if let Some(s) = pg.shape(id) {
@@ -1328,6 +1366,9 @@ impl App {
                 }
                 Request::BeginEdit(id) => self.begin_edit(id),
                 Request::BeginCellEdit(id, cell) => self.begin_cell_edit(id, cell),
+                Request::SelectCells(id, anchor, focus) => {
+                    self.select_cells(id, anchor, focus);
+                }
                 Request::CommitEdit => self.commit_edit(),
                 Request::LiveSync => self.live_sync(ui.ctx()),
                 Request::LinkedKey(k) => self.linked_edge_key(ui.ctx(), k),

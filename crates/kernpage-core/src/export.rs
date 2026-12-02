@@ -253,27 +253,18 @@ fn shape(s: &Shape, page_w: i64, page_h: i64, layout_only: bool) -> pf::Shape {
                     })
                     .collect(),
                 cell_props: {
-                    // A cell that spans rows shares its rows with the cells it covers.
-                    let mut anchor: Vec<(u32, u32)> = vec![(0, 0); cols as usize];
+                    // A merged cell and the cells it covers share one rectangle.
+                    let rects = crate::table::slot_rects(rows as usize, cols as usize, cells);
                     (0..n)
                         .map(|i| {
-                            let (r, c) = ((i / cols as usize) as u32, (i % cols as usize) as u32);
                             let m = cell(i)
                                 .map_or([TableCell::DEFAULT_MARGIN_EMU; 4], |c| c.margins_emu);
-                            let span = cell(i).map_or(1, |c| c.row_span);
-                            let (first, last) = match span {
-                                1 => (r, r),
-                                0 => anchor[c as usize],
-                                n => {
-                                    anchor[c as usize] = (r, r + n - 1);
-                                    (r, r + n - 1)
-                                }
-                            };
+                            let [r0, r1, c0, c1] = rects.get(i).copied().unwrap_or([0; 4]);
                             pf::CellProps {
-                                first_row: first,
-                                last_row: last.min(rows - 1),
-                                first_column: c,
-                                last_column: c,
+                                first_row: r0 as u32,
+                                last_row: r1 as u32,
+                                first_column: c0 as u32,
+                                last_column: c1 as u32,
                                 margin_left_emu: ueemu(m[0]),
                                 margin_top_emu: ueemu(m[1]),
                                 margin_right_emu: ueemu(m[2]),

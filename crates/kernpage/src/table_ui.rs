@@ -76,6 +76,15 @@ pub(crate) struct Caret {
     pub col: usize,
 }
 
+/// Table cells selected as a block: from the cell `anchor` to the cell `focus` (row-major
+/// indexes), set by Shift+click.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct CellSel {
+    pub id: kernpage_core::ShapeId,
+    pub anchor: usize,
+    pub focus: usize,
+}
+
 /// Which way a row or column goes in or out.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Insert {
@@ -335,6 +344,87 @@ impl App {
             row: cell / cols,
             col: cell % cols,
         })
+    }
+
+    /// The block of cells selected with Shift+click, as `(table, [first row, last row, first
+    /// column, last column])`; `None` when there is none, or it no longer fits the table.
+    pub(crate) fn cell_selection(&self) -> Option<(kernpage_core::ShapeId, [usize; 4])> {
+        let sel = self.cell_sel?;
+        if self.edit.is_some() || self.selection != Some(sel.id) || self.page_of_selection_missing() {
+            return None;
+        }
+        let shape = self.editor.as_ref()?.doc().shape(self.page, sel.id)?;
+        let ShapeKind::Table { rows, cols, .. } = &shape.kind else {
+            return None;
+        };
+        let (rows, cols) = ((*rows).max(1) as usize, (*cols).max(1) as usize);
+        if sel.anchor >= rows * cols || sel.focus >= rows * cols {
+            return None;
+        }
+        let (ar, ac, fr, fc) = (sel.anchor / cols, sel.anchor % cols, sel.focus / cols, sel.focus % cols);
+        Some((sel.id, [ar.min(fr), ar.max(fr), ac.min(fc), ac.max(fc)]))
+    }
+
+    fn page_of_selection_missing(&self) -> bool {
+        !self.multi.is_empty() || self.editor.is_none()
+    }
+
+    /// Shift+click: the cells from `anchor` to `focus` of table `id` are selected.
+    pub(crate) fn select_cells(&mut self, id: kernpage_core::ShapeId, anchor: usize, focus: usize) {
+        self.cell_sel = Some(CellSel { id, anchor, focus });
+        self.selection = Some(id);
+        self.multi.clear();
+    }
+
+    /// What Merge Cells would make of the selected block (grown to hold merged cells it
+    /// touches): `None` unless that is two or more cells.
+    fn merge_target(&self) -> Option<(kernpage_core::ShapeId, [usize; 4])> {
+        let (id, rect) = self.cell_selection()?;
+        let shape = self.editor.as_ref()?.doc().shape(self.page, id)?;
+        let ShapeKind::Table { rows, cols, cells, .. } = &shape.kind else {
+            return None;
+        };
+        let (rows, cols) = ((*rows).max(1) as usize, (*cols).max(1) as usize);
+        kernpage_core::table::merge_rect(rows, cols, cells, rect).map(|r| (id, r))
+    }
+
+    /// Layout > Merge Cells: the selected block becomes one cell; the merged cell stays selected.
+    fn merge_selected_cells(&mut self) {
+        let Some((id, r)) = self.merge_target() else { return };
+        let rev = self.revision();
+        self.exec(Command::MergeTableCells {
+            page: self.page,
+            shape: id,
+            first_row: r[0],
+            last_row: r[1],
+            first_col: r[2],
+            last_col: r[3],
+        });
+        if self.revision() != rev {
+            let cols = match self.editor.as_ref().and_then(|e| e.doc().shape(self.page, id)).map(|s| &s.kind) {
+                Some(ShapeKind::Table { cols, .. }) => (*cols).max(1) as usize,
+                _ => return,
+            };
+            let top_left = r[0] * cols + r[2];
+            self.cell_sel = Some(CellSel { id, anchor: top_left, focus: top_left });
+        }
+    }
+
+    /// Layout > Merge: Merge Cells (on only for a block of two or more cells selected with
+    /// Shift+click), Split Cells... and Diagonals (coming soon).
+    pub(crate) fn merge_group(&mut self, ui: &mut Ui) {
+        let can = self.merge_target().is_some();
+        let mut merge = false;
+        group(ui, "Merge", false, |ui| {
+            merge = Btn::large(Icon::Table, "Merge
+Cells").enabled(can).show(ui).clicked();
+            crate::ribbon::soon(ui, Icon::Table, "Split
+Cells...", true);
+            crate::ribbon::soon_dd(ui, Icon::Table, "Diagonals", true);
+        });
+        if merge {
+            self.merge_selected_cells();
+        }
     }
 
     /// Layout > Insert Above / Below / Left / Right: one empty row or column next to the
