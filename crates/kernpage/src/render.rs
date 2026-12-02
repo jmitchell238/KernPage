@@ -1169,7 +1169,7 @@ pub fn script_font(fonts: &FontMgr, r: &kernpage_core::Run, zoom: f64, nominal: 
 }
 
 /// Append `r` to `job` as shown: in capitals under All Caps and Small Caps, the letters that were
-/// lower case at 0.8 of the size under Small Caps. The same characters as `r.text`, one for one.
+/// lower case at SMALL_CAPS_FACTOR (0.8, measured) of the size under Small Caps. The same characters as `r.text`, one for one.
 pub fn append_run(job: &mut LayoutJob, r: &kernpage_core::Run, fmt: TextFormat) {
     if r.caps == kernpage_core::Caps::None {
         job.append(&r.text, 0.0, fmt);
