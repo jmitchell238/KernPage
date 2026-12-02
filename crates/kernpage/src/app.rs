@@ -527,6 +527,8 @@ pub struct App {
     pub tool: Tool,
     pub drag: Option<Drag>,
     pub edit: Option<EditState>,
+    /// Table cells selected as a block with Shift+click (Layout > Merge Cells works on them).
+    pub cell_sel: Option<crate::table_ui::CellSel>,
     pub clipboard: Vec<Shape>,
     /// Ids (in `clipboard`) of linked text frames: their copies are empty, new, unlinked
     /// boxes and paste a little closer to the original (Publisher 2021).
@@ -661,6 +663,7 @@ impl App {
             tool: Tool::Select,
             drag: None,
             edit: None,
+            cell_sel: None,
             clipboard: Vec::new(),
             clipboard_blank: Vec::new(),
             overflow_cache: std::cell::Cell::new(None),
@@ -1729,6 +1732,7 @@ It is not a PNG or JPEG picture it can read."));
             return;
         }
         self.commit_edit();
+        self.cell_sel = None;
         let Some(ed) = &self.editor else { return };
         let Some(shape) = ed.doc().shape(self.page, id) else {
             return;

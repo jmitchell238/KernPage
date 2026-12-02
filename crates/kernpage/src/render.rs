@@ -375,16 +375,19 @@ impl PageView<'_> {
                 let ys = edges(row_heights_emu, rows, rect.height());
                 for r in 0..rows {
                     for c in 0..cols {
-                        // A cell that spans rows (a filled repeating table) covers the rows
-                        // below it; the cells it covers draw nothing.
+                        // A merged cell (or a group cell of a filled repeating table) covers
+                        // the rows below it and the columns to its right; the cells it covers
+                        // draw nothing.
                         let span = cells.get(r * cols + c).map_or(1, |c| c.row_span);
                         if span == 0 {
                             continue;
                         }
                         let last = (r + span as usize).min(rows);
+                        let across = cells.get(r * cols + c).map_or(1, |c| c.col_span.max(1));
+                        let last_col = (c + across as usize).min(cols);
                         let cell_rect = egui::Rect::from_min_max(
                             rect.min + Vec2::new(xs[c], ys[r]),
-                            rect.min + Vec2::new(xs[c + 1], ys[last]),
+                            rect.min + Vec2::new(xs[last_col], ys[last]),
                         );
                         if !no_grid {
                             self.stroke_rect(turn, cell_rect, grid);
