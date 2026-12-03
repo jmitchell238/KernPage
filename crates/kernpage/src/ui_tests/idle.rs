@@ -6,6 +6,8 @@ use super::support::*;
 /// Fonts loaded, frames settled, and then no immediate repaint is requested.
 fn assert_idle(ui: &mut TestUi, what: &str) {
     ui.wait_for_fonts();
+    // Thumbnails of recent files load on worker threads that repaint when they finish.
+    ui.app().start_thumbs.wait_idle();
     ui.settle();
     // Ten more frames: each must end without an immediate repaint request.
     for n in 0..10 {
