@@ -85,7 +85,7 @@ helps just as much.
 
 ## Project status
 
-Early development: version 0.3.3 is released (see the [latest release](https://github.com/jmitchell238/KernPage/releases/latest) and [docs/release-notes/0.3.3.md](docs/release-notes/0.3.3.md)). See
+Early development: version 0.3.4 is released (see the [latest release](https://github.com/jmitchell238/KernPage/releases/latest) and [docs/release-notes/0.3.4.md](docs/release-notes/0.3.4.md)). See
 [ROADMAP.md](ROADMAP.md) for what is done and what is next, and [docs/FEATURES.md](docs/FEATURES.md)
 for the feature-by-feature list.
 
