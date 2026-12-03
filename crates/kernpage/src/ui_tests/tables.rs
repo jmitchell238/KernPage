@@ -722,3 +722,88 @@ fn a_merged_table_saves_and_reopens_with_the_merge() {
     assert_eq!(cells[2].paragraphs[0].text(), "c");
     assert_eq!(cells[8].paragraphs[0].text(), "i");
 }
+
+// ---- Split Cells (pw-y4yl) ----------------------------------------------------------------------------------------------
+
+#[test]
+fn split_cells_is_greyed_on_an_ordinary_cell_and_on_the_whole_table() {
+    let (mut ui, id) = lettered();
+    ui.click_tab("Layout");
+    assert!(ui.has_ribbon("Split Cells..."));
+    click_cell(&mut ui, id, 1, 1);
+    assert!(!on(&ui, "Split Cells..."), "cursor in an ordinary cell");
+    select_block(&mut ui, id, (0, 0), (0, 1));
+    assert!(!on(&ui, "Split Cells..."), "a block of ordinary cells (that is for Merge Cells)");
+    let rev = ui.revision();
+    ui.click_ribbon("Split Cells...");
+    assert_eq!(ui.revision(), rev, "nothing happens");
+}
+
+#[test]
+fn split_cells_is_on_with_the_cursor_in_a_merged_cell_and_splits_it() {
+    let (mut ui, id) = lettered();
+    select_block(&mut ui, id, (0, 0), (1, 1));
+    ui.click_tab("Layout");
+    ui.click_ribbon("Merge Cells");
+    // The merged cell stays selected after the merge: Split Cells is on.
+    assert!(on(&ui, "Split Cells..."));
+    // Put the cursor in the merged cell instead (a click where "e" was).
+    click_cell(&mut ui, id, 0, 0);
+    assert!(on(&ui, "Split Cells..."), "cursor in the merged cell");
+    ui.click_ribbon("Split Cells...");
+    assert_eq!(texts(&ui, id)[..6], ["a b d e", "", "c", "", "", "f"], "all the text stays in the first cell");
+    assert!(spans(&ui, id).iter().all(|s| *s == (1, 1)));
+    assert!(!on(&ui, "Split Cells..."), "ordinary cells now");
+    assert!(on(&ui, "Merge Cells") == false, "one cell selected: nothing to merge");
+}
+
+#[test]
+fn split_cells_undo_is_one_step_and_redo_splits_again() {
+    let (mut ui, id) = lettered();
+    select_block(&mut ui, id, (0, 0), (0, 1));
+    ui.click_tab("Layout");
+    ui.click_ribbon("Merge Cells");
+    ui.click_ribbon("Split Cells...");
+    assert!(spans(&ui, id).iter().all(|s| *s == (1, 1)));
+    ui.undo();
+    assert_eq!(spans(&ui, id)[..3], [(1, 2), (0, 1), (1, 1)], "one Ctrl+Z puts the merged cell back");
+    assert_eq!(texts(&ui, id)[0], "a b");
+    ui.undo();
+    assert!(spans(&ui, id).iter().all(|s| *s == (1, 1)), "the next Ctrl+Z is the merge");
+}
+
+#[test]
+fn a_split_table_takes_rows_and_columns_again() {
+    let (mut ui, id) = lettered();
+    select_block(&mut ui, id, (0, 0), (0, 1));
+    ui.click_tab("Layout");
+    ui.click_ribbon("Merge Cells");
+    ui.click_ribbon("Split Cells...");
+    click_cell(&mut ui, id, 2, 2);
+    ui.click_ribbon("Insert Below");
+    assert_eq!(dims(&ui, id), (4, 3));
+}
+
+#[test]
+fn a_split_table_saves_and_reopens_split() {
+    let (mut ui, id) = lettered();
+    select_block(&mut ui, id, (0, 0), (1, 1));
+    ui.click_tab("Layout");
+    ui.click_ribbon("Merge Cells");
+    ui.click_ribbon("Split Cells...");
+    let target = ui.env.files.join("split.pub");
+    ui.dialogs.script_save(Some(target.clone()));
+    ui.key(CTRL, Key::S);
+    assert!(ui.app().error.is_none(), "{:?}", ui.app().error);
+
+    let mut again = TestUi::start();
+    again.app().open_path(&target);
+    assert!(again.app().error.is_none());
+    again.settle();
+    let t = again.shapes().iter().find(|s| matches!(s.kind, ShapeKind::Table { .. })).expect("the table came back");
+    let ShapeKind::Table { cells, .. } = &t.kind else { unreachable!() };
+    assert!(cells.iter().all(|c| (c.row_span, c.col_span) == (1, 1)), "no merged cell");
+    assert_eq!(cells[0].paragraphs[0].text(), "a b d e");
+    assert_eq!(cells[1].paragraphs[0].text(), "");
+    assert_eq!(cells[2].paragraphs[0].text(), "c");
+}

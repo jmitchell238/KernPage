@@ -184,6 +184,15 @@ pub enum Command {
         first_col: usize,
         last_col: usize,
     },
+    /// Layout > Split Cells: the merged cell that holds slot (`row`, `col`) (0-based; any slot
+    /// of it) becomes its separate cells again (see [`crate::table::split_cell`]). Refused when
+    /// the slot is not in a merged cell. One undo step.
+    SplitTableCells {
+        page: usize,
+        shape: ShapeId,
+        row: usize,
+        col: usize,
+    },
     SetText {
         page: usize,
         id: ShapeId,
@@ -453,6 +462,7 @@ impl Command {
             | Command::DeleteTableRows { page, .. }
             | Command::DeleteTableColumns { page, .. }
             | Command::MergeTableCells { page, .. }
+            | Command::SplitTableCells { page, .. }
             | Command::SetText { page, .. }
             | Command::SetCellText { page, .. }
             | Command::SetTextFormat { page, .. }
@@ -492,6 +502,7 @@ impl Command {
             | Command::DeleteTableRows { page, .. }
             | Command::DeleteTableColumns { page, .. }
             | Command::MergeTableCells { page, .. }
+            | Command::SplitTableCells { page, .. }
             | Command::SetText { page, .. }
             | Command::SetCellText { page, .. }
             | Command::SetTextFormat { page, .. }
@@ -534,6 +545,7 @@ impl Command {
             Command::DeleteTableRows { .. } => "Delete Rows",
             Command::DeleteTableColumns { .. } => "Delete Columns",
             Command::MergeTableCells { .. } => "Merge Cells",
+            Command::SplitTableCells { .. } => "Split Cells",
             Command::SetText { .. } | Command::SetStoryText { .. } => "Edit Text",
             Command::SetCellText { .. } => "Edit Cell Text",
             Command::SetTextFormat { .. } | Command::FormatRuns { .. } => "Format Text",
@@ -621,6 +633,8 @@ pub enum CommandError {
     BadCellRange(ShapeId),
     /// Merge Cells needs two or more cells (a rectangle that is one cell is refused).
     NothingToMerge(ShapeId),
+    /// Split Cells on a cell that is not merged.
+    NothingToSplit(ShapeId),
     NotPicture(ShapeId),
     NoSuchCell(ShapeId, usize),
     NoSuchStory(StoryId),
@@ -680,6 +694,7 @@ impl fmt::Display for CommandError {
             }
             CommandError::BadCellRange(id) => write!(f, "those cells are not in table {id}"),
             CommandError::NothingToMerge(_) => write!(f, "select two or more cells to merge"),
+            CommandError::NothingToSplit(_) => write!(f, "the cell is not merged, so there is nothing to split"),
             CommandError::NoSuchCell(id, c) => write!(f, "table {id} has no cell {c}"),
             CommandError::NoSuchStory(id) => write!(f, "there is no story {id}"),
             CommandError::NotGroupable => write!(
@@ -1799,6 +1814,9 @@ impl Editor {
                 patches.extend(self.modify(page, shape, |s| {
                     crate::table::merge_cells(s, [first_row, last_row, first_col, last_col])
                 })?);
+            }
+            Command::SplitTableCells { page, shape, row, col } => {
+                patches.extend(self.modify(page, shape, |s| crate::table::split_cell(s, row, col))?);
             }
             Command::SetText {
                 page,

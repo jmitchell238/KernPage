@@ -432,6 +432,55 @@ pub fn merge_cells(shape: &mut Shape, rect: [usize; 4]) -> Result<(), CommandErr
     Ok(())
 }
 
+/// The merged cell that holds slot (`row`, `col`) as `[first_row, last_row, first_col,
+/// last_col]`; `None` for an ordinary cell or a slot outside the table.
+pub fn merged_cell_at(rows: usize, cols: usize, cells: &[TableCell], row: usize, col: usize) -> Option<[usize; 4]> {
+    if row >= rows || col >= cols {
+        return None;
+    }
+    let r = slot_rects(rows, cols, cells)[row * cols + col];
+    (r[0] != r[1] || r[2] != r[3]).then_some(r)
+}
+
+/// Layout > Split Cells: the merged cell that holds slot (`row`, `col`) becomes ordinary cells
+/// again, one per slot of its rectangle. Publisher 2021 keeps all the text in the top left cell
+/// and leaves the others empty (research tblsplit-2026-12-02); the cells keep the formatting
+/// they had before the merge where this model still has it (margins, text direction).
+pub fn split_cell(shape: &mut Shape, row: usize, col: usize) -> Result<(), CommandError> {
+    let id = shape.id;
+    let ShapeKind::Table { rows, cols, cells, .. } = &mut shape.kind else {
+        return Err(CommandError::NotTable(id));
+    };
+    let (r, c) = ((*rows).clamp(1, 1000) as usize, (*cols).clamp(1, 1000) as usize);
+    if row >= r || col >= c {
+        return Err(CommandError::BadCellRange(id));
+    }
+    cells.resize_with(r * c, empty_cell);
+    let rect = merged_cell_at(r, c, cells, row, col).ok_or(CommandError::NothingToSplit(id))?;
+    let first = rect[0] * c + rect[2];
+    let blank = empty_cell_like(&cells[first]).paragraphs;
+    for rr in rect[0]..=rect[1] {
+        for cc in rect[2]..=rect[3] {
+            let i = rr * c + cc;
+            let cell = &mut cells[i];
+            if i != first {
+                cell.paragraphs = blank.clone();
+            }
+            cell.row_span = 1;
+            cell.col_span = 1;
+            cell.merged = false;
+        }
+    }
+    // A slot that is still inside another merged cell keeps the flag (the merged flag marks
+    // every slot of a table that has merged cells).
+    let still = slot_rects(r, c, cells);
+    for (i, cell) in cells.iter_mut().enumerate().take(r * c) {
+        let q = still[i];
+        cell.merged = q[0] != q[1] || q[2] != q[3];
+    }
+    Ok(())
+}
+
 /// Publisher grows a table row to fit its text (`GrowToFitText`, spec 4E.1): a row is as
 /// high as its tallest cell's text plus that cell's top and bottom margins, and never lower
 /// than the height it was set to (`row_set_emu`, else the stored height). Call it after
