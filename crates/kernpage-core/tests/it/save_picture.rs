@@ -1,7 +1,7 @@
 //! Saving pictures: inserted (into an opened file and into a publication made in the editor),
 //! changed (Change Picture) and deleted.
 //!
-//! `cargo test -p kernpage-core --test save_picture -- --ignored write_publisher_check_files`
+//! `cargo test -p kernpage-core --test it -- --ignored save_picture::write_publisher_check_files`
 //! writes the saved files to open in Publisher to `PICSAVE_OUT_DIR` (default: the
 //! `pw-picsave` folder under the system temp folder).
 

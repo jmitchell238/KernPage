@@ -450,7 +450,7 @@ fn expectation(d: &Document) -> serde_json::Value {
     })
 }
 
-/// `cargo test -p kernpage-core --test master_save -- --ignored write_publisher_check_files`
+/// `cargo test -p kernpage-core --test it -- --ignored master_save::write_publisher_check_files`
 /// writes files made with the master page writer to open in Publisher 2021 (folder in
 /// `MASTERS_OUT_DIR`), each with the read-back it should give.
 #[kernpage_samples::test]
@@ -676,7 +676,7 @@ fn a_field_in_a_page_text_box_and_in_a_copy_of_the_page_is_written() {
     assert_clean(&source, &e);
 }
 
-/// `cargo test -p kernpage-core --test master_save -- --ignored write_page_number_check_files`
+/// `cargo test -p kernpage-core --test it -- --ignored master_save::write_page_number_check_files`
 /// writes files with page-number fields (folder in `PN_OUT_DIR`) to open in Publisher 2021.
 #[kernpage_samples::test]
 #[ignore = "writes files for Publisher to open"]

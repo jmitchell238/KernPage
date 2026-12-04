@@ -291,7 +291,7 @@ fn write_atomic_backs_up_and_replaces() {
 }
 
 /// Writes the files used for the manual Publisher check (`out/save-test3`).
-/// Run with `cargo test -p kernpage-core --test save -- --ignored write_publisher_samples`.
+/// Run with `cargo test -p kernpage-core --test it -- --ignored save::write_publisher_samples`.
 #[kernpage_samples::test]
 #[ignore]
 fn write_publisher_samples() {
@@ -360,7 +360,7 @@ fn bulletin_appended_paragraph_keeps_body_style() {
 }
 
 /// Files for the manual Publisher check of kept formatting (`out/save-test4`).
-/// Run with `cargo test -p kernpage-core --test save -- --ignored write_keep_format_samples`.
+/// Run with `cargo test -p kernpage-core --test it -- --ignored save::write_keep_format_samples`.
 #[kernpage_samples::test]
 #[ignore]
 fn write_keep_format_samples() {
@@ -503,7 +503,7 @@ fn a_very_long_story_saves_through_the_editor() {
 }
 
 /// Writes the files used for the manual Publisher check (`out/save-test5`).
-/// Run with `cargo test -p kernpage-core --test save -- --ignored write_save5_samples`.
+/// Run with `cargo test -p kernpage-core --test it -- --ignored save::write_save5_samples`.
 #[kernpage_samples::test]
 #[ignore]
 fn write_save5_samples() {
@@ -2035,7 +2035,7 @@ fn new_box_other_shapes_unsupported() {
 
 /// Writes the files for the manual Publisher check of formatted new boxes
 /// (`out/textbox-format`). Run with
-/// `cargo test -p kernpage-core --test save -- --ignored write_textbox_format_samples`.
+/// `cargo test -p kernpage-core --test it -- --ignored save::write_textbox_format_samples`.
 #[kernpage_samples::test]
 #[ignore]
 fn write_textbox_format_samples() {
@@ -2089,7 +2089,7 @@ fn write_textbox_format_samples() {
 }
 
 /// Writes the files for the manual Publisher check of new text boxes (`out/textbox-editor`).
-/// Run with `cargo test -p kernpage-core --test save -- --ignored write_textbox_samples`.
+/// Run with `cargo test -p kernpage-core --test it -- --ignored save::write_textbox_samples`.
 #[kernpage_samples::test]
 #[ignore]
 fn write_textbox_samples() {
@@ -2118,7 +2118,7 @@ fn write_textbox_samples() {
 
 /// Writes the file for the manual Publisher check of editing a new box after saving it
 /// (`out/textbox-edit-after-save`). Run with
-/// `cargo test -p kernpage-core --test save -- --ignored write_edit_after_save_sample`.
+/// `cargo test -p kernpage-core --test it -- --ignored save::write_edit_after_save_sample`.
 #[kernpage_samples::test]
 #[ignore]
 fn write_edit_after_save_sample() {

@@ -348,7 +348,7 @@ fn an_untouched_file_with_masters_saves_byte_for_byte_like_before() {
 
 #[kernpage_samples::test]
 fn the_pub_save_still_refuses_what_the_writer_cannot_do_for_masters() {
-    // Everything else about masters is written (tests/master_save.rs); a two-page master is
+    // Everything else about masters is written (tests/it/master_save.rs); a two-page master is
     // not: which half owns a shape and where its anchor starts was only seen on a document
     // with one page per view (spec 4T.10).
     let (source, mut e, _) = open_pub("master-pn-2p.pub");

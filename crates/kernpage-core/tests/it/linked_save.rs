@@ -198,7 +198,7 @@ fn deleting_a_frame_is_reported_not_silently_lossy() {
 }
 
 /// Writes the edited files for a Publisher 2021 check:
-/// `cargo test -p kernpage-core --test linked_save '--' '--ignored' write_linked_fix_files`
+/// `cargo test -p kernpage-core --test it '--' '--ignored' linked_save::write_linked_fix_files`
 #[kernpage_samples::test]
 #[ignore = "writes files for Publisher to open"]
 fn write_linked_fix_files() {

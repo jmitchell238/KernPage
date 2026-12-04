@@ -7,3 +7,19 @@ edition = "2021"
 version = "0.3.4"
 license = "GPL-3.0-only"
 repository = "https://github.com/jmitchell238/KernPage"
+
+# Debug and test builds keep only file and line numbers (enough for panics and backtraces), and
+# libraries keep none. Full debug info made the test programs take ~12 GB of disk.
+# Libraries are optimised even in debug builds: they are compiled once and cached, and the UI
+# tests (egui, fonts, drawing) run about five times faster. Release builds are unchanged.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+opt-level = 2
+
+# The .pub reader runs over every byte of the samples in the corruption tests; light optimisation
+# makes those many times faster for a few seconds more compile time.
+[profile.dev.package.pub-format]
+opt-level = 1

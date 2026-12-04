@@ -6,7 +6,7 @@
 //!
 //! Regenerate (needs the source `.pub` files in `samples/`; a missing source is skipped, so a
 //! fixture whose `.pub` was removed from the repo stays as committed):
-//! `cargo test -p kernpage-core --test kern_fixtures -- --ignored regenerate_kern_fixtures`
+//! `cargo test -p kernpage-core --test it -- --ignored kern_fixtures::regenerate_kern_fixtures`
 
 use kernpage_core::native::{read_kern, write_kern};
 use std::path::PathBuf;
