@@ -66,6 +66,8 @@ pub enum StyleChange {
     Direction(crate::model::TextDirection),
     /// Text margins left, top, right, bottom in EMU (text boxes only).
     Margins([i64; 4]),
+    /// Where the text block sits in a text box (text boxes only).
+    VerticalAlign(crate::model::VerticalAlign),
 }
 
 /// How Align / Distribute places objects (Publisher's Arrange > Align menu).
@@ -571,6 +573,7 @@ impl Command {
                 StyleChange::Corner(_) => "Corner Radius",
                 StyleChange::Direction(_) => "Text Direction",
                 StyleChange::Margins(_) => "Text Margins",
+                StyleChange::VerticalAlign(_) => "Vertical Alignment",
             },
             Command::BringForward { .. } => "Bring Forward",
             Command::SendBackward { .. } => "Send Backward",
@@ -1402,6 +1405,34 @@ impl Editor {
         Ok(created)
     }
 
+    /// Set the vertical alignment of the text boxes `ids` AND the horizontal alignment of all
+    /// their paragraphs as ONE undo step (the nine alignment buttons of the Text Box tab).
+    pub fn align_text_block(
+        &mut self,
+        page: usize,
+        ids: Vec<ShapeId>,
+        vertical: crate::model::VerticalAlign,
+        horizontal: Align,
+    ) -> Result<(), CommandError> {
+        self.live = false;
+        let r = self
+            .execute_live(Command::StyleShapes {
+                page,
+                ids: ids.clone(),
+                change: StyleChange::VerticalAlign(vertical),
+            })
+            .and_then(|_| {
+                self.execute_live(Command::SetTextFormat {
+                    page,
+                    ids,
+                    format: TextFormat::Align(horizontal),
+                })
+            })
+            .map(|_| ());
+        self.live = false;
+        r
+    }
+
     /// The next [`Editor::execute_live`] starts a new undo step.
     pub fn end_live(&mut self) {
         self.live = false;
@@ -1619,6 +1650,11 @@ impl Editor {
                             StyleChange::Margins(m) => {
                                 if s.is_text_box() {
                                     s.inset_emu = m.map(|v| v.max(0));
+                                }
+                            }
+                            StyleChange::VerticalAlign(v) => {
+                                if s.is_text_box() {
+                                    s.vertical_align = v;
                                 }
                             }
                             StyleChange::Direction(d) => {

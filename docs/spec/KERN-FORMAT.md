@@ -1,7 +1,7 @@
 # The KernPage file format (.kern)
 
 `.kern` is KernPage's own document format. It is open: anyone may read or write it. This page
-describes version 1.7 (1.0 plus the master page fields, the text style fields, the data fields the repeating table fields the poster text fields and the capitals and 270 degree text fields and the merged cell field below). The reference implementation is `crates/kernpage-core/src/native.rs`.
+describes version 1.8 (1.0 plus the master page fields, the text style fields, the data fields the repeating table fields the poster text fields and the capitals and 270 degree text fields and the merged cell field and the vertical alignment field below). The reference implementation is `crates/kernpage-core/src/native.rs`.
 
 ## What a .kern file is
 
@@ -77,6 +77,7 @@ The document is one JSON object. The top-level fields are:
   - A rectangle shape may have `corner`: a number from 0 to 0.5, the corner radius as a fraction of the shorter side; missing = square corners. A new rounded rectangle starts at one sixth (`1/6`).
 - A table cell may have `row_span` (new in 1.4; missing = 1): the number of rows the cell covers going down; 0 = the cell is covered by another cell (above it or to its left) and shows nothing. A table with such cells also has `merged` set on them.
 - Merged cells (new in 1.7, optional feature `merged-cells`): a table cell may have `col_span` (missing = 1): the number of columns the cell covers going right; it counts only while `row_span` is not 0. A merged cell is the top left cell of a rectangle: it has `row_span` and `col_span` for the rectangle, holds the joined text, and every other cell of the rectangle has `row_span` 0 (and an empty paragraph); all of them have `merged` set. The rectangles of a table never overlap. A reader that does not know `col_span` draws the merged cell one column wide and hides the cells it covers.
+- Vertical alignment (new in 1.8, optional feature `vertical-align`): a text box shape may have `vertical_align`: `Top` (default; missing = `Top`), `Center` or `Bottom`: where the block of text sits between the top and bottom text margins. A reader that does not know it, or a value it does not know, shows the text at the top.
 - `next_id`: the next unused shape number.
 
 Conventions used throughout:

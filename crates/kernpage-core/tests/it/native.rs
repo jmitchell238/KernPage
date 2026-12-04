@@ -202,9 +202,9 @@ fn file_with_manifest(manifest: &[u8]) -> Vec<u8> {
 fn version_rules() {
     assert!(read_kern(&file_with_manifest(&manifest())).is_ok());
     // A later minor version, unknown optional features and a different generator are fine.
-    assert!(read_kern(&file_with_manifest(&manifest_with("1.9", "1.0", "[]", r#"["future-thing"]"#))).is_ok());
+    assert!(read_kern(&file_with_manifest(&manifest_with("1.99", "1.0", "[]", r#"["future-thing"]"#))).is_ok());
     // A later major version, or a file that needs a newer reader, is refused clearly.
-    for (v, min) in [("2.0", "2.0"), ("1.9", "1.8")] {
+    for (v, min) in [("2.0", "2.0"), ("1.99", "1.98")] {
         let err = read_kern(&file_with_manifest(&manifest_with(v, min, "[]", "[]"))).unwrap_err();
         assert!(matches!(err, KernError::TooNew(_)), "{v}/{min}");
         assert!(err.to_string().contains("newer KernPage"));

@@ -375,6 +375,7 @@ fn justify_spreads_words_but_not_the_last_line() {
                 geometry: None,
                 adjust1: None,
                 text_direction: Default::default(),
+                vertical_align: Default::default(),
                 fill: None,
                 line: None,
                 table: None,
@@ -667,6 +668,7 @@ fn wmf_picture_is_drawn_as_vector_paths() {
         geometry: None,
         adjust1: None,
         text_direction: Default::default(),
+        vertical_align: Default::default(),
         fill: None,
         line: None,
         table: None,
@@ -891,4 +893,25 @@ fn text_starts_at_the_boxs_left_margin() {
     let all = x_of("tb-margins-all"); // 0.1 in, not stored in the file
     assert!((normal - zero - 2.88).abs() < 0.05, "{zero} {normal}");
     assert!((all - zero - 7.2).abs() < 0.05, "{zero} {all}");
+}
+
+/// The text block sits at the top, middle or bottom of the box's text area (spec 4V); a box
+/// whose text is taller than the area starts at the top.
+#[kernpage_samples::test]
+fn text_follows_the_boxs_vertical_alignment() {
+    let y_of = |name: &str| -> f32 {
+        let (_, pdf) = render_gen(name);
+        let text = String::from_utf8_lossy(&pdf);
+        let at = text.find("(Word)").unwrap();
+        let line = text[..at].lines().rev().find(|l| l.ends_with(" Td")).unwrap();
+        line.split_whitespace().nth(1).unwrap().parse().unwrap()
+    };
+    let top = y_of("tb-valign-top");
+    let center = y_of("tb-valign-center");
+    let bottom = y_of("tb-valign-bottom");
+    assert!((y_of("tb-valign-default") - top).abs() < 0.01);
+    // The box is 2 in (144 pt) tall; one 10 pt line is about 12 pt high.
+    assert!(top - center > 50.0 && center - bottom > 50.0, "{top} {center} {bottom}");
+    assert!((top - bottom) > 100.0 && (top - bottom) < 144.0, "{top} {bottom}");
+    assert!((y_of("shape-valign-bottom") - y_of("shape-valign-default")) < -90.0);
 }

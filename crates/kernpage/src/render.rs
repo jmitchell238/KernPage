@@ -247,9 +247,9 @@ impl PageView<'_> {
                     if !shape.text_direction.is_horizontal() {
                         let (r2, t2, ins) =
                             rotated_text_frame(rect, turn, shape_inset_px(shape, self.zoom), shape.text_direction);
-                        self.draw_text(ctx, r2, paragraphs, &labels, Some(t2), Columns::default(), ins);
+                        self.draw_text(ctx, r2, paragraphs, &labels, Some(t2), Columns::default(), ins, shape.vertical_align);
                     } else if obstacles.is_empty() {
-                        self.draw_text(ctx, rect, paragraphs, &labels, turn, cols, shape_inset_px(shape, self.zoom));
+                        self.draw_text(ctx, rect, paragraphs, &labels, turn, cols, shape_inset_px(shape, self.zoom), shape.vertical_align);
                     } else {
                         self.draw_wrapped(rect, paragraphs, &labels, &obstacles, shape_inset_px(shape, self.zoom));
                     }
@@ -404,7 +404,7 @@ impl PageView<'_> {
                             if !cell.text_direction.is_horizontal() && turn.is_none() {
                                 let (r2, t2, ins) = rotated_text_frame(cell_rect, None, inset, cell.text_direction);
                                 let labels = kernpage_core::text::list_labels(&cell.paragraphs);
-                                self.draw_text_inset(ctx, r2, &cell.paragraphs, &labels, Some(t2), Columns::default(), ins);
+                                self.draw_text_inset(ctx, r2, &cell.paragraphs, &labels, Some(t2), Columns::default(), ins, Default::default());
                             } else {
                                 let labels = kernpage_core::text::list_labels(&cell.paragraphs);
                                 self.draw_text_inset(
@@ -415,6 +415,7 @@ impl PageView<'_> {
                                     turn,
                                     Columns::default(),
                                     inset,
+                                    Default::default(),
                                 );
                             }
                         }
@@ -489,8 +490,9 @@ impl PageView<'_> {
         turn: Option<Turn>,
         cols: Columns,
         inset: [f32; 4],
+        valign: kernpage_core::VerticalAlign,
     ) {
-        self.draw_text_inset(ctx, rect, paragraphs, labels, turn, cols, inset);
+        self.draw_text_inset(ctx, rect, paragraphs, labels, turn, cols, inset, valign);
     }
 
     /// Text of a one-column, unrotated box flowed around `obstacles` (spec 4K; regions in
@@ -795,6 +797,7 @@ impl PageView<'_> {
         turn: Option<Turn>,
         cols: Columns,
         inset: [f32; 4],
+        valign: kernpage_core::VerticalAlign,
     ) {
         let n = if turn.is_some() { 1 } else { cols.count.max(1) };
         let inner_w = (rect.width() - inset[0] - inset[2]).max(1.0);
@@ -809,6 +812,7 @@ impl PageView<'_> {
         // every row bottom so a column can end on a whole line.
         let mut placed: Vec<(Pos2, Arc<egui::Galley>)> = Vec::new();
         let mut y = 0.0f32;
+        let mut last_after = 0.0f32;
         for (pi, p) in paragraphs.iter().enumerate() {
             // Spec 3.6: space before + lines + space after; line height is a multiple of
             // the font's row height or an exact size.
@@ -833,7 +837,8 @@ impl PageView<'_> {
                 placed.push((at, galley));
                 h
             };
-            y += h + pt_to_px(f64::from(p.spacing.space_after_pt), self.zoom) as f32;
+            last_after = pt_to_px(f64::from(p.spacing.space_after_pt), self.zoom) as f32;
+            y += h + last_after;
             if n == 1 && y > height {
                 break;
             }
@@ -841,6 +846,18 @@ impl PageView<'_> {
                 break;
             }
         }
+        // Vertical alignment (spec 4V): a one-column, unturned box moves the whole text block
+        // down; text taller than the area stays at the top.
+        let drop = if n == 1 && turn.is_none() {
+            let room = (height - (y - last_after)).max(0.0);
+            match valign {
+                kernpage_core::VerticalAlign::Top => 0.0,
+                kernpage_core::VerticalAlign::Center => room / 2.0,
+                kernpage_core::VerticalAlign::Bottom => room,
+            }
+        } else {
+            0.0
+        };
         let mut row_bottoms: Vec<f32> = Vec::new();
         for (pos, g) in &placed {
             row_bottoms.extend(g.rows.iter().map(|r| pos.y + r.max_y()));
@@ -875,7 +892,7 @@ impl PageView<'_> {
                 if bottom < start || top > end {
                     continue;
                 }
-                let at = Pos2::new(col_left + pos.x, col_top + pos.y - start);
+                let at = Pos2::new(col_left + pos.x, col_top + pos.y - start + drop);
                 match (turn, col_clip) {
                     (Some(t), _) => {
                         self.painter.add(

@@ -1691,6 +1691,25 @@ It is not a PNG or JPEG picture it can read."));
         }
     }
 
+    /// Set the vertical alignment of text boxes `ids` and the alignment of all their paragraphs
+    /// as one undo step (the nine alignment buttons of the Text Box tab).
+    pub fn align_text_block(
+        &mut self,
+        ids: Vec<ShapeId>,
+        vertical: kernpage_core::VerticalAlign,
+        horizontal: kernpage_core::Align,
+    ) {
+        self.commit_edit();
+        let page = self.page;
+        let Some(ed) = &mut self.editor else { return };
+        match ed.align_text_block(page, ids, vertical, horizontal) {
+            Ok(()) => {
+                self.show_flowed_text();
+            }
+            Err(e) => self.error = Some(format!("KernPage could not do that: {e}.")),
+        }
+    }
+
     /// Run `cmd` and report why it was refused instead of showing an error message (the Manage
     /// Styles dialog shows it itself).
     pub fn try_exec(&mut self, cmd: Command) -> Result<(), String> {

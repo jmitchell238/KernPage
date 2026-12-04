@@ -63,7 +63,7 @@ Status is judged from the code and the ROADMAP. A row is ✅ only when all of it
 | [Pages, masters, sections and guides](#pages-masters-sections-and-guides) | 47 | 7 | 10 | 30 |  |  |  | pw-2qn |
 | [Text and typography](#text-and-typography) | 60 | 9 | 3 | 48 |  |  |  | pw-9n1 |
 | [Styles](#styles) | 12 | 5 | 2 | 5 |  |  |  | pw-vlci |
-| [Text boxes and story flow](#text-boxes-and-story-flow) | 14 | 3 | 2 | 9 |  |  |  | pw-r8ph |
+| [Text boxes and story flow](#text-boxes-and-story-flow) | 14 | 3 | 5 | 6 |  |  |  | pw-r8ph |
 | [Shapes and drawing](#shapes-and-drawing) | 41 | 8 | 4 | 29 |  |  |  | pw-3yvm |
 | [Fill, line and effects](#fill-line-and-effects) | 31 | 4 |  | 27 |  |  |  | pw-506i |
 | [Text Effects](#text-effects) | 6 |  |  | 6 |  |  |  | pw-k8a |
@@ -336,7 +336,7 @@ Status is judged from the code and the ROADMAP. A row is ✅ only when all of it
 | SHP-OVERFLOW-LIST | Find objects excess to the page or text overflow | Find objects excess to the page or text overflow | 🔬 | 🔬 | ⬜ | 🔬 | pw-60cx |
 | TB-MARGINS | Internal margins | Internal margins *Note: Text Box tab > Margins sets left, top, right and bottom (in inches, or with a unit such as pt or cm) for the selected text boxes as one undo step; read from, saved to .pub (including a value Publisher leaves out of the file because it is the standard one) and kept in .kern; drawn on the page and in the PDF export. Not done yet: the preset list (Normal, None, Narrow, Moderate, Wide), table cell margins and margins of shapes other than text boxes; boxes with columns, linked boxes and rotated boxes were not tested.* | ✅ | ✅ | ✅ | 🟡 | pw-ws9v |
 | TB-COLUMNS | Columns with spacing | Columns with spacing | ✅ | ✅ | ✅ | ✅ | — |
-| TB-VALIGN | Vertical alignment | Vertical alignment | 🔬 | 🔬 | ⬜ | 🔬 | pw-vghm |
+| TB-VALIGN | Vertical alignment | Vertical alignment *Note 2026-12-04: Text Box tab > the nine Align buttons (Align Top Left ... Align Bottom Right) set where the text block sits in the selected text boxes (top, center or bottom, between the margins) AND the alignment of all their paragraphs, as one undo step; the button for the current box shows as selected. Read from and saved to .pub (Contents item 0x35 plus the Quill mirror 0x218, spec 4V; text boxes and text shapes; new boxes too), drawn on the canvas, in PDF and when printing, and kept in .kern (1.8, feature `vertical-align`) and autorecover. Text taller than the box starts at the top. Not done: table cells (they keep it elsewhere in the file, not decoded; the Table Layout buttons stay greyed), text turned 90 or 270 degrees, boxes with several columns on the canvas, text wrapped around objects on the canvas.* | ✅ | ✅ | ✅ | 🟡 | pw-vghm |
 | TB-ORIENT | Text direction | Text direction (horizontal, vertical, right to left) *Note: Horizontal, rotated 90 degrees and rotated 270 degrees (a KernPage extension: Publisher cannot store it), for a text box and for table cells (Text Box tab and Table Layout tab > Text Direction); 90 saved to .pub and .kern (1.5), 270 only in .kern (1.6; a .pub gets horizontal text); drawn in the PDF export and printing.* | ✅ | ✅ | ✅ | 🟡 | pw-xg60 |
 | TB-AUTOFIT | Shrink on overflow, best fit, grow to fit | Shrink on overflow, best fit, grow to fit | 🔬 | 🔬 | ⬜ | 🔬 | pw-azu3 |
 | TB-LINK | Create link to next text box | Create link to next text box *Note: Linked boxes display and flow; creating and breaking links not yet.* | ✅ | 🔬 | ⬜ | 🟡 | pw-g0cd |

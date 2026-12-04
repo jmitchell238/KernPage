@@ -1061,9 +1061,15 @@ fn draw_shape_upright(
             right - left,
             inset,
         );
+        let area_h = (top - bottom - inset[1] - inset[3]).max(0.0);
         for (i, lines) in columns.iter().enumerate() {
             let x = left + inset[0] + i as f32 * pitch;
-            draw_lines(c, lines, x, top - inset[1], col_width, res);
+            let drop = if columns.len() == 1 {
+                valign_drop(shape.vertical_align, area_h, lines_height(lines))
+            } else {
+                0.0
+            };
+            draw_lines(c, lines, x, top - inset[1] - drop, col_width, res);
         }
         return;
     }
@@ -1074,7 +1080,45 @@ fn draw_shape_upright(
         draw_rotated_text(c, &shape.paragraphs, (left, bottom, right, top), inset, shape.text_direction, res);
         return;
     }
-    draw_text(c, &shape.paragraphs, left + inset[0], top - inset[1], width, res);
+    let area_h = (top - bottom - inset[1] - inset[3]).max(0.0);
+    let lines = layout(&shape.paragraphs, (0, 0), width, None, None, res).0;
+    let drop = if shape.columns <= 1 {
+        valign_drop(shape.vertical_align, area_h, lines_height(&lines))
+    } else {
+        0.0
+    };
+    draw_lines(c, &lines, left + inset[0], top - inset[1] - drop, width, res);
+}
+
+/// How far down from the top of the text area a block of text of height `block` starts
+/// (spec 4V): 0 for top, half the free room for center, all of it for bottom. A block taller
+/// than the area starts at the top.
+fn valign_drop(align: pub_format::VerticalAlign, area: f32, block: f32) -> f32 {
+    let room = (area - block).max(0.0);
+    match align {
+        pub_format::VerticalAlign::Top => 0.0,
+        pub_format::VerticalAlign::Center => room / 2.0,
+        pub_format::VerticalAlign::Bottom => room,
+    }
+}
+
+/// Height of laid-out lines as [`draw_lines`] stacks them, without the space after the last
+/// paragraph.
+fn lines_height(lines: &[Line]) -> f32 {
+    let mut cursor = 0.0f32;
+    let mut row_top = 0.0f32;
+    let mut last_after = 0.0;
+    for line in lines {
+        if line.cont {
+            cursor = row_top;
+        } else {
+            cursor += line.lead + line.before;
+            row_top = cursor;
+        }
+        cursor += line.pitch + line.after;
+        last_after = line.after;
+    }
+    (cursor - last_after).max(0.0)
 }
 
 /// Text turned a quarter inside `(left, bottom, right, top)`: 90 degrees clockwise (lines run

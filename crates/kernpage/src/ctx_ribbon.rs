@@ -66,8 +66,9 @@ fn gallery(ui: &mut Ui, width: f32) {
     }
 }
 
-/// The nine "Align <vertical> <horizontal>" buttons (disabled: no vertical text anchor yet).
-fn anchor_grid(ui: &mut Ui) {
+/// The nine "Align <vertical> <horizontal>" buttons, greyed and inert (the Table Layout tab:
+/// table cells keep their vertical alignment elsewhere, not done yet).
+fn anchor_grid_inert(ui: &mut Ui) {
     crate::widgets::col(ui, |ui| {
         for _ in 0..3 {
             ui.horizontal(|ui| {
@@ -78,6 +79,55 @@ fn anchor_grid(ui: &mut Ui) {
             });
         }
     });
+}
+
+impl crate::app::App {
+    /// The nine "Align <vertical> <horizontal>" buttons of the Text Box tab: each sets where the
+    /// text block sits in the selected text boxes AND the alignment of all their paragraphs, as
+    /// one undo step. The button matching the first selected box shows as selected.
+    fn anchor_grid(&mut self, ui: &mut Ui) {
+        use kernpage_core::{Align, VerticalAlign};
+        const TIPS: [[&str; 3]; 3] = [
+            ["Align Top Left", "Align Top Center", "Align Top Right"],
+            ["Align Center Left", "Align Center", "Align Center Right"],
+            ["Align Bottom Left", "Align Bottom Center", "Align Bottom Right"],
+        ];
+        let boxes = self.selected_text_boxes();
+        let current = boxes.first().and_then(|id| {
+            let s = self.editor.as_ref()?.doc().shape(self.page, *id)?;
+            let ShapeKind::TextBox { paragraphs } = &s.kind else { return None };
+            Some((s.vertical_align, paragraphs.first().map_or(Align::Left, |p| p.align)))
+        });
+        let mut chosen = None;
+        crate::widgets::col(ui, |ui| {
+            for (vi, v) in [VerticalAlign::Top, VerticalAlign::Center, VerticalAlign::Bottom].into_iter().enumerate() {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    for (hi, (icon, a)) in [
+                        (Icon::AlignLeft, Align::Left),
+                        (Icon::AlignCenter, Align::Center),
+                        (Icon::AlignRight, Align::Right),
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    {
+                        if Btn::small(icon, "")
+                            .enabled(!boxes.is_empty())
+                            .selected(current == Some((v, a)))
+                            .tip(TIPS[vi][hi])
+                            .show(ui)
+                            .clicked()
+                        {
+                            chosen = Some((v, a));
+                        }
+                    }
+                });
+            }
+        });
+        if let Some((v, a)) = chosen {
+            self.align_text_block(boxes, v, a);
+        }
+    }
 }
 
 /// Glyphs of the Insert Shapes gallery; `Some(tool)` ones start that draw tool.
@@ -607,7 +657,7 @@ impl App {
         });
         self.font_group(ui, "Font");
         group(ui, "Alignment", false, |ui| {
-            anchor_grid(ui);
+            self.anchor_grid(ui);
             self.columns_menu(ui, true);
             let boxes = self.selected_text_boxes();
             if Btn::large(Icon::Margins, "Margins")
@@ -759,7 +809,7 @@ impl App {
         self.rows_columns_group(ui);
         self.merge_group(ui);
         group(ui, "Alignment", true, |ui| {
-            anchor_grid(ui);
+            anchor_grid_inert(ui);
             self.text_direction_menu(ui);
             soon(ui, Icon::Abc, "Hyphen-\nation", true);
             soon_dd(ui, Icon::Margins, "Cell\nMargins", true);

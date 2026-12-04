@@ -12,6 +12,7 @@ mod md4;
 mod pagesetup;
 mod pages;
 mod margins;
+mod valign;
 mod picture;
 mod quill;
 mod sections;
@@ -42,6 +43,7 @@ pub use table::{
 };
 pub use textbox::add_text_box;
 pub use margins::set_text_margins;
+pub use valign::set_vertical_alignment;
 pub use wrapcols::{
     set_shape_wrap, set_table_cell_directions, set_text_columns, set_text_direction,
 };

@@ -65,6 +65,8 @@ const ITEM_WRAP2: u16 = 5;
 /// Object item 52 (a text box) and cell item 6 (a table cell): the text direction, 2 = rotated
 /// 90 degrees; absent = horizontal (research 2026-11-29).
 const ITEM_TEXT_DIRECTION: u16 = 52;
+/// Vertical alignment of a text box or text shape (spec 4V): 1 center, 2 bottom; absent = top.
+const ITEM_VALIGN: u16 = 0x35;
 const CELL_TEXT_DIRECTION: u16 = 6;
 
 /// Which way the lines of text in a text box or table cell run. Publisher stores only the first
@@ -106,6 +108,39 @@ impl TextDirection {
         }
     }
 }
+/// Where the text block sits in a text box or shape (spec 4V): `MCLD` frame item 0x218.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum VerticalAlign {
+    #[default]
+    Top,
+    Center,
+    Bottom,
+}
+
+impl VerticalAlign {
+    pub fn is_top(&self) -> bool {
+        *self == VerticalAlign::Top
+    }
+
+    /// The stored value: 0 top, 1 center, 2 bottom.
+    pub fn to_item(self) -> u32 {
+        match self {
+            VerticalAlign::Top => 0,
+            VerticalAlign::Center => 1,
+            VerticalAlign::Bottom => 2,
+        }
+    }
+
+    /// Any value other than 1 or 2 reads as top.
+    pub fn from_item(v: u32) -> VerticalAlign {
+        match v {
+            1 => VerticalAlign::Center,
+            2 => VerticalAlign::Bottom,
+            _ => VerticalAlign::Top,
+        }
+    }
+}
+
 /// Text-box story number and position in its chain of linked boxes (spec 4G).
 const ITEM_CHAIN_STORY: u16 = 39;
 const ITEM_CHAIN_POS: u16 = 40;
@@ -404,6 +439,8 @@ pub struct Shape {
     pub adjust1: Option<u32>,
     /// Direction of the text (object item 52).
     pub text_direction: TextDirection,
+    /// Vertical alignment of the text block in the box (spec 4V); top when unknown.
+    pub vertical_align: VerticalAlign,
     /// Text columns (spec 4I); 1 when unknown.
     pub columns: u32,
     /// Gap between columns in EMU (spec 4I).
@@ -797,6 +834,10 @@ pub fn assemble(streams: &Streams) -> Result<Document, PubError> {
             inset_emu: es.inset_emu,
             adjust1: es.adjust1,
             text_direction: TextDirection::from_item(items::find_int(&items, ITEM_TEXT_DIRECTION)),
+            // Spec 4V: Contents item 0x35 (absent = top); the MCLD item 0x218 only mirrors it.
+            vertical_align: VerticalAlign::from_item(
+                items::find_int(&items, ITEM_VALIGN).unwrap_or(0) as u32,
+            ),
             columns: es.columns.map_or(1, |c| c.0),
             column_gap_emu: es.columns.map_or(0, |c| c.1),
             story: es.story,
