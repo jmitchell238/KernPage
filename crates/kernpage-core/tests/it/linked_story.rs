@@ -529,7 +529,7 @@ fn a_story_whose_frame_was_deleted_is_left_alone() {
 }
 
 /// Writes check files for Publisher 2021:
-/// `cargo test -p kernpage-core --test linked_story '--' '--ignored' write_linked_story_files`
+/// `cargo test -p kernpage-core --test it '--' '--ignored' linked_story::write_linked_story_files`
 #[kernpage_samples::test]
 #[ignore = "writes files for Publisher to open"]
 fn write_linked_story_files() {
@@ -556,7 +556,7 @@ fn write_linked_story_files() {
 
 /// Writes check files for Publisher 2021 (phase 2: a long insertion in frame 1 pushes text
 /// across the frames; Publisher re-flows on open and should show the same split):
-/// `cargo test -p kernpage-core --test linked_story '--' '--ignored' write_linked2_files`
+/// `cargo test -p kernpage-core --test it '--' '--ignored' linked_story::write_linked2_files`
 #[kernpage_samples::test]
 #[ignore = "writes files for Publisher to open"]
 fn write_linked2_files() {

@@ -2,7 +2,7 @@
 //! `pub-format`, plus a structural comparison with the files Publisher 2021 wrote
 //! (`samples/gen/picture-*.pub`).
 //!
-//! `cargo test -p pub-write --test picture -- --ignored write_publisher_check_files` writes the
+//! `cargo test -p pub-write --test it -- --ignored picture::write_publisher_check_files` writes the
 //! files to open in Publisher to `PICTURE_OUT_DIR` (default: a folder under the system
 //! temp folder).
 
@@ -711,7 +711,7 @@ fn a_picture_on_page_two() {
 // --------------------------------------------------------- files for Publisher 2021
 
 /// Writes the files to open in Publisher 2021 (and save once) to check they load.
-/// Regenerate: `cargo test -p pub-write --test picture -- --ignored write_publisher_check_files`
+/// Regenerate: `cargo test -p pub-write --test it -- --ignored picture::write_publisher_check_files`
 #[kernpage_samples::test]
 #[ignore]
 fn write_publisher_check_files() {

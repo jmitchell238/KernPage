@@ -77,7 +77,7 @@ Made by driving a real Publisher 2021 through COM only (`TextRange.Paragraphs(i,
 | `list-num-types.pub` | 9 paragraphs, types 0,1,2,3,4,5,6,7,22 (default separator) |
 
 ## Master page samples (`samples/gen/master-*.pub`, Publisher 2021, 2026-11-25)
-Made by driving a real Publisher 2021 through COM only (master text boxes, `Page.IgnoreMaster`, `TextRange.InsertPageNumber`, `Sections(1).PageNumberStart / PageNumberFormat`, `Sections.Add`), one change against `samples/blank.pub` or its 2-page version, then `Save()` (never `SaveAs`). The save path in Contents header item 9 was replaced by a same-length `C:\sample\...` path and every file was byte-searched (ASCII and UTF-16LE, case-insensitive) for the user name, the profile folder and the application-data folder, with zero hits. Spec: section 4T. Used by `crates/pub-format/tests/masters.rs`, `crates/pub2pdf/tests/pdf.rs`, `crates/kernpage-core/tests/save.rs` and the `masters` UI tests.
+Made by driving a real Publisher 2021 through COM only (master text boxes, `Page.IgnoreMaster`, `TextRange.InsertPageNumber`, `Sections(1).PageNumberStart / PageNumberFormat`, `Sections.Add`), one change against `samples/blank.pub` or its 2-page version, then `Save()` (never `SaveAs`). The save path in Contents header item 9 was replaced by a same-length `C:\sample\...` path and every file was byte-searched (ASCII and UTF-16LE, case-insensitive) for the user name, the profile folder and the application-data folder, with zero hits. Spec: section 4T. Used by `crates/pub-format/tests/it/masters.rs`, `crates/pub2pdf/tests/it/pdf.rs`, `crates/kernpage-core/tests/it/save.rs` and the `masters` UI tests.
 
 | File | Content |
 |---|---|
@@ -85,7 +85,7 @@ Made by driving a real Publisher 2021 through COM only (master text boxes, `Page
 | `master-pn-section2-fmt.pub` | second section from page 2, start 1, lower Roman |
 
 ## Script samples (`samples/gen/script-*.pub`, Publisher 2021, 2026-11-22)
-Made by driving a real Publisher 2021 through COM only: a copy of an empty publication got a text box holding `H2O x2 One`, individual characters were formatted through `TextRange.Characters(i, 1).Font` (`Superscript`, `Subscript`, `Size`), and the file was `Save()`d (see spec section 4S). No script in `tools/` generates them and they are not listed in `manifest.json`; the tests in `crates/pub-format/tests/script.rs`, `crates/pub-write/tests/script.rs` and `crates/kernpage-core/tests/script.rs` describe what each contains.
+Made by driving a real Publisher 2021 through COM only: a copy of an empty publication got a text box holding `H2O x2 One`, individual characters were formatted through `TextRange.Characters(i, 1).Font` (`Superscript`, `Subscript`, `Size`), and the file was `Save()`d (see spec section 4S). No script in `tools/` generates them and they are not listed in `manifest.json`; the tests in `crates/pub-format/tests/it/script.rs`, `crates/pub-write/tests/it/script.rs` and `crates/kernpage-core/tests/it/script.rs` describe what each contains.
 
 | File | Content |
 |---|---|
@@ -96,7 +96,7 @@ Made by driving a real Publisher 2021 through COM only: a copy of an empty publi
 Only the tests of the `.pub` reader and writer open `.pub` files. Every other test (UI, export,
 rendering) uses these `.kern` documents, converted from the samples above with the same code the
 app runs when it opens a `.pub`. Regenerate with
-`cargo test -p kernpage-core --test kern_fixtures -- --ignored regenerate_kern_fixtures`
+`cargo test -p kernpage-core --test it -- --ignored kern_fixtures::regenerate_kern_fixtures`
 (sources missing from the repo are skipped).
 
 `showcase-newsletter.kern` is an original, made-up newsletter used for the README pictures, built by KernPage itself (`cargo run -p kernpage-core --example make_showcase -- out.pub`, then Save As .kern). All names, places and dates are invented. Project-owned, same licence as the code.

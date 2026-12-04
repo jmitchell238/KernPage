@@ -49,7 +49,10 @@ pub fn base_definitions() -> FontDefinitions {
         // A computer without Segoe UI: the bundled Noto Sans takes over the interface text.
         let mut found = sysfonts::locate();
         found.ui = None;
-        found.page.retain(|p| p.file_name().is_none_or(|n| !n.eq_ignore_ascii_case("segoeui.ttf")));
+        found.page.retain(|p| {
+            p.file_name()
+                .is_none_or(|n| !n.eq_ignore_ascii_case("segoeui.ttf"))
+        });
         return definitions_from(&sysfonts::plan_from(&found));
     }
     definitions_from(&sysfonts::plan())
@@ -71,8 +74,10 @@ pub fn definitions_from(plan: &sysfonts::FontPlan) -> FontDefinitions {
         };
         defs.font_data.insert(k.clone(), Arc::new(data));
     }
-    defs.families.insert(FontFamily::Proportional, plan.proportional.clone());
-    defs.families.insert(FontFamily::Monospace, plan.monospace.clone());
+    defs.families
+        .insert(FontFamily::Proportional, plan.proportional.clone());
+    defs.families
+        .insert(FontFamily::Monospace, plan.monospace.clone());
     defs.families
         .insert(FontFamily::Name(PAGE_FALLBACK.into()), plan.page.clone());
     defs
@@ -87,6 +92,27 @@ fn key(family: &str, bold: bool, italic: bool) -> String {
     )
 }
 
+/// Scans the font folders. In tests the folders are scanned once per test process and the
+/// result is shared, because every test starts its own app.
+fn scan_system_fonts(dirs: &[std::path::PathBuf]) -> Fonts {
+    #[cfg(test)]
+    {
+        // Keyed by the folder list, so a scan of other folders is never answered from the cache.
+        type Scan = (Vec<std::path::PathBuf>, Fonts);
+        static SCANNED: std::sync::OnceLock<Scan> = std::sync::OnceLock::new();
+        let (scanned_dirs, fonts) = SCANNED.get_or_init(|| (dirs.to_vec(), Fonts::scan(dirs)));
+        if scanned_dirs.as_slice() == dirs {
+            fonts.clone()
+        } else {
+            Fonts::scan(dirs)
+        }
+    }
+    #[cfg(not(test))]
+    {
+        Fonts::scan(dirs)
+    }
+}
+
 impl FontMgr {
     /// Starts scanning the system font folders on a background thread.
     pub fn new(ctx: &Context) -> FontMgr {
@@ -96,7 +122,7 @@ impl FontMgr {
         let ctx = ctx.clone();
         let scan_thread = std::thread::spawn(move || {
             let dirs = pub2pdf::default_font_dirs();
-            let _ = tx.send(Fonts::scan(&dirs));
+            let _ = tx.send(scan_system_fonts(&dirs));
             ctx.request_repaint();
         });
         FontMgr {
@@ -176,7 +202,11 @@ impl FontMgr {
                 }
             };
             let mut list = vec![data_key];
-            if let Some(fallback) = self.defs.families.get(&FontFamily::Name(PAGE_FALLBACK.into())) {
+            if let Some(fallback) = self
+                .defs
+                .families
+                .get(&FontFamily::Name(PAGE_FALLBACK.into()))
+            {
                 list.extend(fallback.iter().cloned());
             }
             self.defs

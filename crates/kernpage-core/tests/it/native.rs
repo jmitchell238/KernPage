@@ -414,7 +414,7 @@ fn document_json_for_the_fixed_sample_is_byte_for_byte_stable() {
 }
 
 /// Writes the committed fixtures. Run on purpose, once per format version:
-/// `cargo test -p kernpage-core --test native -- --ignored regenerate_golden_files`
+/// `cargo test -p kernpage-core --test it -- --ignored native::regenerate_golden_files`
 #[kernpage_samples::test]
 #[ignore]
 fn regenerate_golden_files() {

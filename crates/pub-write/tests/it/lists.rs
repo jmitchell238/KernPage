@@ -310,7 +310,7 @@ fn works_on_a_new_publication_and_reads_back() {
 }
 
 /// Writes the files for the manual Publisher 2021 check (git-ignored `out/lists-w/`) and
-/// the expected COM read-back of every paragraph: `cargo test -p pub-write --test lists
+/// the expected COM read-back of every paragraph: `cargo test -p pub-write --test it lists::
 /// -- --ignored write_publisher_verification_files`.
 #[kernpage_samples::test]
 #[ignore]

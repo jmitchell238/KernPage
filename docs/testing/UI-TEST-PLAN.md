@@ -268,7 +268,7 @@ Guessed, not Publisher-verified (BULLETS.md section 7 still open): the Separator
 
 Same buttons on the Text Box Tools tab (shared Font group): counted in `ribbon_contextual`. Not done: Font dialog checkboxes (the app has no Font dialog yet).
 
-## 7d. Master pages (modules `master_edit`, `masters`; core: `crates/kernpage-core/tests/masters.rs`) 30 tests
+## 7d. Master pages (modules `master_edit`, `masters`; core: `crates/kernpage-core/tests/it/masters.rs`) 30 tests
 
 The Master Page view (View > Master Page, Ctrl+M), its tab, the Add / Duplicate / Rename / Apply dialogs, Page Design > Master Pages, the Pages pane's right-click Master Pages menu, Insert > Page Number, Header and Footer. Drawn text is read from the frame's painted galleys (the canvas draws a page once and each thumbnail once, the rulers draw the same digits for every page, so page-number checks compare counts with each other).
 
@@ -284,7 +284,7 @@ The Master Page view (View > Master Page, Ctrl+M), its tab, the Add / Duplicate 
 | Undo steps; a .pub with master changes lists what cannot be saved, an untouched one asks nothing | `each_master_command_is_one_undo_step`, `saving_a_pub_with_master_changes_names_what_cannot_be_saved`, `opening_and_saving_a_pub_without_master_changes_asks_nothing` | ✅ |
 | Not built: Format Page Numbers... (greyed, there is no sections dialog yet) | n/a | ➖ |
 
-## 7e. Named text styles (module `styles`; core: `crates/kernpage-core/tests/styles.rs`) 13 UI tests, 22 core tests
+## 7e. Named text styles (module `styles`; core: `crates/kernpage-core/tests/it/styles.rs`) 13 UI tests, 22 core tests
 
 The Home > Styles gallery (names drawn in their own font and size, capped height, the selection's style marked), the Style dialog (new, modify, from the selection), the Manage Styles dialog (modify, rename, delete) and what the `.pub` save planner writes or refuses (styles are saved into `.pub` files; bullets in styles are refused).
 
@@ -299,7 +299,7 @@ The Home > Styles gallery (names drawn in their own font and size, capped height
 | Update Style to Match Selection; Esc closes the dialogs without a change | `update_style_to_match_selection_changes_the_style`, `the_dialogs_own_the_keyboard_and_escape_closes_them` | ✅ |
 | Not built: a Style submenu in the right-click menu; auto-synchronising styles (TXT-STYLE-SYNC) | n/a | ➖ |
 
-## 7f. Data tab (module `data`; core: `crates/kernpage-core/tests/data.rs` and `repeat.rs`; reader: `crates/pub-format/tests/datamerge.rs`) 10 UI tests
+## 7f. Data tab (module `data`; core: `crates/kernpage-core/tests/it/data.rs` and `repeat.rs`; reader: `crates/pub-format/tests/it/datamerge.rs`) 10 UI tests
 
 Connecting a data file (a scripted file dialog stands in for the native one), Insert Field, Preview Results with the record buttons, Edit Data List, Refresh and Disconnect, a missing data file, and the Finish commands.
 

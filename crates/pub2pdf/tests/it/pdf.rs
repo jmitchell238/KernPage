@@ -487,7 +487,7 @@ fn flow_story_ends_equal_chain_breaks_and_caching_changes_nothing() {
     assert_eq!(*a.last().unwrap(), (10, 0));
 }
 
-/// Time of one re-flow: `cargo test -p pub2pdf --test pdf '--' '--ignored' --nocapture flow_timing`
+/// Time of one re-flow: `cargo test -p pub2pdf --test it '--' '--ignored' --nocapture pdf::flow_timing`
 #[kernpage_samples::test]
 #[ignore = "timing report"]
 fn flow_timing() {

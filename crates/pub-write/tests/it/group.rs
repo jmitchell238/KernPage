@@ -217,7 +217,7 @@ fn bulletin_group_of_three_matches_publisher() {
 }
 
 /// Writes the samples that are opened in Publisher by hand (`out/save-test10`):
-/// `cargo test -p pub-write --test group -- --ignored`.
+/// `cargo test -p pub-write --test it -- --ignored group::`.
 #[kernpage_samples::test]
 #[ignore]
 fn write_publisher_samples() {

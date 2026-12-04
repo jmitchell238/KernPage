@@ -29,7 +29,9 @@ const MODERN: [&str; 7] = [
 #[kernpage_samples::test]
 fn all_modern_samples_parse() {
     for name in MODERN {
-        let Some(p) = kernpage_samples::find(name) else { continue };
+        let Some(p) = kernpage_samples::find(name) else {
+            continue;
+        };
         read(&p).unwrap_or_else(|e| panic!("{name}: {e}"));
     }
 }
@@ -93,7 +95,9 @@ fn hello_moved_shape() {
 #[kernpage_samples::test]
 fn page_sizes() {
     for name in MODERN {
-        let Some(p) = kernpage_samples::find(name) else { continue };
+        let Some(p) = kernpage_samples::find(name) else {
+            continue;
+        };
         let doc = read(&p).unwrap();
         let expected = if name == "tika-testPUBLISHER.pub" {
             // A4 (8.27 x 11.69 in) per the kind-68 object, rounded to whole EMU.
@@ -199,18 +203,35 @@ fn quill_fuzz_positions(quill: &[u8]) -> Vec<usize> {
 /// return errors but must not panic. Covers the FDPP, FONT and picture-store parsers.
 #[kernpage_samples::test]
 fn corrupted_streams_never_panic() {
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Mutex;
+
+    const STREAM_NAMES: [&str; 4] = ["contents", "escher", "quill", "delay"];
+    fn slot(s: &mut Streams, which: usize) -> &mut Vec<u8> {
+        match which {
+            0 => &mut s.contents,
+            1 => &mut s.escher,
+            2 => &mut s.quill,
+            _ => &mut s.delay,
+        }
+    }
+
+    // Independent jobs: each (file, stream) pair's positions, in chunks of 256 so the
+    // threads share the work evenly (one Escher stream alone is most of it).
+    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
     for name in MODERN.iter().chain(GEN.iter()) {
-        let Some(p) = kernpage_samples::find(name) else { continue };
-        let bytes = std::fs::read(p).unwrap();
-        let base = Streams::from_cfb(&bytes).unwrap();
+        let Some(p) = kernpage_samples::find(name) else {
+            continue;
+        };
+        files.push((name.to_string(), std::fs::read(p).unwrap()));
+    }
+    let mut jobs: Vec<(usize, usize, Vec<usize>)> = Vec::new();
+    for (f, (_, bytes)) in files.iter().enumerate() {
+        let mut s = Streams::from_cfb(bytes).unwrap();
         for which in 0..4 {
-            let original = match which {
-                0 => &base.contents,
-                1 => &base.escher,
-                2 => &base.quill,
-                _ => &base.delay,
-            };
-            let positions = if which == 2 {
+            let original = slot(&mut s, which);
+            let positions: Vec<usize> = if which == 2 {
                 quill_fuzz_positions(original)
             } else if which == 1 {
                 // The whole Escher stream: includes the shape property tables.
@@ -218,34 +239,70 @@ fn corrupted_streams_never_panic() {
             } else {
                 (0..original.len().min(2000)).collect()
             };
-            for pos in positions {
-                let mut variants: Vec<Vec<u8>> = Vec::new();
-                let mutations: [fn(u8) -> u8; 4] =
-                    [|b| !b, |_| 0x00, |_| 0xFF, |b| b.wrapping_add(1)];
-                for mutate in mutations {
-                    let mut v = original.clone();
-                    v[pos] = mutate(v[pos]);
-                    variants.push(v);
-                }
-                variants.push(original[..pos].to_vec());
-                for v in variants {
-                    let mut s = Streams {
-                        contents: base.contents.clone(),
-                        escher: base.escher.clone(),
-                        quill: base.quill.clone(),
-                        delay: base.delay.clone(),
-                    };
-                    match which {
-                        0 => s.contents = v,
-                        1 => s.escher = v,
-                        2 => s.quill = v,
-                        _ => s.delay = v,
-                    }
-                    let _ = assemble(&s);
-                }
+            for chunk in positions.chunks(256) {
+                jobs.push((f, which, chunk.to_vec()));
             }
         }
     }
+    let next = AtomicUsize::new(0);
+    let failures: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    let threads = std::thread::available_parallelism()
+        .map_or(1, |n| n.get())
+        .min(4);
+
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            scope.spawn(|| loop {
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                let Some((f, which, positions)) = jobs.get(i) else {
+                    break;
+                };
+                let (f, which) = (*f, *which);
+                let (name, bytes) = &files[f];
+                let mut s = Streams::from_cfb(bytes).unwrap();
+                let original = slot(&mut s, which).clone();
+                let mutations: [fn(u8) -> u8; 4] =
+                    [|b| !b, |_| 0x00, |_| 0xFF, |b| b.wrapping_add(1)];
+                for &pos in positions {
+                    // Mutate the target byte in place, assemble, restore it.
+                    for (m, mutate) in mutations.iter().enumerate() {
+                        slot(&mut s, which)[pos] = mutate(original[pos]);
+                        let r = catch_unwind(AssertUnwindSafe(|| {
+                            let _ = assemble(&s);
+                        }));
+                        slot(&mut s, which)[pos] = original[pos];
+                        if r.is_err() {
+                            failures.lock().unwrap().push(format!(
+                                "{name}: {} stream, position {pos}, mutation {m}",
+                                STREAM_NAMES[which]
+                            ));
+                            return;
+                        }
+                    }
+                    // Truncate the target stream to the prefix, then restore the tail.
+                    slot(&mut s, which).truncate(pos);
+                    let r = catch_unwind(AssertUnwindSafe(|| {
+                        let _ = assemble(&s);
+                    }));
+                    slot(&mut s, which).extend_from_slice(&original[pos..]);
+                    if r.is_err() {
+                        failures.lock().unwrap().push(format!(
+                            "{name}: {} stream, position {pos}, truncation",
+                            STREAM_NAMES[which]
+                        ));
+                        return;
+                    }
+                }
+            });
+        }
+    });
+
+    let failures = failures.into_inner().unwrap();
+    assert!(
+        failures.is_empty(),
+        "assemble panicked on corrupted input:\n{}",
+        failures.join("\n")
+    );
 }
 
 /// Report (not a gate; the sample is untracked and untrusted): how well the MCLD

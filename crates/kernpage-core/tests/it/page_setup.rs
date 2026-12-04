@@ -1,7 +1,7 @@
 //! Page Design > Page Setup (size, orientation, margins): reading the margins, and saving
 //! the changes into opened files and new publications.
 //!
-//! `cargo test -p kernpage-core --test page_setup -- --ignored write_publisher_check_files`
+//! `cargo test -p kernpage-core --test it -- --ignored page_setup::write_publisher_check_files`
 //! writes the saved files to open in Publisher to `PAGESAVE_OUT_DIR` (default: the
 //! `pw-pagesave` folder under the system temp folder).
 
