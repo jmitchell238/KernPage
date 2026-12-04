@@ -29,7 +29,9 @@ const MODERN: [&str; 7] = [
 #[kernpage_samples::test]
 fn all_modern_samples_parse() {
     for name in MODERN {
-        let Some(p) = kernpage_samples::find(name) else { continue };
+        let Some(p) = kernpage_samples::find(name) else {
+            continue;
+        };
         read(&p).unwrap_or_else(|e| panic!("{name}: {e}"));
     }
 }
@@ -93,7 +95,9 @@ fn hello_moved_shape() {
 #[kernpage_samples::test]
 fn page_sizes() {
     for name in MODERN {
-        let Some(p) = kernpage_samples::find(name) else { continue };
+        let Some(p) = kernpage_samples::find(name) else {
+            continue;
+        };
         let doc = read(&p).unwrap();
         let expected = if name == "tika-testPUBLISHER.pub" {
             // A4 (8.27 x 11.69 in) per the kind-68 object, rounded to whole EMU.
@@ -217,7 +221,9 @@ fn corrupted_streams_never_panic() {
     // threads share the work evenly (one Escher stream alone is most of it).
     let mut files: Vec<(String, Vec<u8>)> = Vec::new();
     for name in MODERN.iter().chain(GEN.iter()) {
-        let Some(p) = kernpage_samples::find(name) else { continue };
+        let Some(p) = kernpage_samples::find(name) else {
+            continue;
+        };
         files.push((name.to_string(), std::fs::read(p).unwrap()));
     }
     let mut jobs: Vec<(usize, usize, Vec<usize>)> = Vec::new();
@@ -240,13 +246,17 @@ fn corrupted_streams_never_panic() {
     }
     let next = AtomicUsize::new(0);
     let failures: Mutex<Vec<String>> = Mutex::new(Vec::new());
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(4);
+    let threads = std::thread::available_parallelism()
+        .map_or(1, |n| n.get())
+        .min(4);
 
     std::thread::scope(|scope| {
         for _ in 0..threads {
             scope.spawn(|| loop {
                 let i = next.fetch_add(1, Ordering::Relaxed);
-                let Some((f, which, positions)) = jobs.get(i) else { break };
+                let Some((f, which, positions)) = jobs.get(i) else {
+                    break;
+                };
                 let (f, which) = (*f, *which);
                 let (name, bytes) = &files[f];
                 let mut s = Streams::from_cfb(bytes).unwrap();

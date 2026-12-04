@@ -62,6 +62,9 @@ pub struct TestUi {
     /// The scripted file dialogs the app was given (panics on an unscripted dialog).
     pub dialogs: Dialogs,
     pub env: TestEnv,
+    /// Frames run since the last button press. `settle` runs its full 8 frames until the
+    /// double-click window (0.3 s = 18 frames) is over, so click timing is unchanged.
+    since_press: u32,
 }
 
 /// A private folder per test: the AutoRecover folder, the settings file, the recent list and a
@@ -206,6 +209,7 @@ impl TestUi {
             pointer: Pos2::ZERO,
             dialogs,
             env,
+            since_press: 100,
         }
     }
 
@@ -274,7 +278,24 @@ impl TestUi {
 
     /// Run a few frames so layout (zoom, page origin) is stable.
     pub fn settle(&mut self) {
-        self.h.run_steps(8);
+        // At least 3 frames, then up to 5 more, stopping as soon as no immediate repaint is
+        // asked.
+        self.h.run_steps(3);
+        let mut ran = 3;
+        while ran < 8 {
+            let again = self
+                .h
+                .output()
+                .viewport_output
+                .get(&egui::ViewportId::ROOT)
+                .is_some_and(|v| v.repaint_delay.is_zero());
+            if !again && self.since_press + ran >= 20 {
+                break;
+            }
+            self.h.step();
+            ran += 1;
+        }
+        self.since_press += ran;
     }
 
     /// Steps until the background system-font scan has finished and every font load has become
@@ -337,6 +358,10 @@ impl TestUi {
     // ---- input: one event, one frame ----------------------------------------------
 
     fn send(&mut self, e: Event) {
+        if matches!(e, Event::PointerButton { pressed: true, .. }) {
+            self.since_press = 0;
+        }
+        self.since_press += 1;
         self.h.event(e);
         self.h.step();
     }
