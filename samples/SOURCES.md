@@ -92,6 +92,20 @@ Made by driving a real Publisher 2021 through COM only: a copy of an empty publi
 | `script-plain.pub` | the text `H2O x2 One` with no superscript or subscript |
 | `script-super.pub` | the same text with the `2` of `x2` set to superscript |
 
+## Text inset samples (`samples/gen/tb-margins-*.pub`, `shape-margins-all.pub`, `table-margins-*.pub`, Publisher 2021, 2026-12-04)
+Made by `tools/make_margin_samples.ps1` (COM only): a copy of `blank.pub` got one text box, rectangle or 1 x 1 table holding `Word`, margins set through `TextFrame.MarginLeft/Top/Right/Bottom` (table: `Cell.Margin*`), then `Save()`; each was reopened and the margins read back (see spec section 4U). Not listed in `manifest.json`.
+
+| File | Content |
+|---|---|
+| `tb-margins-default.pub` | text box, untouched margins (0.04 in all round) |
+| `tb-margins-all.pub` | L 0.1, T 0.2, R 0.3, B 0.4 in |
+| `tb-margins-left.pub` | only the left margin changed to 0.1 in |
+| `tb-margins-zero.pub` | all four margins 0 |
+| `tb-margins-escher-defaults.pub` | L 0.1, T 0.05, R 0.1, B 0.05 in (equal to the Escher defaults) |
+| `shape-margins-all.pub` | rectangle with text, same margins as `-all` |
+| `table-margins-default.pub` | 1 x 1 table, untouched cell margins |
+| `table-margins-all.pub` | 1 x 1 table, cell margins L 0.1, T 0.2, R 0.3, B 0.4 in |
+
 ## KernPage fixtures (`samples/kern/`)
 Only the tests of the `.pub` reader and writer open `.pub` files. Every other test (UI, export,
 rendering) uses these `.kern` documents, converted from the samples above with the same code the

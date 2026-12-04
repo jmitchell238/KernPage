@@ -638,13 +638,14 @@ fn text_box_greyed_controls_do_nothing() {
     select(&mut ui, A);
     ui.click_tab("Text Box");
     for n in [
-        "Text Fit", "Hyphen- ation", "Margins", "Break", "Next",
+        "Text Fit", "Hyphen- ation", "Break", "Next",
         "Previous", "Text Fill", "Text Outline", "Text Effects", "Drop Cap",
     ] {
         assert!(!on(&ui, n), "{n} is greyed");
     }
     // A box that is not linked can start a link (the button does nothing yet).
     assert!(on(&ui, "Create Link"));
+    assert!(on(&ui, "Margins"), "Margins works for a text box");
     assert_eq!(greyed(&ui).iter().filter(|b| b.label == "gallery").count(), 1, "the text styles gallery");
     let off = greyed(&ui);
     // Character Spacing and the nine vertical-anchor buttons.

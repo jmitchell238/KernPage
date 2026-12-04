@@ -11,6 +11,7 @@ mod masters;
 mod md4;
 mod pagesetup;
 mod pages;
+mod margins;
 mod picture;
 mod quill;
 mod sections;
@@ -40,6 +41,7 @@ pub use table::{
     insert_table_rows, replace_table, replace_table_merged, NewTable, MAX_CELLS, MIN_COLUMN_EMU, MIN_ROW_EMU,
 };
 pub use textbox::add_text_box;
+pub use margins::set_text_margins;
 pub use wrapcols::{
     set_shape_wrap, set_table_cell_directions, set_text_columns, set_text_direction,
 };

@@ -97,6 +97,16 @@ pub struct DirectionChange {
     pub dir: pub_format::TextDirection,
 }
 
+/// A text box whose margins changed (spec 4U).
+#[derive(Debug, Clone, PartialEq)]
+pub struct MarginChange {
+    pub page: usize,
+    pub shape: usize,
+    pub id: ShapeId,
+    /// Left, top, right, bottom in EMU.
+    pub margins_emu: [u32; 4],
+}
+
 /// A table of the file (same grid) whose cells' text directions changed: the direction of every
 /// cell, row-major.
 #[derive(Debug, Clone, PartialEq)]
@@ -232,6 +242,9 @@ pub struct NewTextBox {
     pub column_gap_emu: i64,
     /// The direction of the box's text (research 2026-11-29); written after the box is added.
     pub text_direction: pub_format::TextDirection,
+    /// Text margins left, top, right, bottom, EMU (spec 4U); written when they differ from
+    /// the 0.04 in Publisher gives a new box.
+    pub inset_emu: [i64; 4],
 }
 
 /// A plain rectangle, oval or line created since the file was opened (spec 4N). Frame in
@@ -457,6 +470,8 @@ pub struct SavePlan {
     /// after the columns.
     pub directions: Vec<DirectionChange>,
     pub cell_directions: Vec<CellDirectionChange>,
+    /// Text margin changes of text boxes; applied after the text directions.
+    pub margins: Vec<MarginChange>,
     pub stories: Vec<StoryChange>,
     pub tables: Vec<TableChange>,
     pub formats: Vec<FormatChange>,
@@ -521,6 +536,7 @@ impl SavePlan {
             && self.columns.is_empty()
             && self.directions.is_empty()
             && self.cell_directions.is_empty()
+            && self.margins.is_empty()
             && self.stories.is_empty()
             && self.tables.is_empty()
             && self.formats.is_empty()
@@ -1332,6 +1348,7 @@ impl SaveSource {
                         columns: ns.columns,
                         column_gap_emu: ns.column_gap_emu,
                         text_direction: ns.text_direction,
+                        inset_emu: ns.inset_emu,
                     });
                 }
                 ShapeKind::TextBox { .. } => {
@@ -2179,6 +2196,24 @@ impl SaveSource {
                 unsupported.add("text direction changes");
             }
         }
+        if bs.inset_emu != cs.inset_emu && cs.is_text_box() {
+            let to_u32 = |v: i64| u32::try_from(v);
+            let m = cs.inset_emu.map(to_u32);
+            match m {
+                [Ok(l), Ok(t), Ok(r), Ok(b)]
+                    if pub_write::set_text_margins(&self.original, link.page, link.shape, [l, t, r, b])
+                        .is_ok() =>
+                {
+                    plan.margins.push(MarginChange {
+                        page: link.page,
+                        shape: link.shape,
+                        id: cs.id,
+                        margins_emu: [l, t, r, b],
+                    });
+                }
+                _ => unsupported.add("text margin changes"),
+            }
+        }
         if bs.columns != cs.columns || bs.column_gap_emu != cs.column_gap_emu {
             let gap = u32::try_from(cs.column_gap_emu).unwrap_or(0);
             if pub_write::set_text_columns(&self.original, link.page, link.shape, cs.columns, gap)
@@ -2533,6 +2568,9 @@ impl SaveSource {
         for d in &plan.cell_directions {
             bytes = pub_write::set_table_cell_directions(&bytes, d.object, &d.dirs)?;
         }
+        for m in &plan.margins {
+            bytes = pub_write::set_text_margins(&bytes, m.page, m.shape, m.margins_emu)?;
+        }
         for f in &plan.frames {
             let page = doc
                 .pages
@@ -2763,6 +2801,15 @@ impl SaveSource {
                     .ok_or_else(|| SaveError::Verify("the new text box is missing".into()))?;
                 let gap = u32::try_from(b.column_gap_emu).unwrap_or(0);
                 bytes = pub_write::set_text_columns(&bytes, b.page_index, shape, b.columns, gap)?;
+            }
+            if b.inset_emu != [Shape::DEFAULT_INSET_EMU; 4] {
+                let doc = pf::read_bytes(&bytes).map_err(|e| SaveError::Verify(e.to_string()))?;
+                let shape = doc
+                    .surface_shapes(b.page_index)
+                    .and_then(|p| p.len().checked_sub(1))
+                    .ok_or_else(|| SaveError::Verify("the new text box is missing".into()))?;
+                let m = b.inset_emu.map(|v| u32::try_from(v.max(0)).unwrap_or(0));
+                bytes = pub_write::set_text_margins(&bytes, b.page_index, shape, m)?;
             }
             if !b.text_direction.is_horizontal() {
                 let doc = pf::read_bytes(&bytes).map_err(|e| SaveError::Verify(e.to_string()))?;
@@ -3335,6 +3382,11 @@ impl SaveSource {
         for d in &plan.directions {
             if let Some(s) = baseline_shape_mut(&mut self.baseline, d.id) {
                 s.text_direction = d.dir;
+            }
+        }
+        for m in &plan.margins {
+            if let Some(s) = baseline_shape_mut(&mut self.baseline, m.id) {
+                s.inset_emu = m.margins_emu.map(i64::from);
             }
         }
         for d in &plan.cell_directions {

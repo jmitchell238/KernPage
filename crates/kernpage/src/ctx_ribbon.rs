@@ -609,7 +609,16 @@ impl App {
         group(ui, "Alignment", false, |ui| {
             anchor_grid(ui);
             self.columns_menu(ui, true);
-            soon_dd(ui, Icon::Margins, "Margins", true);
+            let boxes = self.selected_text_boxes();
+            if Btn::large(Icon::Margins, "Margins")
+                .enabled(!boxes.is_empty())
+                .show(ui)
+                .on_hover_text("Text margins: how far the text sits from the edge of the box")
+                .clicked()
+            {
+                self.commit_edit();
+                self.open_margins_dialog();
+            }
         });
         group(ui, "Linking", false, |ui| {
             // Create Link and Break show Publisher's enabled states but do nothing yet:

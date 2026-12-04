@@ -71,8 +71,12 @@ const PROP_WRAP_DIST: [u16; 4] = [0x0384, 0x0385, 0x0386, 0x0387];
 pub const DEFAULT_WRAP_DIST_EMU: u32 = 36_576;
 /// Text-frame margins left, top, right, bottom (spec 4N.1: "text insets", 0x81..0x84).
 const PROP_INSET: [u16; 4] = [0x0081, 0x0082, 0x0083, 0x0084];
-/// Margin used when a shape has no inset property: 0.04 in, what Publisher writes.
-pub const DEFAULT_INSET_EMU: u32 = 36_576;
+/// What an ABSENT inset property means (the Escher defaults, spec 4U.1): left, top, right,
+/// bottom. Publisher leaves a property out of the table when it equals this value.
+pub const ESCHER_DEFAULT_INSET_EMU: [u32; 4] = [91_440, 45_720, 91_440, 45_720];
+/// Margin Publisher gives a NEW text box (0.04 in on every side). It is written explicitly,
+/// because it differs from [`ESCHER_DEFAULT_INSET_EMU`]; do not use it for absent properties.
+pub const NEW_BOX_INSET_EMU: u32 = 36_576;
 /// Blip record types are 0xF018 + picture type.
 const BLIP_RECORD_FIRST: u16 = 0xF018;
 const BLIP_RECORD_LAST: u16 = 0xF117;
@@ -174,7 +178,7 @@ pub struct EscherShape {
     /// Wrap distances left, top, right, bottom in EMU (spec 4K); default 36,576.
     pub wrap_dist_emu: [u32; 4],
     /// Text-frame margins left, top, right, bottom in EMU (properties 0x81..0x84);
-    /// [`DEFAULT_INSET_EMU`] where absent.
+    /// [`ESCHER_DEFAULT_INSET_EMU`] where absent.
     pub inset_emu: [u32; 4],
     /// Corner adjust value (property 0x0147) of a rounded rectangle; `None` = not stored.
     pub adjust1: Option<u32>,
@@ -764,11 +768,11 @@ fn walk(
             },
             columns: tertiary_columns(&tertiary),
             adjust1: props.iter().find(|p| p.0 == PROP_ADJUST1).map(|p| p.1),
-            inset_emu: PROP_INSET.map(|id| {
+            inset_emu: std::array::from_fn(|i| {
                 props
                     .iter()
-                    .find(|p| p.0 == id)
-                    .map_or(DEFAULT_INSET_EMU, |p| p.1)
+                    .find(|p| p.0 == PROP_INSET[i])
+                    .map_or(ESCHER_DEFAULT_INSET_EMU[i], |p| p.1)
             }),
             wrap_dist_emu: PROP_WRAP_DIST.map(|id| {
                 props

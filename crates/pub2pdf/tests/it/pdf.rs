@@ -874,3 +874,21 @@ fn page_number_field_uses_section_number_and_format() {
     let texts = page_texts(&render(&doc, &std_opts()));
     assert_eq!(texts, ["iv", "v"]);
 }
+
+/// The text starts at the box's own left margin (spec 4U), including a margin Publisher left
+/// out of the file because it equals the Escher default.
+#[kernpage_samples::test]
+fn text_starts_at_the_boxs_left_margin() {
+    let x_of = |name: &str| -> f32 {
+        let (_, pdf) = render_gen(name);
+        let text = String::from_utf8_lossy(&pdf);
+        let at = text.find("(Word)").unwrap();
+        let line = text[..at].lines().rev().find(|l| l.ends_with(" Td")).unwrap();
+        line.split_whitespace().next().unwrap().parse().unwrap()
+    };
+    let zero = x_of("tb-margins-zero");
+    let normal = x_of("tb-margins-default"); // 0.04 in
+    let all = x_of("tb-margins-all"); // 0.1 in, not stored in the file
+    assert!((normal - zero - 2.88).abs() < 0.05, "{zero} {normal}");
+    assert!((all - zero - 7.2).abs() < 0.05, "{zero} {all}");
+}

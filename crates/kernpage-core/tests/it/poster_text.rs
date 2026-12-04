@@ -306,6 +306,45 @@ fn text_direction_of_a_text_box_is_saved_new_and_changed_in_place() {
     assert_eq!(p2.pages[0].shapes[0].text_direction, TextDirection::Horizontal);
 }
 
+#[test]
+fn text_margins_are_one_undo_step_saved_new_and_changed_in_place() {
+    let mut e = editor();
+    let id = add_box(&mut e, "Margins");
+    let in_emu = |v: f64| (v * 914_400.0) as i64;
+    let want = [in_emu(0.1), in_emu(0.2), in_emu(0.3), in_emu(0.4)];
+    e.execute(Command::StyleShapes {
+        page: 0,
+        ids: vec![id],
+        change: StyleChange::Margins(want),
+    })
+    .unwrap();
+    assert_eq!(e.doc().shape(0, id).unwrap().inset_emu, want);
+    e.undo();
+    assert_eq!(e.doc().shape(0, id).unwrap().inset_emu, [Shape::DEFAULT_INSET_EMU; 4]);
+    e.redo();
+    // A new box is saved with the margins.
+    let (bytes, parsed, model) = save(&e);
+    assert_eq!(parsed.pages[0].shapes[0].inset_emu, [91_440, 182_880, 274_320, 365_760]);
+    assert_eq!(model.pages[0].shapes[0].inset_emu, want);
+    // The margins survive a .kern file.
+    let kern = write_kern(e.doc()).unwrap();
+    assert_eq!(read_kern(&kern).unwrap().pages[0].shapes[0].inset_emu, want);
+
+    // An existing box: change them in place; a second save with no change adds nothing.
+    let (src, mut e) = reopen(&bytes);
+    let id = e.doc().pages[0].shapes[0].id;
+    let zero = [0; 4];
+    e.execute(Command::StyleShapes {
+        page: 0,
+        ids: vec![id],
+        change: StyleChange::Margins(zero),
+    })
+    .unwrap();
+    let (b2, plan) = src.build(e.doc()).unwrap();
+    assert_eq!(plan.margins.len(), 1);
+    assert_eq!(pub_format::read_bytes(&b2).unwrap().pages[0].shapes[0].inset_emu, [0; 4]);
+}
+
 fn table_cell_directions(doc: &Document) -> Vec<TextDirection> {
     doc.pages[0]
         .shapes

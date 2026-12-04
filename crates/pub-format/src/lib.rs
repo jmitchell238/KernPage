@@ -19,6 +19,7 @@ pub use color::{Color, ColorScheme};
 pub use error::PubError;
 pub use escher::{
     AnchorLocation, ChildInfo, Picture, PictureFormat, ShapeGeometry, ADJUST_SCALE, DEFAULT_ADJUST1,
+    ESCHER_DEFAULT_INSET_EMU, NEW_BOX_INSET_EMU,
 };
 pub use items::IntSlot;
 pub mod wrap;
