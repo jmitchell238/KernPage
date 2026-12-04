@@ -35,7 +35,7 @@ Made by `tools/make_samples.ps1`, which automates a locally installed Publisher 
 styles, alignment): it is the test oracle. The picture is `tools/assets/test-picture.png`,
 an original image drawn by `tools/make_test_picture.py`. Bulletin text is original placeholder
 content (hymn titles and scripture references only). Embedded file paths/usernames are
-scrubbed after generation.
+scrubbed after generation (see "Path scrub" below).
 
 | File | Content |
 |---|---|
@@ -75,6 +75,9 @@ Made by driving a real Publisher 2021 through COM only (`TextRange.Paragraphs(i,
 | `list-bullet-default.pub` | default bullet on p2 only |
 | `list-num-1dot.pub` | type 0 `1.` on the whole range |
 | `list-num-types.pub` | 9 paragraphs, types 0,1,2,3,4,5,6,7,22 (default separator) |
+
+## Path scrub
+Publisher stores the path a file was saved to, which shows the Windows user name and folder names. `tools/scrub_paths.py` overwrites every path under a user folder (`<drive>:\Users\<name>\...`) in place with `C:\sample\` padded with underscores, keeping the file name, so file sizes and offsets do not change. Run `python tools/scrub_paths.py` after adding a sample saved on a real machine (with no arguments it checks every `.pub` under `samples/`; it never touches `tika-testPUBLISHER.pub` or `lo-fdo59355-1.pub`). A second run finds nothing.
 
 ## Master page samples (`samples/gen/master-*.pub`, Publisher 2021, 2026-11-25)
 Made by driving a real Publisher 2021 through COM only (master text boxes, `Page.IgnoreMaster`, `TextRange.InsertPageNumber`, `Sections(1).PageNumberStart / PageNumberFormat`, `Sections.Add`), one change against `samples/blank.pub` or its 2-page version, then `Save()` (never `SaveAs`). The save path in Contents header item 9 was replaced by a same-length `C:\sample\...` path and every file was byte-searched (ASCII and UTF-16LE, case-insensitive) for the user name, the profile folder and the application-data folder, with zero hits. Spec: section 4T. Used by `crates/pub-format/tests/it/masters.rs`, `crates/pub2pdf/tests/it/pdf.rs`, `crates/kernpage-core/tests/it/save.rs` and the `masters` UI tests.
@@ -121,6 +124,9 @@ The research samples this project was developed against are kept in a private ar
 
 ## Printer name scrub
 The project-made `.pub` samples (`blank.pub`, `hello.pub`, `two-boxes.pub`, `gen/*.pub`) carried the name of the printer they were saved on, stored as UTF-16LE. `tools/scrub_printer_name.py` overwrites it in place with the neutral name `Sample Printer`, padded with spaces to the same length, so file sizes do not change. Run it again after adding a sample saved on a real machine, giving the printer name to remove as the first argument (`python tools/scrub_printer_name.py "<printer name>"`); it never touches `tika-testPUBLISHER.pub` or `lo-fdo59355-1.pub`.
+
+## Path scrub
+Publisher stores the path a file was saved to, which shows the Windows user name and folder names. `tools/scrub_paths.py` overwrites every path under a user folder (`<drive>:\Users\<name>\...`) in place with `C:\sample\` padded with underscores, keeping the file name, so file sizes and offsets do not change. Run `python tools/scrub_paths.py` after adding a sample saved on a real machine (with no arguments it checks every `.pub` under `samples/`; it never touches `tika-testPUBLISHER.pub` or `lo-fdo59355-1.pub`). A second run finds nothing.
 
 ## Master page samples (made by the project owner with Publisher 2021, 2026-11-28)
 `masters/*.pub` are Publisher 2021's own output for one master page operation each (research `masters-2026-11-28`): `base-1p`, `base-3p` (the starting files), `m-add` (a second master), `m-add-box` (a text box on it), `m-apply` (page 2 uses it), `m-ignore-b` (page 2 ignores its master), `m-rename`, `m-del-used` and `m-del-a-used` (a master deleted), `m-rect-M` (a rectangle on a master). The master page tests in `pub-write` and `kernpage-core` compare the writer's output with them.
