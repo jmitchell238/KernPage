@@ -107,6 +107,15 @@ pub struct MarginChange {
     pub margins_emu: [u32; 4],
 }
 
+/// A text box whose vertical alignment changed (spec 4V).
+#[derive(Debug, Clone, PartialEq)]
+pub struct VerticalAlignChange {
+    pub page: usize,
+    pub shape: usize,
+    pub id: ShapeId,
+    pub align: pub_format::VerticalAlign,
+}
+
 /// A table of the file (same grid) whose cells' text directions changed: the direction of every
 /// cell, row-major.
 #[derive(Debug, Clone, PartialEq)]
@@ -245,6 +254,8 @@ pub struct NewTextBox {
     /// Text margins left, top, right, bottom, EMU (spec 4U); written when they differ from
     /// the 0.04 in Publisher gives a new box.
     pub inset_emu: [i64; 4],
+    /// Vertical alignment of the text (spec 4V); written when it is not top.
+    pub vertical_align: pub_format::VerticalAlign,
 }
 
 /// A plain rectangle, oval or line created since the file was opened (spec 4N). Frame in
@@ -472,6 +483,8 @@ pub struct SavePlan {
     pub cell_directions: Vec<CellDirectionChange>,
     /// Text margin changes of text boxes; applied after the text directions.
     pub margins: Vec<MarginChange>,
+    /// Vertical alignment changes of text boxes; applied after the margins.
+    pub vertical_aligns: Vec<VerticalAlignChange>,
     pub stories: Vec<StoryChange>,
     pub tables: Vec<TableChange>,
     pub formats: Vec<FormatChange>,
@@ -537,6 +550,7 @@ impl SavePlan {
             && self.directions.is_empty()
             && self.cell_directions.is_empty()
             && self.margins.is_empty()
+            && self.vertical_aligns.is_empty()
             && self.stories.is_empty()
             && self.tables.is_empty()
             && self.formats.is_empty()
@@ -1349,6 +1363,7 @@ impl SaveSource {
                         column_gap_emu: ns.column_gap_emu,
                         text_direction: ns.text_direction,
                         inset_emu: ns.inset_emu,
+                        vertical_align: ns.vertical_align,
                     });
                 }
                 ShapeKind::TextBox { .. } => {
@@ -2214,6 +2229,20 @@ impl SaveSource {
                 _ => unsupported.add("text margin changes"),
             }
         }
+        if bs.vertical_align != cs.vertical_align && cs.is_text_box() {
+            if pub_write::set_vertical_alignment(&self.original, link.page, link.shape, cs.vertical_align)
+                .is_ok()
+            {
+                plan.vertical_aligns.push(VerticalAlignChange {
+                    page: link.page,
+                    shape: link.shape,
+                    id: cs.id,
+                    align: cs.vertical_align,
+                });
+            } else {
+                unsupported.add("vertical alignment changes");
+            }
+        }
         if bs.columns != cs.columns || bs.column_gap_emu != cs.column_gap_emu {
             let gap = u32::try_from(cs.column_gap_emu).unwrap_or(0);
             if pub_write::set_text_columns(&self.original, link.page, link.shape, cs.columns, gap)
@@ -2571,6 +2600,9 @@ impl SaveSource {
         for m in &plan.margins {
             bytes = pub_write::set_text_margins(&bytes, m.page, m.shape, m.margins_emu)?;
         }
+        for v in &plan.vertical_aligns {
+            bytes = pub_write::set_vertical_alignment(&bytes, v.page, v.shape, v.align)?;
+        }
         for f in &plan.frames {
             let page = doc
                 .pages
@@ -2810,6 +2842,14 @@ impl SaveSource {
                     .ok_or_else(|| SaveError::Verify("the new text box is missing".into()))?;
                 let m = b.inset_emu.map(|v| u32::try_from(v.max(0)).unwrap_or(0));
                 bytes = pub_write::set_text_margins(&bytes, b.page_index, shape, m)?;
+            }
+            if !b.vertical_align.is_top() {
+                let doc = pf::read_bytes(&bytes).map_err(|e| SaveError::Verify(e.to_string()))?;
+                let shape = doc
+                    .surface_shapes(b.page_index)
+                    .and_then(|p| p.len().checked_sub(1))
+                    .ok_or_else(|| SaveError::Verify("the new text box is missing".into()))?;
+                bytes = pub_write::set_vertical_alignment(&bytes, b.page_index, shape, b.vertical_align)?;
             }
             if !b.text_direction.is_horizontal() {
                 let doc = pf::read_bytes(&bytes).map_err(|e| SaveError::Verify(e.to_string()))?;
@@ -3387,6 +3427,11 @@ impl SaveSource {
         for m in &plan.margins {
             if let Some(s) = baseline_shape_mut(&mut self.baseline, m.id) {
                 s.inset_emu = m.margins_emu.map(i64::from);
+            }
+        }
+        for v in &plan.vertical_aligns {
+            if let Some(s) = baseline_shape_mut(&mut self.baseline, v.id) {
+                s.vertical_align = v.align;
             }
         }
         for d in &plan.cell_directions {

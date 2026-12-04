@@ -32,7 +32,7 @@ fn small_item(id: u16, v: u16) -> Vec<u8> {
 /// Replace (`new` = Some, in place), insert (kept in id order) or remove (`new` = None)
 /// top-level item `id` of the object block at `off`, fixing the block length and the
 /// offsets of later objects.
-fn edit_item(cts: &mut Cts, off: usize, id: u16, new: Option<Vec<u8>>) -> Result<()> {
+pub(crate) fn edit_item(cts: &mut Cts, off: usize, id: u16, new: Option<Vec<u8>>) -> Result<()> {
     let items = items_of(&cts.blocks, off)?;
     let old = items.iter().find(|i| i.0 == id).copied();
     let (at, remove) = match old {
@@ -204,7 +204,7 @@ const TABLE_CELLS_ITEM: u16 = 107;
 const CELL_LIST: u16 = 2;
 
 /// A 4-byte `Contents` item (class 4) holding `v`.
-fn dword_item(id: u16, v: u32) -> Vec<u8> {
+pub(crate) fn dword_item(id: u16, v: u32) -> Vec<u8> {
     let mut b = pub_format::items::header(id, 4).to_vec();
     b.extend_from_slice(&v.to_le_bytes());
     b

@@ -235,6 +235,7 @@ fn shape_with(
         group: None,
         corner,
         text_direction: s.text_direction,
+        vertical_align: s.vertical_align,
     }
 }
 

@@ -1735,6 +1735,24 @@ Other bytes that differ between two saves (`Quill/QuillSub/CONTENTS` offsets 0x2
 - Publisher's own presets (Normal / None / Narrow / Moderate / Wide) are not in the object model (only the four `Margin*` values); not researched (UI only, out of scope by policy) ?.
 - Not tested: text boxes with columns, linked frames (each frame has its own MCLD block, so each frame's items 6..9 presumably carry its own insets ~), rotated boxes, WordArt, and the writer's behaviour for odd values (non-multiples of 12700).
 
+## 4V. Vertical text alignment (real Publisher 2021 COM `TextFrame.VerticalTextAlignment`, then Save(); our samples only; evidence `samples/gen/tb-valign-*.pub`, `shape-valign-*.pub`, `table-valign-*.pub`; generator `tools/make_valign_samples.ps1`; 2026-12-04)
+Each file = copy of `blank.pub` + one 3 x 2 in text box (or rectangle, or 1 x 1 table) holding `Word`. COM values: **0 = top, 1 = center (middle), 2 = bottom**; 3 is rejected ("Value does not fall within the expected range") ✔. A new text box, rectangle and table cell all start at 0 (top) ✔. Values read back through COM after reopening matched in every file ✔.
+Cases: `tb-valign-default` (untouched) | `tb-valign-top` (set to 0 explicitly) | `tb-valign-back-to-top` (set to bottom, saved, set to top, saved) | `tb-valign-center` | `tb-valign-bottom` | `shape-valign-default` / `shape-valign-bottom` (rectangle) | `table-valign-default` / `table-valign-bottom` (cell).
+
+### 4V.1 Text box and autoshape ✔
+- **The setting is item 0x35 (header `35 20`, u32) of the shape's own `Contents` object: 1 = center, 2 = bottom; ABSENT = top** ✔ (verified through COM: a file with only the Quill item changed opens as top; Publisher's `Contents` with 0x35 = 1 plus the default Quill stream opens as center). It sits in id order (in `tb-valign-center` right after item 0x27 and before 0xAA); the object grows by 6 bytes and later offsets shift ✔. Rectangles work the same way (`shape-valign-bottom` has 0x35 = 2) ✔; the table frame does not have it.
+- Going back to top REMOVES the item: `tb-valign-top` (never changed) and `tb-valign-back-to-top` (bottom, then top) have none ✔.
+- **Quill `MCLD` frame block, item 0x218 (header `18 22`, u32): 0 = top, 1 = center, 2 = bottom** mirrors the setting (a cache; Publisher does not read it) ✔. Always present, fixed size ✔.
+- No Escher change (no anchor-text property 0x87 is written) ✔. `Contents` also differs by the embedded file name and a one-byte value that changes on every save (byte 9 of the object) ✔.
+- Also changed with center/bottom ~ (meaning unknown; the writer leaves them alone, see 4V.3): the third `STSH` block has 16-byte entries `NN 00 07 00 ff ff ff ff ...` whose first byte goes 02 -> 05 (center) or 06 (bottom); the `FDPP` page of the story gains a 10-byte property block holding item 0x213 = 0 (paragraph space after = 0); `STSH` offset 0x65E goes `8e 00` -> `00 00`. Top leaves all of them alone.
+
+### 4V.2 Table cells ?
+The table frame's MCLD item 0x218 stays 0 when the cell is bottom-aligned, so cells keep it elsewhere (the `Contents` cell block grows by 4 bytes, probably one more item) ?. Not decoded; out of scope for now.
+
+### 4V.3 Reader / writer rules
+- Reader: `Contents` item 0x35 of the shape's object (1 center, 2 bottom, anything else or absent = top). The MCLD item 0x218 is not read.
+- Writer: for center or bottom insert or update item 0x35 in id order (grow the object block by 6 bytes and shift later object offsets); for top remove it; and set the mirror item 0x218 of the shape's frame. Nothing else is written (no STSH/FDPP changes). Checked 2026-12-04: files written this way from `tb-valign-default` (center, bottom, and center then top) open in Publisher 2021 without repair, COM `VerticalTextAlignment` reads 1, 2 and 0, and the values survive Publisher's Save() and a reopen ✔. Writing only the MCLD item 0x218 is NOT enough: Publisher then reads top ✔.
+
 ## 6. A complete minimal publication (for writing from nothing)
 
 Purpose: everything a **blank one-page publication** contains, written so that a writer can emit a `.pub` without ever reading another `.pub`. Earlier sections describe the formats; this one lists every stream, block and record of the blank file, classifies every field, and says what we believe is the smallest set a writer must emit. Status: **Stage A (specification and hypothesis); nothing here has yet been tested by writing a file from scratch.** Stage B tests §6.9.

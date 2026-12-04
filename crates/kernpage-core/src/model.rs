@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 pub use pub_format::{
     Caps, Field, LineSpacing, ListInfo, ListType, NumberFormat, ParaIndents, ParaSpacing, Section, TabAlign,
-    TabLeader, TabStop, TextDirection, WrapType,
+    TabLeader, TabStop, TextDirection, VerticalAlign, WrapType,
 };
 
 pub const EMU_PER_INCH: i64 = 914_400;
@@ -422,6 +422,9 @@ pub struct Shape {
     /// Direction of the text inside a text box. Added in `.kern` 1.4.
     #[serde(default, skip_serializing_if = "TextDirection::is_horizontal")]
     pub text_direction: TextDirection,
+    /// Where the text block sits in a text box: top, center or bottom. Added in `.kern` 1.8.
+    #[serde(default, skip_serializing_if = "VerticalAlign::is_top")]
+    pub vertical_align: VerticalAlign,
 }
 
 impl Shape {
@@ -489,6 +492,7 @@ impl Shape {
             group: None,
             corner: None,
             text_direction: TextDirection::Horizontal,
+            vertical_align: VerticalAlign::Top,
         }
     }
 

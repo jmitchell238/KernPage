@@ -52,8 +52,13 @@ pub const FEATURE_ROTATE_270: &str = "rotate-270";
 pub const FORMAT_VERSION_MERGED: &str = "1.7";
 /// The optional feature named in the manifest of a file with cells that span columns.
 pub const FEATURE_MERGED_CELLS: &str = "merged-cells";
+/// The version written when a text box has its text at the center or bottom (spec KERN-FORMAT.md,
+/// "Version 1.8").
+pub const FORMAT_VERSION_VALIGN: &str = "1.8";
+/// The optional feature named in the manifest of a file with vertically aligned text.
+pub const FEATURE_VERTICAL_ALIGN: &str = "vertical-align";
 const MAJOR: u32 = 1;
-const MINOR: u32 = 7;
+const MINOR: u32 = 8;
 pub const MIMETYPE: &str = "application/vnd.kernpage.document+zip";
 const DOCUMENT_ENTRY: &str = "document.json";
 const IMAGE_DIR: &str = "assets/images/";
@@ -222,6 +227,11 @@ pub fn uses_rotate_270(doc: &Document) -> bool {
     all_shapes(doc).any(shape)
 }
 
+/// Whether any text box has its text at the center or bottom.
+pub fn uses_vertical_align(doc: &Document) -> bool {
+    all_shapes(doc).any(|s| !s.vertical_align.is_top())
+}
+
 fn all_shapes(doc: &Document) -> impl Iterator<Item = &crate::model::Shape> {
     doc.pages.iter().flat_map(|p| p.shapes.iter()).chain(
         doc.masters
@@ -303,9 +313,17 @@ pub fn write_kern_with_id(doc: &Document, document_id: &str) -> Result<Vec<u8>> 
     if merged {
         features.push(FEATURE_MERGED_CELLS.to_owned());
     }
+    // Text at the center or bottom of its box: 1.8, optional feature `vertical-align`; an older
+    // reader shows the text at the top.
+    let valign = uses_vertical_align(doc);
+    if valign {
+        features.push(FEATURE_VERTICAL_ALIGN.to_owned());
+    }
     let manifest = serde_json::to_vec(&ManifestOut {
         format: "KERN",
-        format_version: if merged {
+        format_version: if valign {
+            FORMAT_VERSION_VALIGN
+        } else if merged {
             FORMAT_VERSION_MERGED
         } else if caps || rotate270 {
             FORMAT_VERSION_CAPS

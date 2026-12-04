@@ -147,6 +147,7 @@ fn shape(s: &Shape, page_w: i64, page_h: i64, layout_only: bool) -> pf::Shape {
         inset_emu: s.inset_emu.map(ueemu),
         adjust1: None,
         text_direction: s.text_direction,
+        vertical_align: s.vertical_align,
         columns: s.columns.max(1),
         column_gap_emu: ueemu(s.column_gap_emu),
         story: None,

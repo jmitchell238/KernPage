@@ -109,6 +109,21 @@ Made by `tools/make_margin_samples.ps1` (COM only): a copy of `blank.pub` got on
 | `table-margins-default.pub` | 1 x 1 table, untouched cell margins |
 | `table-margins-all.pub` | 1 x 1 table, cell margins L 0.1, T 0.2, R 0.3, B 0.4 in |
 
+## Vertical text alignment samples (`samples/gen/*-valign-*.pub`, Publisher 2021, 2026-12-04)
+Made by `tools/make_valign_samples.ps1` (COM only): a copy of `blank.pub` got one 3 x 2 in text box, rectangle or 1 x 1 table holding `Word`, `TextFrame.VerticalTextAlignment` set (0 top, 1 center, 2 bottom), then `Save()`; each was reopened and the value read back (see spec section 4V). Not listed in `manifest.json`.
+
+| File | Content |
+|---|---|
+| `tb-valign-default.pub` | text box, untouched (top) |
+| `tb-valign-top.pub` | text box, top set explicitly |
+| `tb-valign-back-to-top.pub` | text box set to bottom, saved, then set back to top, saved (the Contents item is removed again) |
+| `tb-valign-center.pub` | text box, center |
+| `tb-valign-bottom.pub` | text box, bottom |
+| `shape-valign-default.pub` | rectangle with text, untouched |
+| `shape-valign-bottom.pub` | rectangle with text, bottom |
+| `table-valign-default.pub` | 1 x 1 table, untouched cell |
+| `table-valign-bottom.pub` | 1 x 1 table, cell set to bottom (table cells are not read or written yet) |
+
 ## KernPage fixtures (`samples/kern/`)
 Only the tests of the `.pub` reader and writer open `.pub` files. Every other test (UI, export,
 rendering) uses these `.kern` documents, converted from the samples above with the same code the

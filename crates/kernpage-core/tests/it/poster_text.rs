@@ -6,7 +6,7 @@ use kernpage_core::table::default_table_rect;
 use kernpage_core::text::ListChange;
 use kernpage_core::{
     from_pub_flowed, Command, Document, Editor, Paragraph, Rect, SaveSource, Shape, ShapeId,
-    ShapeKind, TabAlign, TabLeader, TabStop, TextDirection,
+    ShapeKind, TabAlign, TabLeader, TabStop, TextDirection, VerticalAlign,
 };
 use kernpage_core::command::StyleChange;
 
@@ -343,6 +343,49 @@ fn text_margins_are_one_undo_step_saved_new_and_changed_in_place() {
     let (b2, plan) = src.build(e.doc()).unwrap();
     assert_eq!(plan.margins.len(), 1);
     assert_eq!(pub_format::read_bytes(&b2).unwrap().pages[0].shapes[0].inset_emu, [0; 4]);
+}
+
+#[test]
+fn vertical_alignment_is_one_undo_step_saved_new_and_changed_in_place() {
+    use kernpage_core::Align;
+    let mut e = editor();
+    let id = add_box(&mut e, "Aligned");
+    e.align_text_block(0, vec![id], VerticalAlign::Bottom, Align::Center).unwrap();
+    let s = e.doc().shape(0, id).unwrap();
+    assert_eq!(s.vertical_align, VerticalAlign::Bottom);
+    assert_eq!(paras(&e, id)[0].align, Align::Center);
+    assert_eq!(e.undo_label(), Some("Vertical Alignment"));
+    // One undo restores both.
+    e.undo();
+    assert_eq!(e.doc().shape(0, id).unwrap().vertical_align, VerticalAlign::Top);
+    assert_eq!(paras(&e, id)[0].align, Align::Left);
+    assert_ne!(e.undo_label(), Some("Vertical Alignment"));
+    e.redo();
+    // A new box is saved with it.
+    let (bytes, parsed, model) = save(&e);
+    assert_eq!(parsed.pages[0].shapes[0].vertical_align, pub_format::VerticalAlign::Bottom);
+    assert_eq!(model.pages[0].shapes[0].vertical_align, VerticalAlign::Bottom);
+    // It survives a .kern file (version 1.8); an older file without the field reads as top.
+    let kern = write_kern(e.doc()).unwrap();
+    assert_eq!(read_kern(&kern).unwrap().pages[0].shapes[0].vertical_align, VerticalAlign::Bottom);
+    let plain = write_kern(&editor().doc().clone()).unwrap();
+    assert!(read_kern(&plain).is_ok());
+
+    // An existing box: change it in place; the plan carries one change.
+    let (src, mut e) = reopen(&bytes);
+    let id = e.doc().pages[0].shapes[0].id;
+    e.execute(Command::StyleShapes {
+        page: 0,
+        ids: vec![id],
+        change: StyleChange::VerticalAlign(VerticalAlign::Center),
+    })
+    .unwrap();
+    let (b2, plan) = src.build(e.doc()).unwrap();
+    assert_eq!(plan.vertical_aligns.len(), 1);
+    assert_eq!(
+        pub_format::read_bytes(&b2).unwrap().pages[0].shapes[0].vertical_align,
+        pub_format::VerticalAlign::Center
+    );
 }
 
 fn table_cell_directions(doc: &Document) -> Vec<TextDirection> {
