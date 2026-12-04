@@ -21,6 +21,7 @@ mod linkmarks;
 mod logo;
 mod lists_ui;
 mod metapic;
+mod margins_dialog;
 mod masters;
 mod nav;
 mod output;
@@ -93,11 +94,11 @@ fn parse_args() -> Result<Options, String> {
             "--preview-data" => opts.preview_data = true,
             "--dialog" => {
                 let v = value("--dialog")?;
-                if !matches!(v.as_str(), "page-setup" | "custom-margins" | "manage-styles" | "data-list" | "tabs")
+                if !matches!(v.as_str(), "page-setup" | "custom-margins" | "manage-styles" | "data-list" | "tabs" | "text-margins")
                     && !v.starts_with("style")
                 {
                     return Err(format!(
-                        "--dialog needs page-setup, custom-margins, manage-styles, tabs, style or style:<name>, got {v:?}"
+                        "--dialog needs page-setup, custom-margins, manage-styles, data-list, tabs, text-margins, style or style:<name>, got {v:?}"
                     ));
                 }
                 opts.dialog = Some(v);

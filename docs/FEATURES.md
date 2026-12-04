@@ -334,7 +334,7 @@ Status is judged from the code and the ROADMAP. A row is ✅ only when all of it
 | SHP-ADD-TEXTBOX | Draw a text box | Draw a text box | ✅ | ✅ | ✅ | ✅ | — |
 | SHP-ADD-LABEL | Add a label | Add a label (auto-sized text) | 🔬 | 🔬 | ⬜ | 🔬 | pw-hxpz |
 | SHP-OVERFLOW-LIST | Find objects excess to the page or text overflow | Find objects excess to the page or text overflow | 🔬 | 🔬 | ⬜ | 🔬 | pw-60cx |
-| TB-MARGINS | Internal margins | Internal margins | 🔬 | 🔬 | ⬜ | 🔬 | pw-ws9v |
+| TB-MARGINS | Internal margins | Internal margins *Note: Text Box tab > Margins sets left, top, right and bottom (in inches, or with a unit such as pt or cm) for the selected text boxes as one undo step; read from, saved to .pub (including a value Publisher leaves out of the file because it is the standard one) and kept in .kern; drawn on the page and in the PDF export. Not done yet: the preset list (Normal, None, Narrow, Moderate, Wide), table cell margins and margins of shapes other than text boxes; boxes with columns, linked boxes and rotated boxes were not tested.* | ✅ | ✅ | ✅ | 🟡 | pw-ws9v |
 | TB-COLUMNS | Columns with spacing | Columns with spacing | ✅ | ✅ | ✅ | ✅ | — |
 | TB-VALIGN | Vertical alignment | Vertical alignment | 🔬 | 🔬 | ⬜ | 🔬 | pw-vghm |
 | TB-ORIENT | Text direction | Text direction (horizontal, vertical, right to left) *Note: Horizontal, rotated 90 degrees and rotated 270 degrees (a KernPage extension: Publisher cannot store it), for a text box and for table cells (Text Box tab and Table Layout tab > Text Direction); 90 saved to .pub and .kern (1.5), 270 only in .kern (1.6; a .pub gets horizontal text); drawn in the PDF export and printing.* | ✅ | ✅ | ✅ | 🟡 | pw-xg60 |

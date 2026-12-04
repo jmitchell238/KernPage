@@ -208,7 +208,7 @@ impl PageSetupDialog {
 }
 
 /// A length box with the spin arrows: label, text box, up/down. Returns the text response.
-fn spin(ui: &mut Ui, label: &str, f: &mut Field, err: Option<&str>) -> egui::Response {
+pub(crate) fn spin(ui: &mut Ui, label: &str, f: &mut Field, err: Option<&str>) -> egui::Response {
     ui.horizontal(|ui| {
         ui.add_sized([64.0, 20.0], egui::Label::new(label));
         let resp = ui.add(
@@ -249,7 +249,7 @@ fn spin(ui: &mut Ui, label: &str, f: &mut Field, err: Option<&str>) -> egui::Res
     .inner
 }
 
-fn error_line(ui: &mut Ui, err: Option<&str>) {
+pub(crate) fn error_line(ui: &mut Ui, err: Option<&str>) {
     if let Some(e) = err {
         ui.horizontal(|ui| {
             ui.add_space(68.0);

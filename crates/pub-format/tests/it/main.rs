@@ -6,3 +6,4 @@ mod samples;
 mod script;
 mod table_merge;
 mod tables;
+mod margins;

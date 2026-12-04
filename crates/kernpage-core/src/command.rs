@@ -64,6 +64,8 @@ pub enum StyleChange {
     Corner(Option<f32>),
     /// The direction of the text in a text box.
     Direction(crate::model::TextDirection),
+    /// Text margins left, top, right, bottom in EMU (text boxes only).
+    Margins([i64; 4]),
 }
 
 /// How Align / Distribute places objects (Publisher's Arrange > Align menu).
@@ -568,6 +570,7 @@ impl Command {
                 StyleChange::Columns(..) => "Columns",
                 StyleChange::Corner(_) => "Corner Radius",
                 StyleChange::Direction(_) => "Text Direction",
+                StyleChange::Margins(_) => "Text Margins",
             },
             Command::BringForward { .. } => "Bring Forward",
             Command::SendBackward { .. } => "Send Backward",
@@ -1611,6 +1614,11 @@ impl Editor {
                             StyleChange::Corner(r) => {
                                 if matches!(s.kind, ShapeKind::Rectangle) {
                                     s.corner = r.map(|v| v.clamp(0.0, 0.5));
+                                }
+                            }
+                            StyleChange::Margins(m) => {
+                                if s.is_text_box() {
+                                    s.inset_emu = m.map(|v| v.max(0));
                                 }
                             }
                             StyleChange::Direction(d) => {

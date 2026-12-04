@@ -22,6 +22,7 @@ mod masters;
 mod idle;
 mod lists;
 mod poster_text;
+mod text_margins;
 mod script;
 mod page_setup;
 mod repeat;
