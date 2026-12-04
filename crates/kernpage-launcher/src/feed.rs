@@ -709,10 +709,18 @@ mod tests {
         let pk = kernpage_release::public_of(&sk).unwrap();
         let keys = vec![parse_public_key(&b64).unwrap()];
         let first = kernpage_release::build_and_sign(&release_opts("0.2.0", b"a", b"b", NOW), &sk, None).unwrap();
-        let prev = kernpage_release::verify_previous(&first.index, &first.sig, &[pk.clone()]).unwrap();
+        let mut prev = kernpage_release::verify_previous(&first.index, &first.sig, &[pk.clone()]).unwrap();
+        // Details written by an older release tool are replaced by the current ones.
+        prev["items"][0]["license"] = "MIT OR Apache-2.0".into();
+        prev["items"][0]["tagline"] = "old tagline".into();
         // Same second on purpose: the serial must still go up.
         let second = kernpage_release::build_and_sign(&release_opts("0.3.0", b"c", b"d", NOW), &sk, Some(&prev)).unwrap();
         assert!(second.serial > first.serial);
+        let json: serde_json::Value = serde_json::from_slice(&second.index).unwrap();
+        assert_eq!(json["items"][0]["license"], "GPL-3.0-only");
+        assert_ne!(json["items"][0]["tagline"], "old tagline");
+        let features = json["items"][0]["features"].to_string();
+        assert!(features.contains("GPL-3.0") && !features.contains("MIT"), "{features}");
         let f = parse_verified(&second.index, &second.sig, &keys, NOW, first.serial).unwrap();
         let item = f.item("kernpage").unwrap();
         assert_eq!(f.latest(item, false).unwrap().version.to_string(), "0.3.0");
