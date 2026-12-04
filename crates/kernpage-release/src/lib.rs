@@ -181,6 +181,15 @@ pub fn build_and_sign(o: &BuildOpts, sk: &SecretKey, previous: Option<&Value>) -
         }
     };
     let app = &mut items[pos];
+    // The app's details (licence, tagline, links, features) always come from this release; only its
+    // release history is carried over, so details changed since an earlier release are not kept stale.
+    if let (Some(fresh), Some(obj)) = (default_item().as_object(), app.as_object_mut()) {
+        for (k, v) in fresh {
+            if k != "channels" {
+                obj.insert(k.clone(), v.clone());
+            }
+        }
+    }
     if !app["channels"].is_object() {
         app["channels"] = json!({});
     }
