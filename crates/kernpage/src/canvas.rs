@@ -865,6 +865,7 @@ impl App {
                     boundaries: false,
                     shapes: &[],
                     editing_cell: None,
+                    stories: &[],
                 };
                 master_view.draw_master(ui.ctx(), doc.master_shapes(self.page), &page_number);
             }
@@ -893,6 +894,7 @@ impl App {
                 boundaries: show.boundaries,
                 shapes: &pg.shapes,
                 editing_cell: edit_cell,
+                stories: &ed.doc().stories,
             };
             // Members travel with a selected group, and scale with a group being resized.
             let moving = pg.with_descendants(&sel_all);

@@ -326,6 +326,7 @@ pub fn paint_thumb(
         boundaries: false,
         shapes: &page.shapes,
         editing_cell: None,
+        stories: &doc.stories,
     };
     view.draw_master(ui.ctx(), doc.master_shapes(index), &number);
     for s in &page.shapes {

@@ -163,6 +163,9 @@ pub struct PageView<'a> {
     pub shapes: &'a [Shape],
     /// The table cell being edited in place (only that cell's text is hidden).
     pub editing_cell: Option<usize>,
+    /// The document's linked-text stories, so a list that runs on from one frame into the
+    /// next keeps counting (empty: every frame numbers on its own).
+    pub stories: &'a [kernpage_core::Story],
 }
 
 impl PageView<'_> {
@@ -229,6 +232,7 @@ impl PageView<'_> {
                     }
                 }
                 if !hide_text {
+                    let labels = frame_labels(self.stories, shape.id, paragraphs);
                     let cols = Columns {
                         count: shape.columns.max(1) as usize,
                         gap: self.px(shape.column_gap_emu),
@@ -243,11 +247,11 @@ impl PageView<'_> {
                     if !shape.text_direction.is_horizontal() {
                         let (r2, t2, ins) =
                             rotated_text_frame(rect, turn, shape_inset_px(shape, self.zoom), shape.text_direction);
-                        self.draw_text(ctx, r2, paragraphs, Some(t2), Columns::default(), ins);
+                        self.draw_text(ctx, r2, paragraphs, &labels, Some(t2), Columns::default(), ins);
                     } else if obstacles.is_empty() {
-                        self.draw_text(ctx, rect, paragraphs, turn, cols, shape_inset_px(shape, self.zoom));
+                        self.draw_text(ctx, rect, paragraphs, &labels, turn, cols, shape_inset_px(shape, self.zoom));
                     } else {
-                        self.draw_wrapped(rect, paragraphs, &obstacles, shape_inset_px(shape, self.zoom));
+                        self.draw_wrapped(rect, paragraphs, &labels, &obstacles, shape_inset_px(shape, self.zoom));
                     }
                 }
             }
@@ -399,12 +403,15 @@ impl PageView<'_> {
                             let inset = cell.margins_emu.map(|m| emu_to_px(m, self.zoom) as f32);
                             if !cell.text_direction.is_horizontal() && turn.is_none() {
                                 let (r2, t2, ins) = rotated_text_frame(cell_rect, None, inset, cell.text_direction);
-                                self.draw_text_inset(ctx, r2, &cell.paragraphs, Some(t2), Columns::default(), ins);
+                                let labels = kernpage_core::text::list_labels(&cell.paragraphs);
+                                self.draw_text_inset(ctx, r2, &cell.paragraphs, &labels, Some(t2), Columns::default(), ins);
                             } else {
+                                let labels = kernpage_core::text::list_labels(&cell.paragraphs);
                                 self.draw_text_inset(
                                     ctx,
                                     cell_rect,
                                     &cell.paragraphs,
+                                    &labels,
                                     turn,
                                     Columns::default(),
                                     inset,
@@ -478,11 +485,12 @@ impl PageView<'_> {
         ctx: &Context,
         rect: egui::Rect,
         paragraphs: &[Paragraph],
+        labels: &[Option<String>],
         turn: Option<Turn>,
         cols: Columns,
         inset: [f32; 4],
     ) {
-        self.draw_text_inset(ctx, rect, paragraphs, turn, cols, inset);
+        self.draw_text_inset(ctx, rect, paragraphs, labels, turn, cols, inset);
     }
 
     /// Text of a one-column, unrotated box flowed around `obstacles` (spec 4K; regions in
@@ -492,6 +500,7 @@ impl PageView<'_> {
         &self,
         rect: egui::Rect,
         paragraphs: &[Paragraph],
+        labels: &[Option<String>],
         obstacles: &[Poly],
         inset: [f32; 4],
     ) {
@@ -505,7 +514,6 @@ impl PageView<'_> {
         let mut row_height = |f: &FontId| base.fonts_mut(|fv| fv.row_height(f));
         let to_pt = |p: Pos2| ((p.x - self.origin.x) / k, (p.y - self.origin.y) / k);
         let mut y = 0.0f32;
-        let labels = kernpage_core::text::list_labels(paragraphs);
         for (pi, p) in paragraphs.iter().enumerate() {
             y += pt_to_px(f64::from(p.spacing.space_before_pt), self.zoom) as f32;
             let mut cur = p.clone();
@@ -683,6 +691,20 @@ impl PageView<'_> {
                 }
                 let (first, marks) =
                     self.layout_p(painter, &head, geom.first_w, geom.first_x / k, geom.rest_x / k);
+                // Cut alone, the first row would be a last line and stay unstretched. In a
+                // justified paragraph (no tabs) keep the first row of the full layout, which
+                // is stretched to the full width like the PDF does.
+                let (first, marks) = if p.align == PAlign::Justify
+                    && full_marks.is_empty()
+                    && !full.rows[0].ends_with_newline
+                {
+                    let mut g = (*full).clone();
+                    g.rows.truncate(1);
+                    g.rect = g.rows[0].rect();
+                    (Arc::new(g), marks)
+                } else {
+                    (first, marks)
+                };
                 let (rest, _) = self.layout_p(
                     painter,
                     &skip_chars(p, n),
@@ -769,6 +791,7 @@ impl PageView<'_> {
         _ctx: &Context,
         rect: egui::Rect,
         paragraphs: &[Paragraph],
+        labels: &[Option<String>],
         turn: Option<Turn>,
         cols: Columns,
         inset: [f32; 4],
@@ -786,7 +809,6 @@ impl PageView<'_> {
         // every row bottom so a column can end on a whole line.
         let mut placed: Vec<(Pos2, Arc<egui::Galley>)> = Vec::new();
         let mut y = 0.0f32;
-        let labels = kernpage_core::text::list_labels(paragraphs);
         for (pi, p) in paragraphs.iter().enumerate() {
             // Spec 3.6: space before + lines + space after; line height is a multiple of
             // the font's row height or an exact size.
@@ -880,6 +902,35 @@ impl PageView<'_> {
             start = end;
         }
     }
+}
+
+/// The list label of each paragraph a frame shows. A frame of a linked story takes them
+/// from the whole story, so a numbered list carries on across frames as it does in the
+/// PDF export (the first paragraph of a frame that starts mid-paragraph has no label).
+fn frame_labels(
+    stories: &[kernpage_core::Story],
+    id: kernpage_core::ShapeId,
+    paragraphs: &[Paragraph],
+) -> Vec<Option<String>> {
+    let own = || kernpage_core::text::list_labels(paragraphs);
+    let Some(story) = stories.iter().find(|s| s.frames.contains(&id)) else {
+        return own();
+    };
+    let Some(i) = story.frame_index(id) else {
+        return own();
+    };
+    let start = story.start_of(i);
+    let all = kernpage_core::text::list_labels(&story.paragraphs);
+    let Some(mut labels) = all.get(start.0..).and_then(|a| a.get(..paragraphs.len())).map(<[_]>::to_vec)
+    else {
+        return own();
+    };
+    if start.1 > 0 {
+        if let Some(first) = labels.first_mut() {
+            *first = None;
+        }
+    }
+    labels
 }
 
 /// Whether a paragraph needs the indented layout: it is in a list or has any indent.
@@ -1319,6 +1370,71 @@ mod tests {
         p.list = None;
         p.indents.left_pt = 4.0;
         assert!(is_indented(&p));
+    }
+
+    fn numbered(text: &str) -> Paragraph {
+        let mut p = Paragraph::plain(text);
+        p.list = Some(ListInfo::numbered(ListType::Arabic));
+        p
+    }
+
+    /// A numbered list that runs from one linked frame into the next keeps counting on
+    /// the canvas, as in the PDF export; a box that is not linked numbers on its own.
+    #[test]
+    fn a_numbered_list_continues_across_linked_frames() {
+        let paragraphs: Vec<Paragraph> = ["a", "b", "c", "d"].map(numbered).into();
+        let story = kernpage_core::Story { id: 1, frames: vec![10, 11], paragraphs, ends: vec![(2, 0), (4, 0)] };
+        let stories = [story.clone()];
+        let s = |t: &str| Some(t.to_owned());
+        assert_eq!(frame_labels(&stories, 10, &story.slice(0)), [s("1."), s("2.")]);
+        assert_eq!(frame_labels(&stories, 11, &story.slice(1)), [s("3."), s("4.")]);
+        assert_eq!(frame_labels(&stories, 99, &story.slice(1)), [s("1."), s("2.")]);
+    }
+
+    /// The first line of a justified list paragraph is stretched to the full width of the
+    /// line like the lines after it (the PDF export does the same); a left-aligned one is not.
+    #[test]
+    fn the_first_line_of_a_justified_list_paragraph_is_justified() {
+        let ctx = egui::Context::default();
+        let fonts = FontMgr::new(&ctx);
+        let mut pics = PictureCache::default();
+        let mut got = Vec::new();
+        let out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let view = PageView {
+                painter: ui.painter(),
+                fonts: &fonts,
+                pics: &mut pics,
+                origin: Pos2::ZERO,
+                zoom: 1.0,
+                boundaries: false,
+                shapes: &[],
+                editing_cell: None,
+                stories: &[],
+            };
+            for wrap in [260.0f32, 280.0, 300.0, 320.0] {
+                for align in [PAlign::Justify, PAlign::Left] {
+                    let mut p = numbered(
+                        "the quick brown fox jumps over the lazy dog and then keeps running far                          across the wide open field until the sun goes down behind the hills",
+                    );
+                    p.align = align;
+                    let (parts, _) = view.indented_galleys(ui.painter(), &p, Some("1."), wrap, 0.0);
+                    let geom = indent_layout(p.indents, wrap, Some(10.0), 1.0);
+                    // label, first line, rest
+                    assert_eq!(parts.len(), 3);
+                    got.push((align, parts[1].1.rows[0].rect().max.x, geom.first_w));
+                }
+            }
+        });
+        out.drop_without_applying_deltas();
+        let mut gap = 0.0f32;
+        for (align, right, width) in got {
+            if align == PAlign::Justify {
+                assert!((right - width).abs() < 4.0, "justified first line {right} vs {width}");
+            } else {
+                gap = gap.max(width - right);
+            }
+        }
+        assert!(gap > 6.0, "a left-aligned first line stays short of the width somewhere");
     }
 
     #[test]
