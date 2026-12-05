@@ -28,6 +28,11 @@ const PROP_UNDERLINE: u16 = 0x21E;
 const PROP_SMALL_CAPS: u16 = 0x213;
 const PROP_ALL_CAPS: u16 = 0x214;
 const PROP_FONT: u16 = 0x224;
+/// Character spacing items (spec 4X): pair-kerning threshold, kerning, tracking, scaling.
+pub const PROP_PAIR_KERN: u16 = 0x218;
+pub const PROP_KERNING: u16 = 0x21B;
+pub const PROP_TRACKING: u16 = 0x21F;
+pub const PROP_SCALING: u16 = 0x220;
 const PROP_COLOR: u16 = 0x244;
 /// Paragraph property id of alignment (spec 3.6).
 const PROP_ALIGNMENT: u16 = 0x204;
@@ -92,6 +97,35 @@ impl Caps {
     }
 }
 
+/// Character spacing of a run (spec 4X). The defaults are what an absent item means.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CharSpacing {
+    /// Tracking in percent (item 0x21F, stored x 10); 100 = normal.
+    pub tracking_pct: f32,
+    /// Horizontal scaling in percent (item 0x220, stored x 10); 100 = normal.
+    pub scaling_pct: f32,
+    /// Extra space after each character in points (item 0x21B, EMU, signed); 0 = none.
+    pub kerning_pt: f32,
+    /// Font pair kerning applies to text of at least this size in points (item 0x218).
+    pub pair_kern_pt: f32,
+}
+
+impl CharSpacing {
+    pub const DEFAULT_PAIR_KERN_PT: f32 = 14.0;
+}
+
+impl Default for CharSpacing {
+    fn default() -> Self {
+        CharSpacing {
+            tracking_pct: 100.0,
+            scaling_pct: 100.0,
+            kerning_pt: 0.0,
+            pair_kern_pt: Self::DEFAULT_PAIR_KERN_PT,
+        }
+    }
+}
+
 /// A stretch of story text with uniform character formatting. Paragraph breaks stay as `\r`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct TextRun {
@@ -105,6 +139,7 @@ pub struct TextRun {
     pub underline: bool,
     pub script: Script,
     pub caps: Caps,
+    pub spacing: CharSpacing,
     /// Text colour from the `PL` colour list (spec 3.5, 3.8); `None` = default (black).
     pub color: Option<Color>,
     /// Set on a one-character run that is a field (spec 4T.3): its text is a literal `#`,
@@ -269,6 +304,7 @@ struct CharFmt {
     underline: bool,
     script: Script,
     caps: Caps,
+    spacing: CharSpacing,
     /// Index into the `PL` colour list.
     color: Option<usize>,
     /// The unit is a `TOKN` page-number field (spec 4T.3).
@@ -287,6 +323,7 @@ impl Default for CharFmt {
             underline: false,
             script: Script::Normal,
             caps: Caps::None,
+            spacing: CharSpacing::default(),
             color: None,
             field: false,
             data: 0,
@@ -857,6 +894,18 @@ fn char_fmt_over(record: &[Item], base: CharFmt) -> CharFmt {
         } else {
             base.caps
         },
+        spacing: CharSpacing {
+            tracking_pct: items::find_int(record, PROP_TRACKING)
+                .map_or(base.spacing.tracking_pct, |v| v as f32 / 10.0),
+            scaling_pct: items::find_int(record, PROP_SCALING)
+                .map_or(base.spacing.scaling_pct, |v| v as f32 / 10.0),
+            kerning_pt: items::find_int(record, PROP_KERNING)
+                .map_or(base.spacing.kerning_pt, |v| {
+                    (v as u32 as i32) as f32 / EMU_PER_POINT
+                }),
+            pair_kern_pt: items::find_int(record, PROP_PAIR_KERN)
+                .map_or(base.spacing.pair_kern_pt, |v| v as f32 / EMU_PER_POINT),
+        },
         color: inner_int(record, PROP_COLOR, 0x200).map_or(base.color, |v| Some(v as usize)),
         field: false,
         data: 0,
@@ -1036,6 +1085,7 @@ fn paragraphs(
                 underline: f.underline,
                 script: f.script,
                 caps: f.caps,
+                spacing: f.spacing,
                 color: f.color.and_then(|i| palette.get(i).copied()),
                 field: if f.field {
                     Some(Field::PageNumber)

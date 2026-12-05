@@ -6,6 +6,7 @@ mod autorecover;
 mod backstage;
 mod canvas;
 mod caption;
+mod char_spacing_dialog;
 mod ctx_ribbon;
 mod data_ui;
 mod demo;
@@ -95,11 +96,11 @@ fn parse_args() -> Result<Options, String> {
             "--preview-data" => opts.preview_data = true,
             "--dialog" => {
                 let v = value("--dialog")?;
-                if !matches!(v.as_str(), "page-setup" | "custom-margins" | "manage-styles" | "data-list" | "tabs" | "text-margins" | "drop-cap")
+                if !matches!(v.as_str(), "page-setup" | "custom-margins" | "manage-styles" | "data-list" | "tabs" | "text-margins" | "drop-cap" | "char-spacing")
                     && !v.starts_with("style")
                 {
                     return Err(format!(
-                        "--dialog needs page-setup, custom-margins, manage-styles, data-list, tabs, text-margins, drop-cap, style or style:<name>, got {v:?}"
+                        "--dialog needs page-setup, custom-margins, manage-styles, data-list, tabs, text-margins, drop-cap, char-spacing, style or style:<name>, got {v:?}"
                     ));
                 }
                 opts.dialog = Some(v);

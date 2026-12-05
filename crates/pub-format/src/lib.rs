@@ -32,7 +32,7 @@ pub use list::{
     ListType, ParaIndents,
 };
 pub use styles::StyleDef;
-pub use quill::{Alignment, Caps, Field, Frame, LineSpacing, ParaSpacing, Paragraph, Script, TextRun};
+pub use quill::{Alignment, Caps, CharSpacing, Field, Frame, LineSpacing, ParaSpacing, Paragraph, Script, TextRun};
 
 const KIND_PAGE: u16 = 67;
 const KIND_SECTIONS: u16 = 117;
@@ -1310,6 +1310,7 @@ fn merged_runs(paras: &[Paragraph]) -> Vec<TextRun> {
                     && last.underline == run.underline
                     && last.script == run.script
                     && last.caps == run.caps
+                    && last.spacing == run.spacing
                     && last.color == run.color
                     && last.field.is_none()
                     && run.field.is_none() =>

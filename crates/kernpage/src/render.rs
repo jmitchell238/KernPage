@@ -552,6 +552,7 @@ impl PageView<'_> {
                     line_w,
                     self.zoom,
                     &mut row_height,
+                    &mut |f, t| base.layout_no_wrap(t.to_owned(), f.clone(), Color32::WHITE).size().x,
                 ));
                 let line_h = probe.rows.first().map_or(0.0, |r| r.height());
                 let (x0, y0) = to_pt(Pos2::new(left, top + y));
@@ -588,6 +589,7 @@ impl PageView<'_> {
                             wpx,
                             self.zoom,
                             &mut row_height,
+                            &mut |f, t| base.layout_no_wrap(t.to_owned(), f.clone(), Color32::WHITE).size().x,
                         ));
                         let Some(n) = g.rows.first().map(|r| r.char_count_including_newline().0)
                         else {
@@ -861,13 +863,13 @@ impl PageView<'_> {
         rest_pt: f32,
     ) -> (Arc<egui::Galley>, Vec<crate::tabtext::LeaderMark>) {
         let mut row_height = |f: &FontId| painter.fonts_mut(|fv| fv.row_height(f));
-        let job = paragraph_job(self.fonts, p, wrap, self.zoom, &mut row_height);
         let mut width = |f: &FontId, t: &str| {
             painter.layout_no_wrap(t.to_owned(), f.clone(), Color32::WHITE).size().x
         };
+        let job = paragraph_job(self.fonts, p, wrap, self.zoom, &mut row_height, &mut width);
         let (job, marks) =
             crate::tabtext::tabbed_job(job, p, origin_pt, rest_pt, self.zoom, &mut width);
-        (painter.layout_job(job), marks)
+        (stretch_galley(painter.layout_job(job)), marks)
     }
 
     /// The text, font and colour a list label of `p` is drawn in: a bullet in its own font
@@ -1369,16 +1371,127 @@ pub fn script_font(fonts: &FontMgr, r: &kernpage_core::Run, zoom: f64, nominal: 
 
 /// Append `r` to `job` as shown: in capitals under All Caps and Small Caps, the letters that were
 /// lower case at SMALL_CAPS_FACTOR (0.8, measured) of the size under Small Caps. The same characters as `r.text`, one for one.
-pub fn append_run(job: &mut LayoutJob, r: &kernpage_core::Run, fmt: TextFormat) {
-    if r.caps == kernpage_core::Caps::None {
-        job.append(&r.text, 0.0, fmt);
-        return;
-    }
-    for (seg, factor) in r.display_segments() {
+pub fn append_run(
+    job: &mut LayoutJob,
+    r: &kernpage_core::Run,
+    fmt: TextFormat,
+    width: &mut dyn FnMut(&FontId, &str) -> f32,
+) {
+    // Pixels per point of this run, from the font size it was given.
+    let px_per_pt = fmt.font_id.size / (r.size_pt * r.script.size_factor()).max(1.0);
+    let scale = r.spacing.scaling_pct / 100.0;
+    let segments: Vec<(String, f32)> = if r.caps == kernpage_core::Caps::None {
+        vec![(r.text.clone(), 1.0)]
+    } else {
+        r.display_segments()
+    };
+    for (seg, factor) in segments {
         let mut f = fmt.clone();
         f.font_id.size *= factor;
-        job.append(&seg, 0.0, f);
+        f.extra_letter_spacing = letter_spacing_px(r, f.font_id.size, px_per_pt);
+        if (scale - 1.0).abs() < 1e-4 {
+            job.append(&seg, 0.0, f);
+            continue;
+        }
+        // Scaling stretches each letter: every character is its own section whose gap grows by
+        // (scale - 1) x its advance, so the line breaks where the PDF breaks it, and the section
+        // carries the factor for `stretch_galley`, which widens the drawn letter.
+        f.expand_bg = scale;
+        for ch in seg.chars() {
+            let mut one = f.clone();
+            if !ch.is_control() {
+                one.extra_letter_spacing += (scale - 1.0) * width(&f.font_id, &ch.to_string());
+            }
+            job.append(&ch.to_string(), 0.0, one);
+        }
     }
+}
+
+/// Stretch the letters of scaled runs (spec 4X): the advances are already wider (see
+/// [`append_run`]); this widens each drawn letter by the same factor and its logical advance with
+/// it. egui cannot do it itself, so the glyph quads of the finished galley are edited. The factor
+/// is carried in the section's `expand_bg`, which this program never uses for a background.
+pub fn stretch_galley(galley: Arc<egui::Galley>) -> Arc<egui::Galley> {
+    let scale_of = |g: &egui::Galley| -> Vec<(std::ops::Range<usize>, f32)> {
+        g.job
+            .sections
+            .iter()
+            .filter(|s| (s.format.expand_bg - 1.0).abs() > 1e-4)
+            .map(|s| (s.byte_range.start.0..s.byte_range.end.0, s.format.expand_bg))
+            .collect()
+    };
+    let scaled = scale_of(&galley);
+    if scaled.is_empty() {
+        return galley;
+    }
+    let mut galley = galley;
+    let g = Arc::make_mut(&mut galley);
+    let text = g.job.text.clone();
+    let byte_of: Vec<usize> = text.char_indices().map(|(b, _)| b).collect();
+    let mut at = 0usize;
+    let mut bounds = egui::Rect::NOTHING;
+    for placed in &mut g.rows {
+        let row = Arc::make_mut(&mut placed.row);
+        let range = row.visuals.glyph_vertex_range.clone();
+        for glyph in &mut row.glyphs {
+            let byte = byte_of.get(at).copied().unwrap_or(usize::MAX);
+            at += 1;
+            let Some((_, s)) = scaled.iter().find(|(r, _)| r.contains(&byte)) else {
+                continue;
+            };
+            glyph.advance_width *= s;
+            let first = glyph.first_vertex as usize;
+            if glyph.uv_rect.is_nothing() || first < range.start || first + 4 > range.end {
+                continue;
+            }
+            let verts = &mut row.visuals.mesh.vertices[first..first + 4];
+            // The bottom left corner is the unslanted left edge, also for italics.
+            let left = verts[2].pos.x;
+            for v in verts {
+                v.pos.x = left + (v.pos.x - left) * s;
+            }
+        }
+        row.visuals.mesh_bounds = row.visuals.mesh.calc_bounds();
+        bounds |= row.visuals.mesh_bounds.translate(placed.pos.to_vec2());
+    }
+    g.mesh_bounds = bounds;
+    galley
+}
+
+/// The font's average character width in em that tracking scales (spec 4X: the OS/2
+/// `xAvgCharWidth`; here the value of the standard-font family the name maps to).
+fn avg_char_em(font: &str) -> f32 {
+    let f = font.to_ascii_lowercase();
+    const MONO: [&str; 4] = ["courier", "consolas", "lucida console", "monaco"];
+    const SERIF: [&str; 11] = [
+        "times",
+        "georgia",
+        "cambria",
+        "garamond",
+        "palatino",
+        "book antiqua",
+        "bookman",
+        "century",
+        "constantia",
+        "baskerville",
+        "serif",
+    ];
+    if MONO.iter().any(|m| f.contains(m)) {
+        0.6
+    } else if SERIF.iter().any(|s| f.contains(s)) && !f.contains("sans") {
+        0.401
+    } else {
+        0.441
+    }
+}
+
+/// Extra space after each character, in pixels, for a run drawn at `size_px`: tracking and kerning
+/// as in the PDF. Scaling is not included: it is a per-letter factor, see [`append_run`] and
+/// [`stretch_galley`].
+pub fn letter_spacing_px(r: &kernpage_core::Run, size_px: f32, px_per_pt: f32) -> f32 {
+    let s = r.spacing;
+    let em = avg_char_em(&r.font) * size_px;
+    (s.tracking_pct / 100.0 - 1.0) * em + s.kerning_pt * px_per_pt
 }
 
 /// Superscript sits at the top of the line, subscript and normal text at the bottom.
@@ -1397,6 +1510,7 @@ pub fn paragraph_job(
     wrap: f32,
     zoom: f64,
     row_height: &mut dyn FnMut(&FontId) -> f32,
+    width: &mut dyn FnMut(&FontId, &str) -> f32,
 ) -> LayoutJob {
     let mut job = LayoutJob::default();
     job.wrap.max_width = wrap;
@@ -1429,6 +1543,7 @@ pub fn paragraph_job(
                 underline: underline_mark(r.underline, col),
                 ..Default::default()
             },
+            width,
         );
     }
     if job.text.is_empty() {
@@ -1707,6 +1822,94 @@ mod tests {
         let mut job = egui::text::LayoutJob::default();
         job.append("plain", 0.0, fmt(16.0, None, false));
         assert!(lay_out(job).0.is_empty());
+    }
+
+    /// Tracking adds a share of the font's average character width, kerning adds points (spec 4X).
+    #[test]
+    fn letter_spacing_follows_the_pdf_formulas() {
+        let mut r = kernpage_core::Run {
+            font: "Arial".into(),
+            ..kernpage_core::Run::plain("x")
+        };
+        assert_eq!(letter_spacing_px(&r, 72.0, 1.0), 0.0);
+        r.spacing.tracking_pct = 200.0;
+        assert!((letter_spacing_px(&r, 72.0, 1.0) - 0.441 * 72.0).abs() < 0.01);
+        r.spacing.tracking_pct = 50.0;
+        assert!(letter_spacing_px(&r, 72.0, 1.0) < 0.0, "condensed");
+        r.spacing = kernpage_core::CharSpacing {
+            kerning_pt: 10.0,
+            ..Default::default()
+        };
+        assert!(
+            (letter_spacing_px(&r, 72.0, 2.0) - 20.0).abs() < 1e-4,
+            "points times zoom"
+        );
+        r.font = "Courier New".into();
+        r.spacing = kernpage_core::CharSpacing {
+            tracking_pct: 150.0,
+            ..Default::default()
+        };
+        assert!((letter_spacing_px(&r, 10.0, 1.0) - 3.0).abs() < 1e-4);
+    }
+
+    /// The page's own path (`layout_p`: `paragraph_job`, then `stretch_galley`) for a paragraph
+    /// of Arial 28 pt text with `scaling` percent: the line's right edge, the left edge of each
+    /// letter, and the width of each drawn letter quad.
+    fn page_line(scaling: f32, text: &str) -> (f32, Vec<f32>, Vec<f32>) {
+        let ctx = egui::Context::default();
+        let fonts = FontMgr::new(&ctx);
+        let mut pics = PictureCache::default();
+        let mut out = (0.0, Vec::new(), Vec::new());
+        let mut full = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let view = PageView {
+                painter: ui.painter(),
+                fonts: &fonts,
+                pics: &mut pics,
+                origin: Pos2::ZERO,
+                zoom: 1.0,
+                boundaries: false,
+                shapes: &[],
+                editing_cell: None,
+                stories: &[],
+            };
+            let mut p = Paragraph::plain(text);
+            for r in &mut p.runs {
+                r.font = "Arial".into();
+                r.size_pt = 28.0;
+                r.spacing.scaling_pct = scaling;
+            }
+            let (g, _) = view.layout_p(ui.painter(), &p, 5000.0, 0.0, 0.0);
+            let row = &g.rows[0].row;
+            let last = row.glyphs.last().expect("glyphs");
+            out.0 = last.pos.x + last.advance_width;
+            out.1 = row.glyphs.iter().map(|g| g.pos.x).collect();
+            let v = &row.visuals.mesh.vertices;
+            out.2 = v[row.visuals.glyph_vertex_range.clone()].chunks(4).map(|q| q[1].pos.x - q[0].pos.x).collect();
+        });
+        full.textures_delta.clear();
+        out
+    }
+
+    /// Scaling stretches the drawn letters and the line grows by the same factor, with the
+    /// letters as close together as at 100 % (spec 4X).
+    #[test]
+    fn scaling_stretches_the_drawn_letters() {
+        let text = "Stretched to 150%";
+        let (plain_w, plain_x, plain_q) = page_line(100.0, text);
+        let (wide_w, wide_x, wide_q) = page_line(150.0, text);
+        assert!((wide_w / plain_w - 1.5).abs() < 0.02, "line {plain_w} -> {wide_w}");
+        // Every letter starts where 1.5 x its old start puts it, give or take pair kerning and
+        // whole-pixel rounding (the letters are as close together as at 100 %).
+        assert_eq!(plain_x.len(), wide_x.len());
+        for (i, (a, b)) in plain_x.iter().zip(&wide_x).enumerate() {
+            assert!((b - 1.5 * a).abs() < 0.025 * wide_w, "letter {i} starts at {a} -> {b}");
+        }
+        assert_eq!(plain_q.len(), wide_q.len());
+        for (a, b) in plain_q.iter().zip(&wide_q) {
+            assert!((b - 1.5 * a).abs() <= 1.5, "quad {a} -> {b}"); // a pixel of glyph rounding
+        }
+        let (narrow_w, _, _) = page_line(50.0, text);
+        assert!((narrow_w / plain_w - 0.5).abs() < 0.02, "{narrow_w}");
     }
 
     /// A new text box carries Publisher's 0.04 in margin on each side, and the canvas insets

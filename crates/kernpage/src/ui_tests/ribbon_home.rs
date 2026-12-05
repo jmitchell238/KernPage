@@ -984,7 +984,7 @@ fn every_coming_soon_control_on_home_is_disabled_and_does_nothing() {
     for n in named {
         assert!(disabled(&ui, n), "{n} is greyed");
     }
-    // Icon-only ones (Change Case, Character Spacing, Show Formatting Marks, Shading; Subscript
+    // Icon-only ones (Change Case, Show Formatting Marks, Shading; Character Spacing and Subscript
     // and Superscript are live now, module `script`): no tooltip, no name. Bullets, Numbering and the indent buttons are live
     // and named now (module `lists`).
     let unnamed: Vec<Seen> = ui
@@ -993,7 +993,7 @@ fn every_coming_soon_control_on_home_is_disabled_and_does_nothing() {
         .filter(|b| b.label.is_empty() && b.tip.is_empty() && b.rect.min.y > 60.0 && b.rect.min.y < 136.0)
         .collect();
     let off: Vec<&Seen> = unnamed.iter().filter(|b| !b.enabled).collect();
-    assert_eq!(off.len(), 3, "three greyed icon-only controls: {off:?}");
+    assert_eq!(off.len(), 2, "two greyed icon-only controls: {off:?}");
     assert_eq!(unnamed.len() - off.len(), 1, "and only Columns is live among the unnamed");
     let (rev, tab, tool) = (ui.revision(), ui.tab(), ui.app().tool);
     let mut targets: Vec<Pos2> = off.iter().map(|b| b.rect.center()).collect();

@@ -334,7 +334,7 @@ impl App {
                         self.format_chars(&ctx, CharChange::Caps(c));
                     }
                     widgets::divider(ui);
-                    soon_dd(ui, Icon::Spacing, "", false);
+                    self.char_spacing_menu(ui, fmt.tracking, can_char);
                     widgets::divider(ui);
                     let (main, r) = widgets::split_button(
                         ui,

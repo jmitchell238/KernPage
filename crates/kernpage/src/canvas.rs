@@ -101,7 +101,7 @@ fn edit_job(
             // A paragraph with tab characters: its sections get the gaps up to the tab stops.
             let mut sub = LayoutJob::default();
             for r in &p.runs {
-                crate::render::append_run(&mut sub, r, tf(r));
+                crate::render::append_run(&mut sub, r, tf(r), width);
             }
             let (sub, ms) = crate::tabtext::tabbed_job(sub, p, 0.0, 0.0, zoom, width);
             let base_chars = job.text.chars().count();
@@ -115,7 +115,7 @@ fn edit_job(
             continue;
         }
         for r in &p.runs {
-            crate::render::append_run(&mut job, r, tf(r));
+            crate::render::append_run(&mut job, r, tf(r), width);
         }
     }
     if job.sections.is_empty() {
@@ -1163,7 +1163,7 @@ impl App {
                                 };
                                 let job = edit_job(fonts, paragraphs, text.as_str(), wrap, zoom, &mut width, &mut marks);
                                 *leader_marks.borrow_mut() = marks;
-                                ui.fonts_mut(|f| f.layout_job(job))
+                                crate::render::stretch_galley(ui.fonts_mut(|f| f.layout_job(job)))
                             };
                         let te = egui::TextEdit::multiline(&mut edit.text)
                             .id(crate::app::edit_widget_id_of(edit.id, edit.cell))

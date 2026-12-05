@@ -31,6 +31,7 @@ fn same_format(a: &Run, b: &Run) -> bool {
         && a.underline == b.underline
         && a.script == b.script
         && a.caps == b.caps
+        && a.spacing == b.spacing
         && a.color == b.color
 }
 

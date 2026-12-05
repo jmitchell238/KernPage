@@ -290,6 +290,8 @@ pub struct EmbFont {
     pub italic_angle: f32,
     pub bbox: [f32; 4],
     pub fixed_pitch: bool,
+    /// The OS/2 `xAvgCharWidth` in em (0.5 when the font has no OS/2 table): what tracking scales.
+    pub avg_em: f32,
 }
 
 /// Everything needed to write the font objects.
@@ -349,6 +351,13 @@ impl EmbFont {
                 f32::from(bb.y_max) * scale,
             ],
             fixed_pitch: f.is_monospaced(),
+            avg_em: f
+                .raw_face()
+                .table(ttf_parser::Tag::from_bytes(b"OS/2"))
+                .and_then(|t| t.get(2..4))
+                .map(|b| f32::from(i16::from_be_bytes([b[0], b[1]])) / upem)
+                .filter(|v| *v > 0.0)
+                .unwrap_or(0.5),
             data: Vec::new(),
         };
         Some(EmbFont { data, ..out })

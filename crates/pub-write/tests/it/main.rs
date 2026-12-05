@@ -14,6 +14,7 @@ mod picture;
 mod roundtrip;
 mod script;
 mod shape;
+mod spacing;
 mod style;
 mod stylesheet;
 mod table_merge;

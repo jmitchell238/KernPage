@@ -4,6 +4,7 @@ mod lists;
 mod masters;
 mod samples;
 mod script;
+mod spacing;
 mod table_merge;
 mod tables;
 mod margins;

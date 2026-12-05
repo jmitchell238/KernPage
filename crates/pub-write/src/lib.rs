@@ -614,6 +614,9 @@ pub struct CharFormat {
     /// Colour-scheme text colour, index 0-7 (spec 4D: a colour-list entry with flag 0x08);
     /// wins over `color` when set, so the text follows the document's scheme.
     pub scheme_color: Option<u8>,
+    /// Tracking, scaling, kerning and pair-kerning threshold (items 0x21F, 0x220, 0x21B, 0x218;
+    /// spec 4X). A value equal to its default is written as no item.
+    pub spacing: pub_format::CharSpacing,
 }
 
 /// Text `[start, end)` (UTF-16 units of the story) that must carry `format`.

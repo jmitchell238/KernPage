@@ -327,6 +327,7 @@ fn justify_spreads_words_but_not_the_last_line() {
         underline: false,
         script: pub_format::Script::Normal,
         caps: pub_format::Caps::None,
+        spacing: Default::default(),
         color: None,
         field: None,
     };

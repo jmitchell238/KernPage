@@ -826,6 +826,7 @@ fn format_spans(
                         font: r.font.clone(),
                         color: color(r),
                         scheme_color: None,
+                        spacing: r.spacing,
                     },
                 });
                 at += n;
@@ -846,6 +847,7 @@ fn format_spans(
                         font: r.font.clone(),
                         color: color(r),
                         scheme_color: None,
+                        spacing: r.spacing,
                     },
                 });
             }
@@ -3630,6 +3632,7 @@ fn is_table_plain_para(p: &Paragraph) -> bool {
                 && !r.underline
                 && r.script == crate::model::Script::Normal
                 && r.caps == crate::model::Caps::None
+                && r.spacing == crate::model::CharSpacing::default()
                 && r.color == Rgb::BLACK
         })
 }
@@ -3851,6 +3854,7 @@ fn is_plain_para(p: &Paragraph) -> bool {
                 && r.underline == d.underline
                 && r.script == d.script
                 && r.caps == crate::model::Caps::None
+                && r.spacing == crate::model::CharSpacing::default()
                 && r.color == d.color
         })
 }
