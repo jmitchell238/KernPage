@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 pub use pub_format::{
-    Caps, Field, LineSpacing, ListInfo, ListType, NumberFormat, ParaIndents, ParaSpacing, Section, TabAlign,
+    Caps, CharSpacing, Field, LineSpacing, ListInfo, ListType, NumberFormat, ParaIndents, ParaSpacing, Section, TabAlign,
     TabLeader, TabStop, TextDirection, VerticalAlign, WrapType,
 };
 
@@ -60,6 +60,10 @@ pub struct Run {
     /// (`.kern` writes it only when set, feature `caps`).
     #[serde(default)]
     pub caps: Caps,
+    /// Tracking, scaling, kerning and pair-kerning threshold (old snapshots have the defaults;
+    /// `.kern` writes it only when not the default, feature `char-spacing`).
+    #[serde(default)]
+    pub spacing: CharSpacing,
     pub color: Rgb,
     /// Set on the one-character run of a page-number field (spec 4T.3): the text stays `#`
     /// and is drawn as the number of the page being shown. A data field's run holds its code,
@@ -83,6 +87,8 @@ struct RunRepr {
     script: Script,
     #[serde(default, skip_serializing_if = "caps_is_none")]
     caps: Caps,
+    #[serde(default, skip_serializing_if = "spacing_is_default")]
+    spacing: CharSpacing,
     color: Rgb,
     #[serde(default)]
     field: Option<Field>,
@@ -105,6 +111,7 @@ impl From<Run> for RunRepr {
             underline: r.underline,
             script: r.script,
             caps: r.caps,
+            spacing: r.spacing,
             color: r.color,
             field,
             data_field,
@@ -123,6 +130,7 @@ impl From<RunRepr> for Run {
             underline: r.underline,
             script: r.script,
             caps: r.caps,
+            spacing: r.spacing,
             color: r.color,
             field: match r.data_field {
                 Some(name) => Some(Field::Data(name)),
@@ -130,6 +138,10 @@ impl From<RunRepr> for Run {
             },
         }
     }
+}
+
+fn spacing_is_default(s: &CharSpacing) -> bool {
+    *s == CharSpacing::default()
 }
 
 fn caps_is_none(c: &Caps) -> bool {
@@ -214,6 +226,7 @@ impl Run {
             underline: false,
             script: Script::Normal,
             caps: Caps::None,
+            spacing: CharSpacing::default(),
             color: Rgb::BLACK,
             field: None,
         }

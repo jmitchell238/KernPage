@@ -912,6 +912,7 @@ fn restore_format(bytes: Vec<u8>, object: u32, l: &Layout) -> Result<Vec<u8>> {
         font: r.font.clone(),
         color: rgb(r),
         scheme_color: scheme_index(r),
+        spacing: r.spacing,
     };
     let mut chars = Vec::new();
     let mut paras = Vec::new();

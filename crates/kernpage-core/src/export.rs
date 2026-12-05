@@ -34,6 +34,7 @@ fn run(r: &Run, text: &str) -> pf::TextRun {
             crate::model::Script::Subscript => pf::Script::Subscript,
         },
         caps: r.caps,
+        spacing: r.spacing,
         color: Some(color(r.color)),
         field: r.field.clone(),
     }

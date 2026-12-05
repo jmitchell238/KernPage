@@ -715,6 +715,10 @@ const ITEM_UNDERLINE: u16 = 0x21E;
 const ITEM_SMALL_CAPS: u16 = 0x213;
 const ITEM_ALL_CAPS: u16 = 0x214;
 const ITEM_FONT: u16 = 0x224;
+const ITEM_PAIR_KERN: u16 = 0x218;
+const ITEM_KERNING: u16 = 0x21B;
+const ITEM_TRACKING: u16 = 0x21F;
+const ITEM_SCALING: u16 = 0x220;
 const ITEM_ALIGN: u16 = 0x204;
 /// Single underline value seen in `gen/formatting.pub`.
 const UNDERLINE_SINGLE: [u8; 2] = [0x01, 0x04];
@@ -928,6 +932,44 @@ pub(crate) fn set_story_format(
     set_story_format_based(q, story_index, chars, paras, &[])
 }
 
+/// Character spacing items (spec 4X): each is written when its value differs from the default
+/// (tracking and scaling in tenths of a percent, kerning and the pair-kerning threshold in EMU)
+/// and dropped when it returns to it. Returns whether anything changed.
+fn set_spacing_items(items: &mut Vec<RawItem>, sp: &pub_format::CharSpacing) -> bool {
+    let d = pub_format::CharSpacing::default();
+    let tenths = |pct: f32| {
+        (f64::from(pct) * 10.0)
+            .round()
+            .clamp(0.0, f64::from(u16::MAX)) as u16
+    };
+    let emu = |pt: f32| (f64::from(pt) * 12_700.0).round() as i32;
+    let u16_item = |id: u16, v: u16| [&ih(id, 0x1A)[..], &v.to_le_bytes()[..]].concat();
+    let i32_item = |id: u16, v: i32| [&ih(id, 0x22)[..], &v.to_le_bytes()[..]].concat();
+    let mut changed = false;
+    changed |= set_or_drop(
+        items,
+        ITEM_PAIR_KERN,
+        (emu(sp.pair_kern_pt) != emu(d.pair_kern_pt))
+            .then(|| i32_item(ITEM_PAIR_KERN, emu(sp.pair_kern_pt))),
+    );
+    changed |= set_or_drop(
+        items,
+        ITEM_KERNING,
+        (emu(sp.kerning_pt) != 0).then(|| i32_item(ITEM_KERNING, emu(sp.kerning_pt))),
+    );
+    changed |= set_or_drop(
+        items,
+        ITEM_TRACKING,
+        (tenths(sp.tracking_pct) != 1000).then(|| u16_item(ITEM_TRACKING, tenths(sp.tracking_pct))),
+    );
+    changed |= set_or_drop(
+        items,
+        ITEM_SCALING,
+        (tenths(sp.scaling_pct) != 1000).then(|| u16_item(ITEM_SCALING, tenths(sp.scaling_pct))),
+    );
+    changed
+}
+
 /// Replace `items[id]` by `desired` (or remove it when `None`); whether anything changed.
 fn set_or_drop(items: &mut Vec<RawItem>, id: u16, desired: Option<Vec<u8>>) -> bool {
     let cur = items.iter().find(|i| i.id == id).map(|i| &i.bytes);
@@ -1061,6 +1103,7 @@ pub(crate) fn set_story_format_based(
             }
             changed = true;
         }
+        changed |= set_spacing_items(&mut items, &want.spacing);
         let base_size = bl.map_or(DEFAULT_SIZE_PT, |l| l.size_pt);
         let cur_size = item_int(&items, ITEM_SIZE).map_or(base_size, |v| v as f32 / 12_700.0);
         if (cur_size - want.size_pt).abs() > 0.01 || restyled {

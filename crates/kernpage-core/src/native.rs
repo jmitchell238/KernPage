@@ -62,7 +62,12 @@ pub const FORMAT_VERSION_DROP_CAP: &str = "1.9";
 /// The optional feature named in the manifest of a file with drop caps.
 pub const FEATURE_DROP_CAP: &str = "drop-cap";
 const MAJOR: u32 = 1;
-const MINOR: u32 = 9;
+/// The version written when a run has non-default character spacing (spec KERN-FORMAT.md,
+/// "Version 1.10").
+pub const FORMAT_VERSION_CHAR_SPACING: &str = "1.10";
+/// The optional feature named in the manifest of a file with character spacing.
+pub const FEATURE_CHAR_SPACING: &str = "char-spacing";
+const MINOR: u32 = 10;
 pub const MIMETYPE: &str = "application/vnd.kernpage.document+zip";
 const DOCUMENT_ENTRY: &str = "document.json";
 const IMAGE_DIR: &str = "assets/images/";
@@ -208,6 +213,23 @@ pub fn uses_poster_text(doc: &Document) -> bool {
             .any(shape)
 }
 
+/// Whether any run of the document has tracking, scaling, kerning or a pair-kerning threshold
+/// other than the default.
+pub fn uses_char_spacing(doc: &Document) -> bool {
+    use crate::model::{CharSpacing, Paragraph, ShapeKind};
+    let any = |ps: &[Paragraph]| {
+        ps.iter()
+            .flat_map(|p| &p.runs)
+            .any(|r| r.spacing != CharSpacing::default())
+    };
+    let shape = |s: &crate::model::Shape| match &s.kind {
+        ShapeKind::TextBox { paragraphs } => any(paragraphs),
+        ShapeKind::Table { cells, .. } => cells.iter().any(|c| any(&c.paragraphs)),
+        _ => false,
+    };
+    all_shapes(doc).any(shape)
+}
+
 /// Whether any run of the document has All Caps or Small Caps.
 pub fn uses_caps(doc: &Document) -> bool {
     use crate::model::{Caps, Paragraph, ShapeKind};
@@ -335,9 +357,17 @@ pub fn write_kern_with_id(doc: &Document, document_id: &str) -> Result<Vec<u8>> 
     if drop_cap {
         features.push(FEATURE_DROP_CAP.to_owned());
     }
+    // Character spacing: 1.10, optional feature `char-spacing`; an older reader shows the text
+    // with normal spacing.
+    let char_spacing = uses_char_spacing(doc);
+    if char_spacing {
+        features.push(FEATURE_CHAR_SPACING.to_owned());
+    }
     let manifest = serde_json::to_vec(&ManifestOut {
         format: "KERN",
-        format_version: if drop_cap {
+        format_version: if char_spacing {
+            FORMAT_VERSION_CHAR_SPACING
+        } else if drop_cap {
             FORMAT_VERSION_DROP_CAP
         } else if valign {
             FORMAT_VERSION_VALIGN

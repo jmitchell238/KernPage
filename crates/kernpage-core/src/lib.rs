@@ -27,7 +27,8 @@ pub mod text;
 pub mod wrap;
 
 pub use command::{
-    AlignMode, CharChange, Command, CommandError, Editor, StyleChange, TextFormat, ZOrder,
+    AlignMode, CharChange, CharSpacingChange, Command, CommandError, Editor, StyleChange,
+    TextFormat, ZOrder,
 };
 pub use convert::{from_pub, from_pub_flowed};
 pub use data::{DataFormat, DataSource, DataTable};

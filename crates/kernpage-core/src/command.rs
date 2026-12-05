@@ -21,8 +21,44 @@ pub enum TextFormat {
     Underline(bool),
     Script(crate::model::Script),
     Caps(crate::model::Caps),
+    Spacing(CharSpacingChange),
     Color(Rgb),
     Align(Align),
+}
+
+/// A change to character spacing (spec 4X): the values that are `Some` are set, the others stay.
+/// Values are clamped to the ranges Publisher allows (tracking 0.1-600 %, scaling 1-600 %,
+/// kerning -600..600 pt, pair-kerning threshold 1-999.9 pt).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct CharSpacingChange {
+    pub tracking_pct: Option<f32>,
+    pub scaling_pct: Option<f32>,
+    pub kerning_pt: Option<f32>,
+    pub pair_kern_pt: Option<f32>,
+}
+
+impl CharSpacingChange {
+    pub fn tracking(pct: f32) -> CharSpacingChange {
+        CharSpacingChange {
+            tracking_pct: Some(pct),
+            ..Default::default()
+        }
+    }
+
+    pub fn apply(&self, s: &mut crate::model::CharSpacing) {
+        if let Some(v) = self.tracking_pct {
+            s.tracking_pct = v.clamp(0.1, 600.0);
+        }
+        if let Some(v) = self.scaling_pct {
+            s.scaling_pct = v.clamp(1.0, 600.0);
+        }
+        if let Some(v) = self.kerning_pt {
+            s.kerning_pt = v.clamp(-600.0, 600.0);
+        }
+        if let Some(v) = self.pair_kern_pt {
+            s.pair_kern_pt = v.clamp(1.0, 999.9);
+        }
+    }
 }
 
 /// One character format change applied to a range of text.
@@ -35,6 +71,8 @@ pub enum CharChange {
     Underline(bool),
     Script(crate::model::Script),
     Caps(crate::model::Caps),
+    /// Character spacing: only the values that are `Some` change.
+    Spacing(CharSpacingChange),
     Color(Rgb),
     /// Clear All Formatting: back to the default character formatting.
     Clear,
@@ -1031,6 +1069,7 @@ fn apply_format(paragraphs: &mut [Paragraph], format: &TextFormat) {
                 TextFormat::Underline(u) => r.underline = *u,
                 TextFormat::Script(s) => r.script = *s,
                 TextFormat::Caps(c) => r.caps = *c,
+                TextFormat::Spacing(c) => c.apply(&mut r.spacing),
                 TextFormat::Color(c) => r.color = *c,
                 TextFormat::Align(_) => {}
             }

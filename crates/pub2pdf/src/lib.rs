@@ -258,6 +258,35 @@ struct Style {
     raise: f32,
     underline: bool,
     color: [u8; 3],
+    /// Character spacing (spec 4X).
+    sp: Spacing,
+}
+
+/// Tracking, scaling and kerning of a run (spec 4X).
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Spacing {
+    /// Horizontal glyph stretch: 1 = normal.
+    scale: f32,
+    /// Tracking minus 1: the extra advance is `track` x the font's average character width x size.
+    track: f32,
+    /// Extra advance after every character in points.
+    kern: f32,
+}
+
+impl Spacing {
+    const NONE: Spacing = Spacing {
+        scale: 1.0,
+        track: 0.0,
+        kern: 0.0,
+    };
+
+    fn of(s: &pub_format::CharSpacing) -> Spacing {
+        Spacing {
+            scale: s.scaling_pct / 100.0,
+            track: s.tracking_pct / 100.0 - 1.0,
+            kern: s.kerning_pt,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -382,14 +411,33 @@ impl Resources {
         }
     }
 
-    /// Advance width of `ch` in points.
-    fn char_width(&mut self, ch: char, s: &Style) -> f32 {
+    /// Advance width of `ch` in points, before character spacing.
+    fn glyph_width(&mut self, ch: char, s: &Style) -> f32 {
         // A tab character is as wide as a space where it is not stretched to a stop.
         let ch = if ch == '\t' { ' ' } else { ch };
         match s.font {
             FontRef::Emb(i) => self.embedded[i].glyph(ch).advance_em * s.size,
             FontRef::Std(family) => std_char_width(ch, family, s),
         }
+    }
+
+    /// Advance width of `ch` in points, character spacing included: the glyph is stretched by the
+    /// scaling, then the tracking and the kerning add to the advance (research 4X).
+    fn char_width(&mut self, ch: char, s: &Style) -> f32 {
+        let base = self.glyph_width(ch, s);
+        base * s.sp.scale + self.extra(s)
+    }
+
+    /// Extra advance after each character in points: tracking (a share of the font's average
+    /// character width) plus kerning.
+    fn extra(&self, s: &Style) -> f32 {
+        let avg = match s.font {
+            FontRef::Emb(i) => self.embedded[i].avg_em,
+            FontRef::Std(Family::Helvetica) => 0.441,
+            FontRef::Std(Family::Times) => 0.401,
+            FontRef::Std(Family::Courier) => 0.6,
+        };
+        s.sp.track * avg * s.size + s.sp.kern
     }
 }
 
@@ -1495,10 +1543,19 @@ fn show(
     } else {
         c.set_fill_rgb(unit(r), unit(g), unit(b));
     }
-    c.set_font(Name(name.as_bytes()), style.size)
-        .next_line(x, baseline + style.raise)
-        .show(Str(&bytes))
-        .end_text();
+    c.set_font(Name(name.as_bytes()), style.size);
+    if style.sp != Spacing::NONE {
+        // Tz stretches the glyphs; Tc is stretched with them, so it is given unstretched.
+        c.set_horizontal_scaling(style.sp.scale * 100.0);
+        c.set_char_spacing(res.extra(style) / style.sp.scale);
+    }
+    c.next_line(x, baseline + style.raise).show(Str(&bytes));
+    if style.sp != Spacing::NONE {
+        // These stay in the graphics state after the text object: put them back.
+        c.set_horizontal_scaling(100.0);
+        c.set_char_spacing(0.0);
+    }
+    c.end_text();
     width
 }
 
@@ -1655,6 +1712,7 @@ fn label_style(info: &ListInfo, text: &str, mark: Style, res: &mut Resources) ->
     let mut style = Style {
         underline: false,
         raise: 0.0,
+        sp: Spacing::NONE,
         ..mark
     };
     if !info.kind.is_bullet() {
@@ -1776,6 +1834,7 @@ fn layout(
                 color: run
                     .color
                     .map_or([0, 0, 0], |c| color_rgb(c, res.scheme.as_ref())),
+                sp: Spacing::of(&run.spacing),
             };
             mark = Some(style);
             for ch in run.text.chars() {
@@ -1993,6 +2052,7 @@ fn plan_drop_cap(
         raise: 0.0,
         underline: false,
         color: dc.color.map_or(first.color, |c| color_rgb(c, res.scheme.as_ref())),
+        sp: Spacing::NONE,
     };
     let text: String = glyphs[..letters].iter().map(|g| g.ch).filter(|c| *c != '\t').collect();
     let width: f32 = text.chars().map(|ch| res.char_width(ch, &style)).sum();

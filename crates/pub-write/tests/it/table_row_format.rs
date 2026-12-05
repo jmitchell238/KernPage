@@ -60,6 +60,7 @@ fn fmt(bold: bool, size: f32, font: &str, color: Option<[u8; 3]>) -> CharFormat 
         font: font.into(),
         color,
         scheme_color: None,
+        spacing: Default::default(),
     }
 }
 

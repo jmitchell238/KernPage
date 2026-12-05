@@ -84,6 +84,7 @@ fn same_style(a: &Run, b: &Run) -> bool {
         && a.underline == b.underline
         && a.script == b.script
         && a.caps == b.caps
+        && a.spacing == b.spacing
         && a.color == b.color
         && a.field == b.field
 }
@@ -161,6 +162,7 @@ pub fn apply_change(r: &mut Run, change: &CharChange) {
         CharChange::Underline(u) => r.underline = *u,
         CharChange::Script(s) => r.script = *s,
         CharChange::Caps(c) => r.caps = *c,
+        CharChange::Spacing(c) => c.apply(&mut r.spacing),
         CharChange::Color(c) => r.color = *c,
         CharChange::Clear => {
             r.font = crate::model::DEFAULT_FONT.to_owned();
@@ -170,6 +172,7 @@ pub fn apply_change(r: &mut Run, change: &CharChange) {
             r.underline = false;
             r.script = crate::model::Script::Normal;
             r.caps = crate::model::Caps::None;
+            r.spacing = crate::model::CharSpacing::default();
             r.color = Rgb::BLACK;
         }
     }
@@ -493,6 +496,11 @@ pub struct SelectionFormat {
     pub underline: Option<bool>,
     pub script: Option<crate::model::Script>,
     pub caps: Option<crate::model::Caps>,
+    /// Tracking, scaling, kerning (points) and pair-kerning threshold; `None` where mixed.
+    pub tracking: Option<f32>,
+    pub scaling: Option<f32>,
+    pub kerning: Option<f32>,
+    pub pair_kern: Option<f32>,
     pub align: Option<Align>,
 }
 
@@ -533,6 +541,10 @@ pub fn selection_format(paragraphs: &[Paragraph], range: Range<usize>) -> Select
         let first = styles.first().map(f)?;
         styles.iter().all(|s| f(s) == first).then_some(first)
     };
+    let same = |f: &dyn Fn(&Run) -> f32| {
+        let first = styles.first().map(f)?;
+        styles.iter().all(|s| f(s) == first).then_some(first)
+    };
     SelectionFormat {
         font: styles
             .first()
@@ -553,6 +565,10 @@ pub fn selection_format(paragraphs: &[Paragraph], range: Range<usize>) -> Select
             .first()
             .map(|s| s.caps)
             .filter(|f| styles.iter().all(|s| s.caps == *f)),
+        tracking: same(&|s| s.spacing.tracking_pct),
+        scaling: same(&|s| s.spacing.scaling_pct),
+        kerning: same(&|s| s.spacing.kerning_pt),
+        pair_kern: same(&|s| s.spacing.pair_kern_pt),
         align: aligns
             .first()
             .copied()

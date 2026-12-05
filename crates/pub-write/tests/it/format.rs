@@ -22,6 +22,7 @@ fn fmt(bold: bool, italic: bool, underline: bool, size_pt: f32, font: &str) -> C
         font: font.to_owned(),
         color: None,
         scheme_color: None,
+        spacing: Default::default(),
     }
 }
 

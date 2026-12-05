@@ -23,6 +23,7 @@ fn p(text: &str, font: &str, size: f32, bold: bool, italic: bool, color: Rgb, al
             underline: false,
             script: Script::Normal,
             caps: kernpage_core::Caps::None,
+            spacing: Default::default(),
             color,
             field: None,
         }],

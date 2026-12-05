@@ -323,6 +323,7 @@ fn formatting_goes_on_top_of_the_style() {
         font: l.font.clone(),
         color: None,
         scheme_color: None,
+        spacing: Default::default(),
     };
     let base = ParaBase { start: p[1].start, end: p[1].end, look: l.clone(), list: None, restyled: true };
     let b3 = set_story_format_based(

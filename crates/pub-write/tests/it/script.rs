@@ -14,7 +14,7 @@ fn story(bytes: &[u8]) -> usize {
 }
 
 fn fmt(script: Script) -> CharFormat {
-    CharFormat { bold: false, italic: false, underline: false, script, caps: pub_format::Caps::None, size_pt: 10.0, font: "Calibri".into(), color: None, scheme_color: None }
+    CharFormat { bold: false, italic: false, underline: false, script, caps: pub_format::Caps::None, size_pt: 10.0, font: "Calibri".into(), color: None, scheme_color: None, spacing: Default::default() }
 }
 
 fn scripts(bytes: &[u8]) -> Vec<(String, Script)> {

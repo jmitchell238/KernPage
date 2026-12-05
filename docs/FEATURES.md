@@ -53,7 +53,7 @@ Status is judged from the code and the ROADMAP. A row is ✅ only when all of it
 
 ## Counts
 
-**743 catalogued features** (plus 4 rows marked not planned). Done: 52. Partly done: 68. Needs research: 367. Ready to build: 0. Not started: 256. Rough overall progress: 12% (done rows plus half credit for partly done rows, out of 743).
+**743 catalogued features** (plus 4 rows marked not planned). Done: 52. Partly done: 69. Needs research: 366. Ready to build: 0. Not started: 256. Rough overall progress: 12% (done rows plus half credit for partly done rows, out of 743).
 
 | Area | Total | ✅ | 🟡 | 🔬 | 🛠️ | ⬜ | — | Epic |
 |---|---|---|---|---|---|---|---|---|
@@ -61,7 +61,7 @@ Status is judged from the code and the ROADMAP. A row is ✅ only when all of it
 | [Print and prepress](#print-and-prepress) | 59 |  | 2 |  |  | 57 |  | pw-85q |
 | [PDF and export](#pdf-and-export) | 15 | 1 |  |  |  | 14 |  | pw-og4 |
 | [Pages, masters, sections and guides](#pages-masters-sections-and-guides) | 47 | 7 | 10 | 30 |  |  |  | pw-2qn |
-| [Text and typography](#text-and-typography) | 60 | 9 | 4 | 47 |  |  |  | pw-9n1 |
+| [Text and typography](#text-and-typography) | 60 | 9 | 5 | 46 |  |  |  | pw-9n1 |
 | [Styles](#styles) | 12 | 5 | 2 | 5 |  |  |  | pw-vlci |
 | [Text boxes and story flow](#text-boxes-and-story-flow) | 14 | 3 | 5 | 6 |  |  |  | pw-r8ph |
 | [Shapes and drawing](#shapes-and-drawing) | 41 | 8 | 4 | 29 |  |  |  | pw-3yvm |
@@ -264,7 +264,7 @@ Status is judged from the code and the ROADMAP. A row is ✅ only when all of it
 | TXT-CASE | All caps and small caps | All caps and small caps *Note: Home > Font Effects (capitals) menu: No Caps, All Caps, Small Caps (exclusive); stored text unchanged; drawn in the editor, PDF export and printing, data fields included; saved to .pub (character items 0x213 / 0x214) and .kern (1.6, feature `caps`). Not in named text styles. Small capitals are drawn at 0.8 of the size (measured in Publisher 2021 for fonts without small-capital letters of their own; fonts that have them, such as Arial and Times New Roman, use those glyphs instead).* | ✅ | ✅ | ✅ | ✅ | pw-8po |
 | TXT-EFFECTS-LEGACY | Outline, shadow, emboss, engrave | Outline, shadow, emboss, engrave | 🔬 | 🔬 | ⬜ | 🔬 | pw-e56 |
 | TXT-COLOR | Text colour | Text colour (scheme, RGB, CMYK, spot) | ✅ | ✅ | ✅ | ✅ | — |
-| TXT-TRACKING | Character spacing presets and custom | Character spacing presets and custom | 🔬 | 🔬 | ⬜ | 🔬 | pw-piy |
+| TXT-TRACKING | Character spacing presets and custom | Character spacing presets and custom *Note 2026-12-04: Home and Text Box tab > Font group > Character Spacing is a drop-down: Very Tight, Tight, Normal, Loose, Very Loose (checked when the selection's tracking equals it) and More Spacing... (dialog: scaling 1 to 600 %, tracking preset or custom 0.1 to 600 %, kerning normal, expand or condense by 0 to 600 pt, pair kerning from 1 to 999.9 pt, a sample, OK, Cancel and Apply; blank boxes for mixed selections are left alone). It works on selected text while editing and on a whole selected text box, as one undo step. Read from and saved to .pub (character items 0x218, 0x21B, 0x21F, 0x220, spec 4X, byte-for-byte what Publisher wrote in our samples), kept in .kern (1.10, feature `char-spacing`), and drawn in the PDF and when printing with tracking, scaling and kerning in the line width too (wider text wraps sooner). Scaling (TXT-SCALE) and kerning amount are done with it; the pair-kerning threshold is stored and shown but has no effect because our layout does not apply font pair kerning (TXT-KERN stays open). The canvas stretches the drawn letters by the scaling (the glyph quads of the finished text are widened, and the line breaks match the PDF). Not done: the average character width that tracking uses comes from the font name's family (about 0.44 em sans-serif, 0.40 serif, 0.60 monospaced) instead of the font file; no way to turn pair kerning off (Publisher refuses it); table cells, and our written files have not been opened in real Publisher.* | ✅ | ✅ | ✅ | 🟡 | pw-piy |
 | TXT-SCALE | Character width scaling | Character width scaling | 🔬 | 🔬 | ⬜ | 🔬 | pw-kb6 |
 | TXT-KERN | Pair kerning with minimum size | Pair kerning with minimum size | 🔬 | 🔬 | ⬜ | 🔬 | pw-d5q |
 | TXT-OT-LIGATURE | OpenType ligatures | OpenType ligatures | 🔬 | 🔬 | ⬜ | 🔬 | pw-cau |

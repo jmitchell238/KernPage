@@ -9,6 +9,7 @@ mod caps;
 mod demo;
 mod canvas_mouse;
 mod caption;
+mod char_spacing;
 mod data;
 mod ribbon_contextual;
 mod ribbon_other;

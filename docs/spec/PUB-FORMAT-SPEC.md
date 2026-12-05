@@ -1777,6 +1777,35 @@ Order in the block: 0x208, 0x22C or 0x22D, 0x253, 0x254, 0x255, 0x256 (id order)
 - Checked 2026-12-04: files written this way (3 lines, raised 2, Georgia bold italic, red, and 3 lines removed) open in Publisher 2021 without repair, COM `DropCap` reads exactly the written values (removed: Size 0), and they survive Publisher's Save() and a reopen ✔.
 - Not researched: the drop cap's distance from the text, Publisher's preset gallery (UI only), drop caps in table cells, and how many letters are allowed (COM accepted 3).
 
+## 4X. Character spacing (real Publisher 2021 COM `TextRange.Font.Tracking`, `TrackingPreset`, `Scaling`, `Kerning`, `AutomaticPairKerningThreshold`, then Save(); our samples only; evidence `samples/gen/spacing-*.pub`; generator `tools/make_spacing_samples.ps1`; 2026-12-04; pw-piy, row TXT-TRACKING)
+Each file = copy of `blank.pub` + one text box holding "Character spacing sample text"; the property is set on the whole text (`spacing-part-track-150`: on characters 11 to 17, "spacing"), then saved, reopened and read back through COM. COM ranges: tracking 0.1 to 600 %, scaling 1 to 600 %, kerning -600 to 600 pt (clamped), pair-kerning threshold 1 to 999.9 pt. Setting the threshold to 0 ("off") is refused by COM, so there is no sample for pair kerning off.
+Cases: `spacing-none` | `-very-tight` `-tight` `-loose` `-very-loose` (TrackingPreset 4, 3, 1, 0) | `-track-130` `-track-80` | `-scale-150` `-scale-50` | `-kern-plus2` (Kerning 2) `-kern-minus1` (Kerning -1) | `-autokern-8` (threshold 8 pt) | `-part-track-150` | `-all` (Tracking 120, Scaling 90, Kerning 1.5).
+
+### 4X.1 Where it is kept ✔
+Four items in the **FDPC character property record** (§3.5 encoding; bytes are the 2-byte item header, then the payload):
+| Item (header bytes) | Type | Meaning |
+|---|---|---|
+| 0x218 (`18 22`) | i32 | **pair-kerning threshold** in EMU (8 pt = 101,600); absent = 14 pt (COM reads 14 on a fresh box) ✔ |
+| 0x21B (`1b 22`) | i32, signed | **kerning**: extra space after each character in EMU (12,700 per pt; -1 pt = `64 ce ff ff`); absent = 0 ✔ |
+| 0x21F (`1f 1a`) | u16 | **tracking** in percent x 10 (75 % = 750, 130 % = 1300); absent = 100 % ✔ |
+| 0x220 (`20 1a`) | u16 | **scaling** (horizontal stretch of the letters) in percent x 10 (150 % = 1500); absent = 100 % ✔ |
+- Items sit in id order inside the record (for example `12 22 09 04 00 00 | 1b 22 .. | 1f 1a .. | 20 1a .. | 3e 22 09 04 00 00`).
+- Publisher writes the same items on the text run and on the paragraph-mark run (the shorter `\r` record), like bold ✔. Partial text (`spacing-part-track-150`) splits into 3 text runs and the mark run ✔.
+- Presets are **not stored**; they are tracking values. PbTrackingPresetType: very loose 125 %, loose 112.5 %, normal 100 %, tight 87.5 %, very tight 75 %; any other value is custom ✔.
+
+### 4X.2 Effect on the text (measured with COM `TextRange.BoundWidth`, 5 x "i" at 72 pt in Arial, Times New Roman and Courier New)
+- **Tracking** adds to the advance of every character, the last one on a line too: `extra = (tracking / 100 - 1) x avgCharWidth x size_pt`, where avgCharWidth is the font's OS/2 `xAvgCharWidth / unitsPerEm` (Arial 0.441, Times New Roman 0.401, Courier New 0.600; each matched within the 1.1 pt measuring step). It does not depend on the glyph. A negative extra is allowed (Times New Roman at 50 %: 98.6 pt became 26.6 pt for 5 characters) ✔.
+- **Scaling** multiplies the width and the advance of each glyph by scaling / 100; the height is unchanged ✔.
+- **Kerning** adds `kerning_pt` to the advance of every character (10 pt on 5 characters = +50 pt) ✔.
+- **Pair-kerning threshold**: the font's pair kerning is applied only to text whose size is at least the threshold ✔ (stored and read; our layout does not apply font pair kerning, so it has no visible effect there).
+
+### 4X.3 Reader / writer rules
+- Reader: tracking = 0x21F / 10, scaling = 0x220 / 10, kerning = signed 0x21B / 12,700, threshold = 0x218 / 12,700; each absent item takes its default (100, 100, 0, 14). An item on a run replaces the style's value.
+- Writer (`pub_write::set_story_format`, `CharFormat::spacing`): for a changed run each item is written when its value differs from the default and removed when it returns to it, in id order; the paragraph-mark run is covered when the span reaches it. Checked against the sample bytes: writing the values of each sample into `spacing-none.pub` gives the same item bytes as Publisher's file (test `crates/pub-write/tests/it/spacing.rs`).
+- PDF: `Tz` (scaling) and `Tc` (tracking and kerning; given unstretched, so divided by the scaling) per run, and the same advance in line breaking.
+- Verified in Publisher 2021 (COM, 2026-12-05): files written by `set_story_format` onto `spacing-none.pub` (tracking 130 and 75, scaling 50, kerning -1, threshold 8, all four at once with tracking 250.5 / scaling 37 / kerning 12.5 / threshold 30, part of the text only, and `spacing-all.pub` set back to the defaults) open and read back exactly through `Font.Tracking`, `TrackingPreset` (75 reads as very tight, 4), `Scaling`, `Kerning` and `AutomaticPairKerningThreshold`, and keep those values after Publisher's own Save() and reopen ✔.
+- Not researched: spacing in table cells and in styles' own definitions, and whether the kerning amount is also scaled by the scaling.
+
 ## 6. A complete minimal publication (for writing from nothing)
 
 Purpose: everything a **blank one-page publication** contains, written so that a writer can emit a `.pub` without ever reading another `.pub`. Earlier sections describe the formats; this one lists every stream, block and record of the blank file, classifies every field, and says what we believe is the smallest set a writer must emit. Status: **Stage A (specification and hypothesis); nothing here has yet been tested by writing a file from scratch.** Stage B tests §6.9.

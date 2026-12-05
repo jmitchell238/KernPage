@@ -138,6 +138,20 @@ Made by `tools/make_dropcap_samples.ps1` (COM only): a copy of `blank.pub` got o
 | `dropcap-color.pub` | Size 3, colour RGB(192, 0, 0) |
 | `dropcap-cleared.pub` | Size 3, then `Clear()` (leaves the font and colour items behind; no drop cap) |
 
+## Character spacing samples (`samples/gen/spacing-*.pub`, Publisher 2021, 2026-12-04)
+Made by `tools/make_spacing_samples.ps1` (COM only): a copy of `blank.pub` got one text box holding "Character spacing sample text", `TextRange.Font` properties `Tracking`, `TrackingPreset`, `Scaling`, `Kerning`, `AutomaticPairKerningThreshold` set on all of the text (or on "spacing" only), then `Save()`; each was reopened and the values read back (see spec section 4X). Not listed in `manifest.json`.
+
+| File | Content |
+|---|---|
+| `spacing-none.pub` | the text, untouched |
+| `spacing-very-tight.pub`, `-tight`, `-loose`, `-very-loose` | TrackingPreset 4, 3, 1, 0 (75 %, 87.5 %, 112.5 %, 125 %) |
+| `spacing-track-130.pub`, `-track-80` | Tracking 130, 80 |
+| `spacing-scale-150.pub`, `-scale-50` | Scaling 150, 50 |
+| `spacing-kern-plus2.pub`, `-kern-minus1` | Kerning 2 pt, -1 pt |
+| `spacing-autokern-8.pub` | AutomaticPairKerningThreshold 8 pt |
+| `spacing-part-track-150.pub` | Tracking 150 on "spacing" only |
+| `spacing-all.pub` | Tracking 120, Scaling 90, Kerning 1.5 |
+
 ## KernPage fixtures (`samples/kern/`)
 Only the tests of the `.pub` reader and writer open `.pub` files. Every other test (UI, export,
 rendering) uses these `.kern` documents, converted from the samples above with the same code the

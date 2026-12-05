@@ -47,6 +47,7 @@ fn run(text: &str, font: &str, size_pt: f32, bold: bool, color: Rgb, caps: Caps)
         underline: false,
         script: Script::Normal,
         caps,
+        spacing: Default::default(),
         color,
         field: None,
     }

@@ -175,6 +175,7 @@ fn text_style(f: &Font, color: Color, m: &Map, res: &mut Resources) -> Style {
         raise: 0.0,
         underline: f.underline,
         color: [color.r, color.g, color.b],
+        sp: crate::Spacing::NONE,
     }
 }
 
