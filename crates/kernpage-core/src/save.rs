@@ -450,6 +450,14 @@ pub struct PageMasterChange {
     pub ignore: bool,
 }
 
+/// A new, changed or removed page or master background (spec 4Y). `surface` is the page's index
+/// in the final document, or a [`master_surface`] index of the final master list.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BackgroundChange {
+    pub surface: usize,
+    pub background: Option<PageBackground>,
+}
+
 /// What a save would do.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SavePlan {
@@ -515,6 +523,9 @@ pub struct SavePlan {
     pub renamed_masters: Vec<MasterRename>,
     pub new_masters: Vec<NewMaster>,
     pub page_masters: Vec<PageMasterChange>,
+    /// New, changed and removed page and master backgrounds (spec 4Y), on the final page and
+    /// master indexes; applied after the masters and before the new objects.
+    pub backgrounds: Vec<BackgroundChange>,
     /// A new page size and/or new margins. Applied after everything else: every other step
     /// is planned in the page's OLD size (the plan is made on the document shifted back by
     /// [`SaveSource::rebased`]), because the writer converts positions with the file's
@@ -570,6 +581,7 @@ impl SavePlan {
             && self.renamed_masters.is_empty()
             && self.new_masters.is_empty()
             && self.page_masters.is_empty()
+            && self.backgrounds.is_empty()
             && self.styles.is_none()
             && self.data_source.is_none()
             && self.unsupported.is_empty()
@@ -1562,6 +1574,7 @@ impl SaveSource {
             self.plan_surface(bp, cp, bp_index, cp_index, &mut plan, &mut unsupported, &mut text_units);
         }
         self.plan_master_surfaces(doc, &mut plan, &mut unsupported, &mut text_units);
+        self.plan_backgrounds(doc, &mut plan, &mut unsupported);
         self.plan_styles(doc, &mut plan, &mut unsupported);
         // The data source (spec 4T.14): a new, changed or removed source. Fields follow below.
         let written = |s: Option<&crate::data::DataSource>| {
@@ -1980,6 +1993,33 @@ impl SaveSource {
                     ignore: p.ignore_master,
                 });
             }
+        }
+    }
+
+    /// Page and master backgrounds that differ from the opened file's (spec 4Y). A picture,
+    /// texture or pattern the editor did not change stays as it is in the file.
+    fn plan_backgrounds(&self, doc: &Document, plan: &mut SavePlan, unsupported: &mut Unsupported) {
+        let base = &self.baseline;
+        let mut change = |surface: usize, before: Option<&PageBackground>, now: Option<&PageBackground>| {
+            if before == now {
+                return;
+            }
+            if now.is_some_and(|b| !b.is_writable()) {
+                unsupported.add("picture, texture and pattern page backgrounds");
+                return;
+            }
+            plan.backgrounds.push(BackgroundChange { surface, background: now.cloned() });
+        };
+        for (ci, p) in doc.pages.iter().enumerate() {
+            let before = base.pages.iter().find(|b| b.id == p.id).and_then(|b| b.background.as_ref());
+            change(ci, before, p.background.as_ref());
+        }
+        if base.masters.is_empty() {
+            return;
+        }
+        for (ci, m) in doc.masters.iter().enumerate() {
+            let before = base.masters.iter().find(|b| b.uid == m.uid).and_then(|b| b.background.as_ref());
+            change(master_surface(ci, false), before, m.background.as_ref());
         }
     }
 
@@ -2772,6 +2812,11 @@ impl SaveSource {
                 bytes = pub_write::set_page_masters(&bytes, &changes)?;
             }
         }
+        // Page and master backgrounds (spec 4Y), on the final page and master indexes.
+        for b in &plan.backgrounds {
+            let bg = b.background.as_ref().map(|b| crate::export::pub_background(b, true));
+            bytes = pub_write::set_background(&bytes, b.surface, bg.as_ref())?;
+        }
         // New text boxes and shapes go LAST: every step above addresses stories and shapes by their
         // index in the original file, and adding a box appends a story and a shape, which
         // would otherwise shift those indices. Creation order is kept.
@@ -3409,6 +3454,9 @@ impl SaveSource {
                 .collect();
             self.register_new_stories(&bytes, plan, &dup_text);
             self.refresh_tables(&bytes);
+        }
+        for b in &plan.backgrounds {
+            self.baseline.set_background_of(b.surface, b.background.clone());
         }
         self.counter_bumped = true;
         if plan.data_source.is_some() {

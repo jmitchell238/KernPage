@@ -187,6 +187,8 @@ pub struct EscherShape {
     pub columns: Option<(u32, u32)>,
     /// Where a child of a group keeps its placement (spec 4J); `None` for client anchors.
     pub child: Option<ChildInfo>,
+    /// Every simple property of the shape's property table, as `(id, value)` pairs.
+    pub props: Vec<(u16, u32)>,
 }
 
 /// A grouped shape's child anchor (0xF00F) and the group it is mapped through (spec 4J).
@@ -767,6 +769,7 @@ fn walk(
                 _ => None,
             },
             columns: tertiary_columns(&tertiary),
+            props: props.clone(),
             adjust1: props.iter().find(|p| p.0 == PROP_ADJUST1).map(|p| p.1),
             inset_emu: std::array::from_fn(|i| {
                 props

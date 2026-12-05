@@ -10,3 +10,4 @@ mod tables;
 mod margins;
 mod valign;
 mod dropcap;
+mod background;

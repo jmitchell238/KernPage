@@ -67,7 +67,12 @@ const MAJOR: u32 = 1;
 pub const FORMAT_VERSION_CHAR_SPACING: &str = "1.10";
 /// The optional feature named in the manifest of a file with character spacing.
 pub const FEATURE_CHAR_SPACING: &str = "char-spacing";
-const MINOR: u32 = 10;
+/// The version written when a page or master page has a background (spec KERN-FORMAT.md,
+/// "Version 1.11").
+pub const FORMAT_VERSION_PAGE_BACKGROUND: &str = "1.11";
+/// The optional feature named in the manifest of a file with page backgrounds.
+pub const FEATURE_PAGE_BACKGROUND: &str = "page-background";
+const MINOR: u32 = 11;
 pub const MIMETYPE: &str = "application/vnd.kernpage.document+zip";
 const DOCUMENT_ENTRY: &str = "document.json";
 const IMAGE_DIR: &str = "assets/images/";
@@ -211,6 +216,11 @@ pub fn uses_poster_text(doc: &Document) -> bool {
             .iter()
             .flat_map(|m| m.shapes.iter().chain(&m.left_shapes))
             .any(shape)
+}
+
+/// Whether any page or master page of the document has a background.
+pub fn uses_page_background(doc: &Document) -> bool {
+    doc.pages.iter().any(|p| p.background.is_some()) || doc.masters.iter().any(|m| m.background.is_some())
 }
 
 /// Whether any run of the document has tracking, scaling, kerning or a pair-kerning threshold
@@ -363,9 +373,17 @@ pub fn write_kern_with_id(doc: &Document, document_id: &str) -> Result<Vec<u8>> 
     if char_spacing {
         features.push(FEATURE_CHAR_SPACING.to_owned());
     }
+    // Page backgrounds: 1.11, optional feature `page-background`; an older reader shows the page
+    // without a background.
+    let page_background = uses_page_background(doc);
+    if page_background {
+        features.push(FEATURE_PAGE_BACKGROUND.to_owned());
+    }
     let manifest = serde_json::to_vec(&ManifestOut {
         format: "KERN",
-        format_version: if char_spacing {
+        format_version: if page_background {
+            FORMAT_VERSION_PAGE_BACKGROUND
+        } else if char_spacing {
             FORMAT_VERSION_CHAR_SPACING
         } else if drop_cap {
             FORMAT_VERSION_DROP_CAP

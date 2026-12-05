@@ -328,6 +328,9 @@ pub fn paint_thumb(
         editing_cell: None,
         stories: &doc.stories,
     };
+    if let Some(bg) = doc.shown_background(index) {
+        view.draw_background(ui.ctx(), bg, (page.width_emu, page.height_emu));
+    }
     view.draw_master(ui.ctx(), doc.master_shapes(index), &number);
     for s in &page.shapes {
         view.draw_shape_numbered(ui.ctx(), s, &number);

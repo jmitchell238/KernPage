@@ -414,6 +414,12 @@ pub enum Command {
         pages: Vec<usize>,
         master: Option<usize>,
     },
+    /// Page Design > Background: set (`Some`), change or remove (`None`) the background of the
+    /// page `page`, or of a master page when `page` is a [`master_surface`] index (spec 4Y).
+    SetPageBackground {
+        page: usize,
+        background: Option<PageBackground>,
+    },
     /// Make sure the document has a master: a document made in the editor has none until
     /// the Master Page view is first opened. Gives master A to every page without one.
     EnsureMaster,
@@ -649,6 +655,7 @@ impl Command {
             Command::DeleteMaster { .. } => "Delete Master Page",
             Command::SetTwoPageMaster { .. } => "Two-Page Master",
             Command::ApplyMaster { .. } => "Apply Master Page",
+            Command::SetPageBackground { .. } => "Page Background",
             Command::EnsureMaster => "Master Page",
             Command::ApplyStyle { .. } => "Apply Style",
             Command::AddStyle { .. } | Command::AddStyleFromSelection { .. } => "New Style",
@@ -859,6 +866,12 @@ enum Patch {
         from: Vec<(Option<usize>, bool)>,
         to: Vec<(Option<usize>, bool)>,
     },
+    /// The background of a page or master (a surface index) before and after.
+    SetBackground {
+        surface: usize,
+        from: Option<PageBackground>,
+        to: Option<PageBackground>,
+    },
     /// The whole style list before and after.
     SetStyles {
         from: Vec<Style>,
@@ -912,6 +925,7 @@ impl Patch {
             Patch::SetSections { from, to } => Patch::SetSections { from: to, to: from },
             Patch::SetMasters { from, to } => Patch::SetMasters { from: to, to: from },
             Patch::SetPageMasters { from, to } => Patch::SetPageMasters { from: to, to: from },
+            Patch::SetBackground { surface, from, to } => Patch::SetBackground { surface, from: to, to: from },
             Patch::SetStyles { from, to } => Patch::SetStyles { from: to, to: from },
             Patch::SetDataSource { from, to } => Patch::SetDataSource { from: to, to: from },
             Patch::SetTableRepeats { from, to } => Patch::SetTableRepeats { from: to, to: from },
@@ -945,6 +959,9 @@ impl Patch {
                 }
             }
             Patch::SetMasters { to, .. } => doc.masters = to.clone(),
+            Patch::SetBackground { surface, to, .. } => {
+                doc.set_background_of(*surface, to.clone());
+            }
             Patch::SetStyles { to, .. } => doc.styles = to.clone(),
             Patch::SetDataSource { to, .. } => doc.data_source = to.clone(),
             Patch::SetTableRepeats { to, .. } => doc.table_repeats = to.clone(),
@@ -2227,6 +2244,8 @@ impl Editor {
                         duplicate_of: None,
                         master,
                         ignore_master,
+                        // A blank page: no background of its own (the master's shows).
+                        background: None,
                         ..src.clone()
                     },
                 });
@@ -2585,6 +2604,15 @@ impl Editor {
                 to.embed_rows = embed;
                 patches.push(Patch::SetDataSource { from: Some(from), to: Some(to) });
             }
+            Command::SetPageBackground { page, background } => {
+                if self.doc.surface(page).is_none() {
+                    return Err(CommandError::NoSuchPage(page));
+                }
+                let from = self.doc.background_of(page).cloned();
+                if from != background {
+                    patches.push(Patch::SetBackground { surface: page, from, to: background });
+                }
+            }
             Command::EnsureMaster => {
                 if self.doc.masters.is_empty() {
                     let mut masters = Vec::new();
@@ -2766,6 +2794,7 @@ impl Editor {
                     | Patch::RemoveStory { .. }
                     | Patch::SetSections { .. }
                     | Patch::SetMasters { .. }
+                    | Patch::SetBackground { .. }
                     | Patch::SetStyles { .. }
                     | Patch::SetDataSource { .. }
                     | Patch::SetTableRepeats { .. }

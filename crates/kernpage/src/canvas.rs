@@ -820,6 +820,21 @@ impl App {
             } else {
                 painter.with_clip_rect(page_rect)
             };
+            // The page's background (or its master's) lies under the guides and every shape.
+            if let Some(bg) = doc.shown_background(self.page) {
+                let mut bg_view = PageView {
+                    painter: &content_painter,
+                    fonts: &self.fonts,
+                    pics: &mut self.pics,
+                    origin,
+                    zoom,
+                    boundaries: false,
+                    shapes: &[],
+                    editing_cell: None,
+                    stories: &[],
+                };
+                bg_view.draw_background(ui.ctx(), bg, (pg.width_emu, pg.height_emu));
+            }
             if show.guides {
                 let px = |v: i64| emu_to_px(v, zoom) as f32;
                 let g = egui::Rect::from_min_max(
