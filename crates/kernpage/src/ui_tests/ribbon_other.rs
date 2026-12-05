@@ -216,16 +216,18 @@ fn page_design_greyed_controls_are_disabled_and_do_nothing() {
 }
 
 #[test]
-fn the_page_background_group_holds_greyed_fonts_images_backgrounds_and_master_pages() {
+fn the_page_background_group_holds_greyed_fonts_and_images_a_live_background_and_master_pages() {
     let mut ui = ui_with_shapes();
     ui.click_tab("Page Design");
     open_page_background(&mut ui);
-    for n in ["Fonts", "Apply Image", "Background"] {
+    for n in ["Fonts", "Apply Image"] {
         assert!(ui.has_ribbon(n), "{n}");
         assert!(!on(&ui, n), "{n} is greyed");
     }
+    // The Background drop-down is live (spec 4Y; see page_background.rs).
+    assert!(ui.has_ribbon("Background") && on(&ui, "Background"));
     let rev = ui.revision();
-    for n in ["Fonts", "Apply Image", "Background"] {
+    for n in ["Fonts", "Apply Image"] {
         let p = ui.ribbon(n).rect.center();
         ui.click_at(p);
     }

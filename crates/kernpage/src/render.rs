@@ -110,15 +110,66 @@ pub struct PictureCache {
     map: HashMap<usize, Option<TextureHandle>>,
     /// Metafile clip art, converted once per picture (zoom-independent).
     metas: HashMap<usize, Option<Arc<MetaPic>>>,
+    /// Pictures that repeat (a tiled page background).
+    repeating: HashMap<usize, Option<TextureHandle>>,
+    /// Pattern bitmaps of a page background with their fore and back colours, and their size.
+    patterns: HashMap<(usize, [u8; 6]), Option<(TextureHandle, (usize, usize))>>,
 }
 
 impl PictureCache {
     pub fn clear(&mut self) {
         self.map.clear();
         self.metas.clear();
+        self.repeating.clear();
+        self.patterns.clear();
     }
 
-    fn get_meta(&mut self, ctx: &Context, data: &Arc<Vec<u8>>) -> Option<Arc<MetaPic>> {
+    /// The picture as a texture that repeats when drawn over more than its own size.
+    pub(crate) fn get_repeat(&mut self, ctx: &Context, data: &Arc<Vec<u8>>) -> Option<TextureHandle> {
+        let key = Arc::as_ptr(data) as usize;
+        self.repeating
+            .entry(key)
+            .or_insert_with(|| {
+                let img = decode_picture(data)?;
+                let img = if img.width().max(img.height()) > MAX_TEXTURE_EDGE {
+                    img.thumbnail(MAX_TEXTURE_EDGE, MAX_TEXTURE_EDGE)
+                } else {
+                    img
+                };
+                let rgba = img.to_rgba8();
+                let size = [rgba.width() as usize, rgba.height() as usize];
+                let ci = egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
+                Some(ctx.load_texture(format!("tile{key}"), ci, egui::TextureOptions::LINEAR_REPEAT))
+            })
+            .clone()
+    }
+
+    /// A one-bit pattern bitmap drawn with `fore` (0 bits) and `back` (1 bits), as a texture that
+    /// repeats, and its size in pixels. `None` when the bitmap cannot be read.
+    pub(crate) fn pattern(
+        &mut self,
+        ctx: &Context,
+        data: &Arc<Vec<u8>>,
+        fore: Color32,
+        back: Color32,
+    ) -> Option<(TextureHandle, (usize, usize))> {
+        let key = (
+            Arc::as_ptr(data) as usize,
+            [fore.r(), fore.g(), fore.b(), back.r(), back.g(), back.b()],
+        );
+        self.patterns
+            .entry(key)
+            .or_insert_with(|| {
+                let (w, h, mask) = pub_format::background::pattern_mask(data)?;
+                let pixels = mask.iter().map(|&f| if f { fore } else { back }).collect();
+                let ci = egui::ColorImage { size: [w, h], source_size: Vec2::new(w as f32, h as f32), pixels };
+                let name = format!("pattern{}-{:?}", key.0, key.1);
+                Some((ctx.load_texture(name, ci, egui::TextureOptions::NEAREST_REPEAT), (w, h)))
+            })
+            .clone()
+    }
+
+    pub(crate) fn get_meta(&mut self, ctx: &Context, data: &Arc<Vec<u8>>) -> Option<Arc<MetaPic>> {
         let key = Arc::as_ptr(data) as usize;
         self.metas
             .entry(key)
@@ -129,7 +180,7 @@ impl PictureCache {
             .clone()
     }
 
-    fn get(&mut self, ctx: &Context, data: &Arc<Vec<u8>>) -> Option<TextureHandle> {
+    pub(crate) fn get(&mut self, ctx: &Context, data: &Arc<Vec<u8>>) -> Option<TextureHandle> {
         let key = Arc::as_ptr(data) as usize;
         self.map
             .entry(key)

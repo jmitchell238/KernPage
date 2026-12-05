@@ -119,7 +119,8 @@ pub fn add_page(input: &[u8], index_after: Option<usize>) -> Result<Vec<u8>> {
     let mut have_6 = false;
     for (id, h, p, e) in items_of(&cts.blocks, toff)? {
         match id {
-            1 | 2 | 8 => {}
+            // 10 is the background (spec 4Y): the new page has none of its own.
+            1 | 2 | 8 | 10 => {}
             6 => {
                 if e - p != 8 {
                     return fail("page item 6 is not 8 bytes");
@@ -271,8 +272,9 @@ pub(crate) fn picture_indexes(r: &Rec, out: &mut Vec<u32>) {
         if let Body::Atom(d) = &r.body {
             for i in 0..usize::from(r.vi >> 4) {
                 let at = 6 * i;
+                // 0x0104 is a picture's blip, 0x0186 the picture of a fill (a page background).
                 if d.len() >= at + 6
-                    && u16::from_le_bytes([d[at], d[at + 1]]) & 0x3FFF == 0x0104
+                    && matches!(u16::from_le_bytes([d[at], d[at + 1]]) & 0x3FFF, 0x0104 | 0x0186)
                 {
                     out.push(u32::from_le_bytes([d[at + 2], d[at + 3], d[at + 4], d[at + 5]]));
                 }

@@ -152,6 +152,25 @@ Made by `tools/make_spacing_samples.ps1` (COM only): a copy of `blank.pub` got o
 | `spacing-part-track-150.pub` | Tracking 150 on "spacing" only |
 | `spacing-all.pub` | Tracking 120, Scaling 90, Kerning 1.5 |
 
+## Page background samples (`samples/gen/bg-*.pub`, Publisher 2021, 2026-12-05)
+Made by `tools/make_background_samples.ps1` (COM only): a copy of `blank.pub` got a page or master page background through `Page.Background` / `MasterPages(1).Background` (`Create()`, `Delete()`, `Fill.ForeColor`, `Fill.BackColor`, `Fill.Transparency`, `Fill.TwoColorGradient`, `Fill.Patterned`, `Fill.UserPicture`, `Fill.UserTextured`), then `Save()`; each was reopened and the fill read back (see spec section 4Y). The picture and texture are an original 4 x 4 pixel PNG drawn by the script (red, green, blue and white quarters). Paths are scrubbed. Not listed in `manifest.json`.
+
+| File | What it holds |
+|---|---|
+| `bg-none.pub` | no background (the base of the writer tests) |
+| `bg-solid-red.pub`, `bg-solid-blue.pub` | solid, RGB(255, 0, 0) and RGB(32, 112, 192) |
+| `bg-solid-scheme.pub` | solid, `SchemeColor` 2 (accent 1) |
+| `bg-solid-transp.pub` | solid green, `Transparency` 0.5 |
+| `bg-gradient-horiz.pub` | two-colour gradient, style 1 (horizontal), variant 1, red to blue |
+| `bg-gradient-vert.pub` | two-colour gradient, style 2 (vertical), variant 1, yellow to magenta |
+| `bg-pattern.pub` | pattern 1 (5 %), black on white |
+| `bg-picture.pub`, `bg-texture.pub` | the PNG, stretched and tiled |
+| `bg-master-solid.pub` | master page background (light yellow), page 1 has none |
+| `bg-two-pages.pub` | page 1 red, page 2 blue |
+| `bg-master-and-page.pub` | master light yellow, page 1 red, page 2 none |
+| `bg-removed.pub` | red, then `Delete()`, then saved |
+| `bg-control-rect.pub` | not a background: an ordinary page-sized red rectangle, for comparison |
+
 ## KernPage fixtures (`samples/kern/`)
 Only the tests of the `.pub` reader and writer open `.pub` files. Every other test (UI, export,
 rendering) uses these `.kern` documents, converted from the samples above with the same code the

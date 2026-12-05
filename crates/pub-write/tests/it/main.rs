@@ -28,3 +28,4 @@ mod wrapcols;
 mod margins;
 mod dropcap;
 mod valign;
+mod background;

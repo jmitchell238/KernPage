@@ -337,6 +337,7 @@ fn justify_spreads_words_but_not_the_last_line() {
             object_number: 1,
             master: None,
             ignore_master: false,
+            background: None,
             shapes: vec![Shape {
                 object_number: 2,
                 kind: 1,
@@ -681,6 +682,7 @@ fn wmf_picture_is_drawn_as_vector_paths() {
             object_number: 1,
             master: None,
             ignore_master: false,
+            background: None,
             shapes: vec![shape],
         }],
         text: String::new(),
@@ -976,4 +978,96 @@ fn drop_cap_raised_span_and_size() {
     let five = shown(&render_gen("dropcap-5lines").1);
     let indented = five[1..].iter().take_while(|l| l.0 > left + 1.0).count();
     assert_eq!(indented, 5);
+}
+
+/// The `r g b rg` fills of a PDF in order of appearance.
+fn fills(pdf: &[u8]) -> Vec<[f32; 3]> {
+    let text = String::from_utf8_lossy(pdf);
+    text.lines()
+        .filter_map(|l| {
+            let v: Vec<&str> = l.split_whitespace().collect();
+            (v.len() == 4 && v[3] == "rg").then(|| [v[0], v[1], v[2]].map(|x| x.parse::<f32>().unwrap()))
+        })
+        .collect()
+}
+
+fn near(a: [f32; 3], b: [f32; 3]) -> bool {
+    a.iter().zip(b).all(|(x, y)| (x - y).abs() < 0.01)
+}
+
+#[kernpage_samples::test]
+fn a_solid_background_fills_the_page_under_everything() {
+    let (_, pdf) = render_gen("bg-solid-red");
+    assert_eq!(fills(&pdf)[0], [1.0, 0.0, 0.0]);
+    assert!(count(&pdf, b"0 0 612 792 re") >= 2, "the clip and the fill cover the page");
+    let (_, none) = render_gen("bg-none");
+    assert!(fills(&none).is_empty());
+    // A transparent colour is blended with white paper.
+    let (_, t) = render_gen("bg-solid-transp");
+    assert!(near(fills(&t)[0], [0.502, 1.0, 0.502]), "{:?}", fills(&t));
+    // A scheme colour is resolved through the file's scheme.
+    let (doc, s) = render_gen("bg-solid-scheme");
+    let want = doc.color_scheme.as_ref().unwrap().colors[1].map(|v| f32::from(v) / 255.0);
+    assert!(near(fills(&s)[0], want), "{:?} {want:?}", fills(&s)[0]);
+}
+
+#[kernpage_samples::test]
+fn a_gradient_background_runs_from_the_fore_to_the_back_colour() {
+    let (_, h) = render_gen("bg-gradient-horiz");
+    let f = fills(&h);
+    assert!(f.len() >= 90, "{}", f.len());
+    assert!(near(f[0], [1.0, 0.0, 0.0]) || f[0][0] > 0.98, "{:?}", f[0]);
+    let last = f.last().unwrap();
+    assert!(last[2] > 0.98 && last[0] < 0.02, "{last:?}");
+    // Angle 0 runs down the page: the first band is at the top (high y in PDF).
+    let text = String::from_utf8_lossy(&h);
+    assert!(text.contains(" m\n"), "bands are paths");
+    let (_, v) = render_gen("bg-gradient-vert");
+    let f = fills(&v);
+    assert!(f[0][0] > 0.98 && f[0][1] > 0.98 && f[0][2] < 0.05, "yellow first: {:?}", f[0]);
+}
+
+#[kernpage_samples::test]
+fn a_gradient_band_order_follows_the_angle() {
+    // Band corners: the first band's path starts far above the page for angle 0 (fore on top) and far to
+    // the left for -90.
+    let first_move = |pdf: &[u8]| -> (f32, f32) {
+        let text = String::from_utf8_lossy(pdf);
+        let line = text.lines().find(|l| l.ends_with(" m") && l.split_whitespace().count() == 3).unwrap();
+        let v: Vec<f32> = line.split_whitespace().take(2).map(|x| x.parse().unwrap()).collect();
+        (v[0], v[1])
+    };
+    let (_, h) = render_gen("bg-gradient-horiz");
+    let (_, v) = render_gen("bg-gradient-vert");
+    let (hx, hy) = first_move(&h);
+    let (vx, vy) = first_move(&v);
+    // Horizontal bands: the first band edge lies above the page; vertical bands: left of it.
+    assert!(hy > 792.0, "{hx} {hy}");
+    assert!(vx < 0.0, "{vx} {vy}");
+}
+
+#[kernpage_samples::test]
+fn picture_texture_and_pattern_backgrounds_are_drawn() {
+    let (_, pic) = render_gen("bg-picture");
+    assert!(count(&pic, b"/Subtype /Image") >= 1);
+    assert_eq!(count(&pic, b" Do\n"), 1, "one stretched copy");
+    let (_, tex) = render_gen("bg-texture");
+    assert!(count(&tex, b" Do\n") > 1, "tiled: {}", count(&tex, b" Do\n"));
+    // The tile count is capped.
+    assert!(count(&tex, b" Do\n") <= 2600, "{}", count(&tex, b" Do\n"));
+    let (_, pat) = render_gen("bg-pattern");
+    // Two of 64 pixels are fore (black): the page is drawn light grey.
+    assert!(near(fills(&pat)[0], [0.969, 0.969, 0.969]), "{:?}", fills(&pat)[0]);
+}
+
+#[kernpage_samples::test]
+fn a_page_without_its_own_background_shows_its_masters() {
+    let (doc, pdf) = render_gen("bg-master-and-page");
+    assert_eq!(doc.pages.len(), 2);
+    let f = fills(&pdf);
+    // Page 1: its own red. Page 2: the master's light yellow.
+    assert_eq!(f[0], [1.0, 0.0, 0.0]);
+    assert!(near(f[1], [1.0, 1.0, 0.502]), "{f:?}");
+    let (_, only_master) = render_gen("bg-master-solid");
+    assert!(near(fills(&only_master)[0], [1.0, 1.0, 0.502]));
 }
