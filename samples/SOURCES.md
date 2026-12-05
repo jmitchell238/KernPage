@@ -124,6 +124,20 @@ Made by `tools/make_valign_samples.ps1` (COM only): a copy of `blank.pub` got on
 | `table-valign-default.pub` | 1 x 1 table, untouched cell |
 | `table-valign-bottom.pub` | 1 x 1 table, cell set to bottom (table cells are not read or written yet) |
 
+## Drop cap samples (`samples/gen/dropcap-*.pub`, Publisher 2021, 2026-12-04)
+Made by `tools/make_dropcap_samples.ps1` (COM only): a copy of `blank.pub` got one 4 x 2 in text box holding one paragraph of about 290 characters, `Paragraphs(1).DropCap` properties `Size`, `Span`, `LinesUp`, `FontName`, `FontBold`, `FontItalic`, `FontColor.RGB` (or `Clear()`) set, then `Save()`; each was reopened and the values read back (see spec section 4W). Not listed in `manifest.json`.
+
+| File | Content |
+|---|---|
+| `dropcap-none.pub` | the paragraph, no drop cap |
+| `dropcap-3lines.pub` | Size 3 |
+| `dropcap-5lines.pub` | Size 5 |
+| `dropcap-span3.pub` | Size 3, Span 3 (three letters) |
+| `dropcap-raised.pub` | Size 3, LinesUp 2 |
+| `dropcap-font.pub` | Size 3, Georgia, bold, italic |
+| `dropcap-color.pub` | Size 3, colour RGB(192, 0, 0) |
+| `dropcap-cleared.pub` | Size 3, then `Clear()` (leaves the font and colour items behind; no drop cap) |
+
 ## KernPage fixtures (`samples/kern/`)
 Only the tests of the `.pub` reader and writer open `.pub` files. Every other test (UI, export,
 rendering) uses these `.kern` documents, converted from the samples above with the same code the

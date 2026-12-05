@@ -39,6 +39,7 @@ fn para(text: &str, font: &str, size: f32, bold: bool, italic: bool, align: Alig
         list: None,
         indents: Default::default(),
         tabs: Vec::new(),
+        drop_cap: None,
         style: Default::default(),
     }
 }
@@ -51,6 +52,7 @@ fn heading(text: &str) -> Paragraph {
         list: None,
         indents: Default::default(),
         tabs: Vec::new(),
+        drop_cap: None,
         style: Default::default(),
     }
 }
@@ -80,6 +82,7 @@ pub fn church_bulletin() -> Document {
                 list: None,
                 indents: Default::default(),
                 tabs: Vec::new(),
+                drop_cap: None,
                 style: Default::default(),
             },
             para(

@@ -694,6 +694,8 @@ pub struct ListSpan {
     pub indents: pub_format::ParaIndents,
     /// The paragraph's tab stops (item 0x232); empty removes any it had.
     pub tabs: Vec<pub_format::TabStop>,
+    /// The paragraph's drop cap (spec 4W); `None` removes one it had.
+    pub drop_cap: Option<pub_format::DropCap>,
 }
 
 impl ListSpan {
@@ -709,6 +711,7 @@ impl ListSpan {
             list,
             indents,
             tabs: Vec::new(),
+            drop_cap: None,
         }
     }
 }

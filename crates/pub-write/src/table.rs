@@ -778,6 +778,7 @@ fn blank_like(src: &[pub_format::Paragraph]) -> Vec<pub_format::Paragraph> {
         list: None,
         indents: Default::default(),
         tabs: Vec::new(),
+        drop_cap: None,
         style: p.style,
         continued: false,
     }]
@@ -959,6 +960,7 @@ fn restore_format(bytes: Vec<u8>, object: u32, l: &Layout) -> Result<Vec<u8>> {
                 list: sp.list.clone(),
                 indents: sp.indents,
                 tabs: sp.tabs.clone(),
+                drop_cap: None,
             });
             paras.push(ParaSpan {
                 start: pos,

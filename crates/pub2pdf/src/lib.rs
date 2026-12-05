@@ -1381,6 +1381,9 @@ fn draw_lines(
         if let Some(l) = &line.label {
             show(c, &l.text, &l.style, x_left + l.rel_x, baseline, res);
         }
+        if let Some((l, down)) = &line.cap {
+            show(c, &l.text, &l.style, x_left + l.rel_x, baseline - down, res);
+        }
         if glyphs.iter().any(|g| g.ch == '\t') {
             draw_tabbed(c, line, glyphs, x_left, baseline, res);
         } else {
@@ -1579,10 +1582,14 @@ struct Line {
     label: Option<LineLabel>,
     /// The paragraph's tab stops (points from the column's left edge).
     tabs: Vec<pub_format::TabStop>,
+    /// The drop cap (spec 4W) of the paragraph, on its first line: the cap and how far its
+    /// baseline lies below this line's baseline.
+    cap: Option<(LineLabel, f32)>,
 }
 
 /// A list label (spec 4R): its text and style, and its x position relative to the start
 /// of the line's text (negative when it hangs to the left of the text).
+#[derive(Clone)]
 struct LineLabel {
     text: String,
     style: Style,
@@ -1797,8 +1804,27 @@ fn layout(
         let skip = if pi == start.0 { start.1 } else { 0 };
         let mut offset = skip.min(glyphs.len());
         let mut geom = ParaGeom::of(para, labels[pi].as_deref(), mark, res);
+        // A drop cap (spec 4W) is drawn for a plain paragraph from its start; not in text wrapped
+        // around objects, lists or paragraphs with indents.
+        let cap_plan = if skip == 0
+            && wrap_ctx.is_none_or(|w| w.obstacles.is_empty())
+            && para.list.is_none()
+            && para.indents == pub_format::ParaIndents::default()
+        {
+            para.drop_cap
+                .clone()
+                .map(pub_format::DropCap::clamped)
+                .and_then(|dc| plan_drop_cap(&dc, para, &glyphs, res))
+        } else {
+            None
+        };
         let rows: Vec<Row> = match wrap_ctx.filter(|w| !w.obstacles.is_empty()) {
             Some(w) => wrap_rows(&glyphs[offset..], para, mark, skip, ypos, w, &geom, res).0,
+            None if cap_plan.is_some() => {
+                let plan = cap_plan.as_ref().expect("checked");
+                offset = plan.letters;
+                plan.rows(&glyphs[plan.letters..], max_width, res)
+            }
             None => {
                 let (w_first, w_rest) = geom.widths(max_width);
                 let w_first = if skip == 0 { w_first } else { w_rest };
@@ -1820,7 +1846,8 @@ fn layout(
         };
         let n = rows.len();
         for (i, row) in rows.into_iter().enumerate() {
-            let begin = (pi, offset);
+            // The cap's letters belong to the first line.
+            let begin = if i == 0 && cap_plan.is_some() { (pi, 0) } else { (pi, offset) };
             offset += row.glyphs.len();
             let mut line = Line {
                 glyphs: row.glyphs,
@@ -1844,8 +1871,20 @@ fn layout(
                 // The label belongs to the paragraph's first line (first piece of its row).
                 label: if i == 0 && skip == 0 { geom.label.take() } else { None },
                 tabs: para.tabs.clone(),
+                cap: None,
             };
             line.set_vertical(&para.spacing, res);
+            if let (Some(plan), 0) = (&cap_plan, i) {
+                line.cap = Some((plan.label.clone(), (plan.indented - 1) as f32 * line.pitch));
+                line.before += plan.raised as f32 * line.pitch;
+            }
+            if let (Some(plan), true) = (&cap_plan, line.last) {
+                // A paragraph shorter than its cap keeps room for the whole cap.
+                let have = i + 1;
+                if have < plan.indented {
+                    line.after += (plan.indented - have) as f32 * line.pitch;
+                }
+            }
             if line.cont {
                 // Same row as the previous piece: no extra room, no new space.
                 line.before = 0.0;
@@ -1886,6 +1925,85 @@ fn layout(
         i = j;
     }
     (out, next)
+}
+
+/// Where a drop cap goes (spec 4W): its letters as one label, how many glyphs of the paragraph
+/// it takes, and how the lines beside it are cut.
+struct CapPlan {
+    /// Glyphs of the paragraph the cap replaces.
+    letters: usize,
+    label: LineLabel,
+    /// Lines beside the cap (`lines - raised`) and lines the cap rises above the first line.
+    indented: usize,
+    raised: usize,
+    /// Width of the cap and the gap after it.
+    taken: f32,
+}
+
+impl CapPlan {
+    /// The rows of the body text (the paragraph without the cap letters): the first
+    /// `indented` rows are narrower and start after the cap, the others use the column.
+    fn rows(&self, body: &[Glyph], max_width: f32, res: &mut Resources) -> Vec<Row> {
+        let narrow = (max_width - self.taken).max(1.0);
+        let mut rows: Vec<Row> = Vec::new();
+        let mut used = 0;
+        for glyphs in wrap_indented(body, narrow, narrow, res).into_iter().take(self.indented) {
+            used += glyphs.len();
+            rows.push(Row { glyphs, x_off: self.taken, width: narrow, cont: false, lead: 0.0 });
+        }
+        if used < body.len() {
+            for glyphs in wrap_indented(&body[used..], max_width, max_width, res) {
+                rows.push(Row { glyphs, x_off: 0.0, width: max_width, cont: false, lead: 0.0 });
+            }
+        }
+        rows
+    }
+}
+
+/// Distance between a drop cap and the text beside it, points (0.1 in).
+const DROP_CAP_GAP_PT: f32 = 7.2;
+/// Height of a capital as a fraction of the font size (an average over common fonts).
+const CAP_HEIGHT_EM: f32 = 0.72;
+
+/// The plan for the drop cap `dc` of `para` whose glyphs are `glyphs`; `None` when there is
+/// nothing to draw large. The cap's height is the distance from the top of the first line's
+/// capitals to the baseline of line `lines - raised`.
+fn plan_drop_cap(
+    dc: &pub_format::DropCap,
+    para: &Paragraph,
+    glyphs: &[Glyph],
+    res: &mut Resources,
+) -> Option<CapPlan> {
+    let letters = (dc.letters as usize).min(glyphs.len());
+    if letters == 0 {
+        return None;
+    }
+    let first = glyphs[0].style;
+    let body_style = glyphs.get(letters).map_or(first, |g| g.style);
+    let body = tallest(&glyphs[letters..], body_style);
+    let (pitch, _) = pitch_ascent(&body, &para.spacing, res);
+    let run = para.runs.first()?;
+    let font = dc.font.clone().unwrap_or_else(|| run.font.clone());
+    let (bold, italic) = (dc.bold || first.bold, dc.italic || first.italic);
+    let style = Style {
+        font: res.resolve_font(&font, bold, italic),
+        bold,
+        italic,
+        size: (dc.lines - 1) as f32 * pitch / CAP_HEIGHT_EM + body.size,
+        raise: 0.0,
+        underline: false,
+        color: dc.color.map_or(first.color, |c| color_rgb(c, res.scheme.as_ref())),
+    };
+    let text: String = glyphs[..letters].iter().map(|g| g.ch).filter(|c| *c != '\t').collect();
+    let width: f32 = text.chars().map(|ch| res.char_width(ch, &style)).sum();
+    let taken = width + DROP_CAP_GAP_PT;
+    Some(CapPlan {
+        letters,
+        label: LineLabel { text, style, rel_x: -taken },
+        indented: dc.indented_lines() as usize,
+        raised: dc.raised as usize,
+        taken,
+    })
 }
 
 /// Word-wrap a paragraph whose first line is `first_width` wide and the others `max_width`

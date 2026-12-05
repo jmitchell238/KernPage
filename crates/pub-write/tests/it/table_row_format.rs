@@ -106,6 +106,7 @@ fn formatted() -> Vec<u8> {
             list: None,
             indents: ParaIndents { left_pt: 20.0, first_line_pt: 10.0, right_pt: 0.0 },
             tabs: Vec::new(),
+            drop_cap: None,
         },
     ];
     let out = set_story_lists(&out, st, &lists).unwrap();

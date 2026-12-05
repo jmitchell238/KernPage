@@ -82,6 +82,7 @@ pub fn empty_cell_like(src: &TableCell) -> TableCell {
             list: None,
             indents: ParaIndents::default(),
             tabs: Vec::new(),
+            drop_cap: None,
             style: p.style,
         }],
         margins_emu: src.margins_emu,

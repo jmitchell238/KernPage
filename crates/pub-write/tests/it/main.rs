@@ -25,4 +25,5 @@ mod text;
 mod textbox;
 mod wrapcols;
 mod margins;
+mod dropcap;
 mod valign;

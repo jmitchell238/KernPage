@@ -2,12 +2,12 @@
 
 use crate::items::{self, Item, Value};
 use crate::quill;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// Flag byte value meaning "colour-scheme entry" (spec 4D).
 const FLAG_SCHEME: u8 = 0x08;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Color {
     /// A literal colour.
     Rgb(u8, u8, u8),

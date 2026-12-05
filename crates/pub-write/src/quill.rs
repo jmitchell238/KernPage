@@ -1258,6 +1258,23 @@ const ITEM_LEFT: u16 = 0x20D;
 const ITEM_FIRST: u16 = 0x20C;
 const ITEM_RIGHT: u16 = 0x20E;
 const DEFAULT_LIST_INDENT_EMU: u64 = 228_600;
+// Drop cap items (spec 4W).
+const DC_LINES: u16 = 0x208;
+const DC_RAISED: u16 = 0x22C;
+const DC_LETTERS: u16 = 0x22D;
+const DC_FONT: u16 = 0x253;
+const DC_BOLD: u16 = 0x254;
+const DC_ITALIC: u16 = 0x255;
+const DC_COLOR: u16 = 0x256;
+const DC_ALL: [u16; 7] = [DC_LINES, DC_RAISED, DC_LETTERS, DC_FONT, DC_BOLD, DC_ITALIC, DC_COLOR];
+
+/// A 2-byte item (class 3 for the font index, class 2 for the line counts).
+fn u16_item(id: u16, v: u16) -> Vec<u8> {
+    let class_byte = if id == DC_FONT { 0x18 } else { 0x10 };
+    let mut b = ih(id, class_byte).to_vec();
+    b.extend_from_slice(&v.to_le_bytes());
+    b
+}
 /// Separator index 2 (`1.`) as stored: what a cleared bullet leaves behind.
 const SEP_DOT_STORED: u64 = 2 << 16;
 
@@ -1312,6 +1329,12 @@ pub(crate) fn set_story_lists_based(
     let mut font_bytes = data(q, font_chunk)?.to_vec();
     let mut names = font_names(&font_bytes)?;
     let mut font_changed = false;
+    let pl_chunk = find(&dir, b"PL  ", 0);
+    let mut pl_bytes = match pl_chunk {
+        Some(c) => data(q, c)?.to_vec(),
+        None => Vec::new(),
+    };
+    let mut pl_changed = false;
     let abs = |off: usize| s + 2 * off;
     let mut cuts: Vec<usize> = Vec::new();
     for p in spans {
@@ -1452,6 +1475,73 @@ pub(crate) fn set_story_lists_based(
         if let Some(bytes) = pub_format::tabs::encode_tabs(&span.tabs) {
             put_item(&mut items, pub_format::tabs::PROP_TABS, bytes);
         }
+        // Drop cap (spec 4W). Without one, the items are removed only when the paragraph has a
+        // real drop cap, so Publisher's leftovers on other paragraphs stay as they are.
+        let has_cap = item_int(&items, DC_LINES).is_some_and(|v| v >= 1);
+        if span.drop_cap.is_some() || has_cap {
+            for id in DC_ALL {
+                drop_item(&mut items, id);
+            }
+        }
+        if let Some(dc) = &span.drop_cap {
+            put_item(&mut items, DC_LINES, u16_item(DC_LINES, dc.lines as u16));
+            if dc.raised != 0 {
+                put_item(&mut items, DC_RAISED, u16_item(DC_RAISED, dc.raised as u16));
+            }
+            if dc.letters != 1 {
+                put_item(&mut items, DC_LETTERS, u16_item(DC_LETTERS, dc.letters as u16));
+            }
+            let font_ix = match dc.font.as_deref().filter(|f| !f.is_empty()) {
+                None => 0,
+                Some(name) => match names.iter().position(|n| n.eq_ignore_ascii_case(name)) {
+                    Some(i) => i,
+                    None => {
+                        font_bytes = font_table_with(&font_bytes, name)?;
+                        names.push(name.to_owned());
+                        font_changed = true;
+                        names.len() - 1
+                    }
+                },
+            };
+            put_item(&mut items, DC_FONT, u16_item(DC_FONT, font_ix as u16));
+            if dc.bold {
+                put_item(&mut items, DC_BOLD, ih(DC_BOLD, 0x08).to_vec());
+            }
+            if dc.italic {
+                put_item(&mut items, DC_ITALIC, ih(DC_ITALIC, 0x08).to_vec());
+            }
+            let color_ix = match dc.color {
+                None => 0,
+                Some(c) => {
+                    let want4 = match c {
+                        pub_format::Color::Rgb(r, g, b) => [r, g, b, 0],
+                        pub_format::Color::Scheme(i) => [i, 0, 0, 8],
+                    };
+                    if want4 == [0, 0, 0, 0] {
+                        0
+                    } else {
+                        if pl_bytes.is_empty() {
+                            return Err(bad("no PL chunk to add a colour to"));
+                        }
+                        let entries = pl_entries(&pl_bytes)?;
+                        match entries.iter().position(|e| *e == Some(want4)) {
+                            Some(i) => i,
+                            None => {
+                                pl_bytes.extend_from_slice(&pl_entry(want4));
+                                let n = u32_at(&pl_bytes, 0)? + 1;
+                                put_u32(&mut pl_bytes, 0, n);
+                                pl_changed = true;
+                                entries.len()
+                            }
+                        }
+                    }
+                }
+            };
+            let mut b = ih(DC_COLOR, 0x88).to_vec();
+            b.extend_from_slice(&[10, 0, 0, 0, 0, 0x22]);
+            b.extend_from_slice(&(color_ix as u32).to_le_bytes());
+            put_item(&mut items, DC_COLOR, b);
+        }
         let out = join_items(&items);
         Ok(if out == rec { rec.to_vec() } else { out })
     })?;
@@ -1463,7 +1553,7 @@ pub(crate) fn set_story_lists_based(
         &cruns,
         &para_runs,
         font_changed.then_some(font_bytes),
-        None,
+        pl_changed.then_some(pl_bytes),
     )
 }
 

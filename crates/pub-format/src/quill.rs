@@ -173,6 +173,8 @@ pub struct Paragraph {
     pub indents: ParaIndents,
     /// Tab stops (item 0x232); empty = the default grid.
     pub tabs: Vec<crate::tabs::TabStop>,
+    /// The drop cap (spec 4W): `Some` exactly when the paragraph has item 0x208.
+    pub drop_cap: Option<crate::dropcap::DropCap>,
     /// The index of the paragraph's named style in [`Quill::styles`]; 0 = Normal.
     pub style: u32,
     /// Never set by the reader. Set by the editor's PDF export for the piece after a line
@@ -429,6 +431,7 @@ pub fn read(data: &[u8]) -> Result<Quill, PubError> {
     let mut spacings = vec![ParaSpacing::default(); text.len()];
     let mut lists = vec![(None, ParaIndents::default()); text.len()];
     let mut tabs_at: Vec<Vec<crate::tabs::TabStop>> = vec![Vec::new(); text.len()];
+    let mut drop_caps: Vec<Option<crate::dropcap::DropCap>> = vec![None; text.len()];
     let mut style_at = vec![0u32; text.len()];
     let mut next_run = text_chunk.offset;
     for c in all(b"FDPP") {
@@ -445,6 +448,9 @@ pub fn read(data: &[u8]) -> Result<Quill, PubError> {
             let tabs = crate::tabs::read_tabs(&record);
             if !tabs.is_empty() {
                 tabs_at[from..to].fill(tabs);
+            }
+            if let Some(dc) = drop_cap_of(&record, &fonts, &palette) {
+                drop_caps[from..to].fill(Some(dc));
             }
         }
     }
@@ -517,6 +523,7 @@ pub fn read(data: &[u8]) -> Result<Quill, PubError> {
             &spacings[start..end],
             &lists[start..end],
             &tabs_at[start..end],
+            &drop_caps[start..end],
             &style_at[start..end],
             &fonts,
             &palette,
@@ -788,6 +795,27 @@ fn inner_int(record: &[Item], id: u16, inner: u16) -> Option<u64> {
     }
 }
 
+/// The drop cap of a paragraph record (spec 4W): exactly when item 0x208 is present with a
+/// value of 1 or more. The font, flags and colour items without it are Publisher's leftovers
+/// from clearing a drop cap and mean nothing.
+fn drop_cap_of(record: &[Item], fonts: &[String], palette: &[Color]) -> Option<crate::dropcap::DropCap> {
+    use crate::dropcap as d;
+    let lines = items::find_int(record, d::PROP_LINES).filter(|&v| v >= 1)? as u32;
+    let flag = |id| items::find(record, id).is_some_and(|it| it.class == 1);
+    let color_index = inner_int(record, d::PROP_COLOR, d::COLOR_INDEX).unwrap_or(0) as usize;
+    Some(d::DropCap {
+        lines,
+        raised: items::find_int(record, d::PROP_RAISED).unwrap_or(0) as u32,
+        letters: items::find_int(record, d::PROP_LETTERS).map_or(1, |v| (v as u32).max(1)),
+        font: items::find_int(record, d::PROP_FONT)
+            .filter(|&i| i != 0)
+            .and_then(|i| fonts.get(i as usize).cloned()),
+        bold: flag(d::PROP_BOLD),
+        italic: flag(d::PROP_ITALIC),
+        color: if color_index == 0 { None } else { palette.get(color_index).copied() },
+    })
+}
+
 /// The character formatting `record` gives to text whose formatting is otherwise `base`: an
 /// item present replaces the base's value, an absent one keeps it.
 fn char_fmt_over(record: &[Item], base: CharFmt) -> CharFmt {
@@ -978,6 +1006,7 @@ fn paragraphs(
     spacings: &[ParaSpacing],
     lists: &[(Option<ListInfo>, ParaIndents)],
     tabs_at: &[Vec<crate::tabs::TabStop>],
+    drop_caps: &[Option<crate::dropcap::DropCap>],
     style_at: &[u32],
     fonts: &[String],
     palette: &[Color],
@@ -1026,6 +1055,7 @@ fn paragraphs(
             list: lists[start].0.clone(),
             indents: lists[start].1,
             tabs: tabs_at[start].clone(),
+            drop_cap: drop_caps[start].clone(),
             style: style_at[start],
             continued: false,
         });

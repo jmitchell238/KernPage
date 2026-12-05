@@ -71,6 +71,7 @@ fn para(runs: Vec<Run>, align: Align) -> Paragraph {
         list: None,
         indents: Default::default(),
         tabs: Vec::new(),
+        drop_cap: None,
         style: Default::default(),
     }
 }

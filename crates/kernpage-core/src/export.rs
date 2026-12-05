@@ -88,6 +88,7 @@ fn paragraphs(p: &Paragraph) -> Vec<pf::Paragraph> {
                 list: p.list.clone(),
                 indents,
                 tabs: p.tabs.clone(),
+                drop_cap: p.drop_cap.clone(),
                 style: p.style,
                 continued: i > 0 && p.list.is_some(),
             }
@@ -111,6 +112,7 @@ pub(crate) fn flow_paragraphs(ps: &[Paragraph]) -> Vec<pf::Paragraph> {
             list: p.list.clone(),
             indents: p.indents,
             tabs: p.tabs.clone(),
+            drop_cap: p.drop_cap.clone(),
             style: p.style,
             continued: false,
         })
@@ -177,6 +179,7 @@ fn shape(s: &Shape, page_w: i64, page_h: i64, layout_only: bool) -> pf::Shape {
                         list: None,
                         indents: Default::default(),
                         tabs: Vec::new(),
+                        drop_cap: None,
                         style: 0,
                         continued: false,
                     })

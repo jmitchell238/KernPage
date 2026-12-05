@@ -2,6 +2,7 @@ mod caps_direction;
 mod convert;
 mod data;
 mod data_verify;
+mod dropcap;
 mod export;
 mod kern_fixtures;
 mod linked_save;
