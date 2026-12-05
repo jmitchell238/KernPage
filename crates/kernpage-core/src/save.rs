@@ -780,7 +780,12 @@ fn format_spans(
 ) -> FormatSpans {
     let mut out = FormatSpans::default();
     let has_list_state =
-        |p: &Paragraph| p.list.is_some() || p.indents != crate::model::ParaIndents::default() || !p.tabs.is_empty();
+        |p: &Paragraph| {
+            p.list.is_some()
+                || p.indents != crate::model::ParaIndents::default()
+                || !p.tabs.is_empty()
+                || p.drop_cap.is_some()
+        };
     let mut pos = 0;
     for (i, (p, &ch)) in paras.iter().zip(changed).enumerate() {
         let runs = crate::text::normalize_runs(&p.runs);
@@ -868,6 +873,7 @@ fn format_spans(
                     list: p.list.clone(),
                     indents: p.indents,
                     tabs: p.tabs.clone(),
+                    drop_cap: p.drop_cap.clone(),
                 });
             }
         }
@@ -3836,6 +3842,7 @@ fn is_plain_para(p: &Paragraph) -> bool {
         && p.list.is_none()
         && p.indents == crate::model::ParaIndents::default()
         && p.tabs.is_empty()
+        && p.drop_cap.is_none()
         && p.runs.iter().all(|r| {
             r.font == d.font
                 && r.size_pt == d.size_pt

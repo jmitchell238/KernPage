@@ -56,6 +56,7 @@ pub(crate) fn paragraph(p: &pf::Paragraph, sch: Option<&pf::ColorScheme>) -> Par
         list: p.list.clone(),
         indents: p.indents,
         tabs: p.tabs.clone(),
+        drop_cap: p.drop_cap.clone(),
         style: p.style,
     }
 }
@@ -95,6 +96,7 @@ fn slice_paragraph(p: &pf::Paragraph, from: usize, to: usize) -> pf::Paragraph {
         list: p.list.clone(),
         indents: p.indents,
         tabs: p.tabs.clone(),
+        drop_cap: p.drop_cap.clone(),
         style: p.style,
         continued: false,
     }

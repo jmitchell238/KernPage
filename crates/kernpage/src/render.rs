@@ -736,6 +736,120 @@ impl PageView<'_> {
         (parts, h)
     }
 
+    /// A paragraph with a drop cap (spec 4W) as galleys placed in a column of width `wrap`
+    /// whose paragraph top is `y`, and the paragraph's height. The first letters are drawn
+    /// large (the cap spans `lines` lines from the top of the first line's capitals to the
+    /// baseline of line `lines - raised`); the first `lines - raised` lines start after the
+    /// cap and a gap of 0.1 in; the rest of the lines use the whole column. `None` (the
+    /// paragraph is drawn plainly) for a list paragraph, one with indents, or no text.
+    fn drop_cap_galleys(
+        &self,
+        painter: &Painter,
+        p: &Paragraph,
+        wrap: f32,
+        y: f32,
+    ) -> Option<(Vec<(Pos2, Arc<egui::Galley>)>, f32)> {
+        let dc = p.drop_cap.clone()?.clamped();
+        if p.list.is_some() || p.indents != kernpage_core::ParaIndents::default() {
+            return None;
+        }
+        let shown = |c: &char| !matches!(c, '\r' | '\n');
+        let total: usize = p.runs.iter().map(|r| r.text.chars().filter(shown).count()).sum();
+        if total == 0 {
+            return None;
+        }
+        let letters = (dc.letters as usize).min(total);
+        let k = pt_to_px(1.0, self.zoom) as f32;
+        let first_run = p.base_run();
+        let cap_text: String = take_chars(p, letters)
+            .runs
+            .iter()
+            .flat_map(|r| r.text.chars())
+            .filter(shown)
+            .collect();
+        let mut rest = skip_chars(p, letters);
+        if rest.runs.is_empty() {
+            rest.runs.push(first_run.with_text(""));
+        }
+        // The line height and baseline of the body text.
+        let (probe, _) = self.layout_p(painter, &rest, wrap, 0.0, 0.0);
+        let line_h = probe.rows.first().map_or(0.0, |r| r.height()).max(1.0);
+        let asc = probe
+            .rows
+            .first()
+            .and_then(|r| r.glyphs.first().map(|g| r.pos.y + g.pos.y))
+            .unwrap_or(0.8 * line_h);
+        let body_px = pt_to_px(f64::from(first_run.size_pt), self.zoom) as f32;
+        let cap_px = (dc.lines - 1) as f32 * line_h / CAP_HEIGHT_EM + body_px;
+        let font = dc.font.as_deref().unwrap_or(first_run.font.as_str());
+        let col = match dc.color {
+            Some(c) => {
+                let [r, g, b] = c.to_rgb(None);
+                color(Rgb(r, g, b))
+            }
+            None => color(first_run.color),
+        };
+        let cap = painter.layout_no_wrap(
+            cap_text,
+            self.fonts
+                .font_id(font, dc.bold || first_run.bold, dc.italic || first_run.italic, cap_px),
+            col,
+        );
+        let gap = DROP_CAP_GAP_PT * k;
+        let (cap_w, in_w) = (cap.size().x + gap, (wrap - cap.size().x - gap).max(1.0));
+        let anchor = |x: f32, w: f32| match p.align {
+            PAlign::Center => x + w / 2.0,
+            PAlign::Right => x + w,
+            _ => x,
+        };
+        let m = dc.indented_lines() as usize;
+        let (full, _) = self.layout_p(painter, &rest, in_w, 0.0, 0.0);
+        let (first, tail) = if full.rows.len() <= m {
+            (full, None)
+        } else {
+            let n: usize = full.rows[..m].iter().map(|r| r.char_count_including_newline().0).sum();
+            let mut head = take_chars(&rest, n);
+            if let Some(r) = head.runs.last_mut() {
+                if r.text.ends_with('\n') {
+                    r.text.pop();
+                }
+            }
+            let first = if p.align == PAlign::Justify {
+                // Cut alone, the rows would be last lines and stay unstretched.
+                let mut g = (*full).clone();
+                g.rows.truncate(m);
+                g.rect = egui::Rect::from_min_max(
+                    g.rows[0].rect().min,
+                    Pos2::new(g.rows[0].rect().max.x, g.rows[m - 1].rect().max.y),
+                );
+                Arc::new(g)
+            } else {
+                self.layout_p(painter, &head, in_w, 0.0, 0.0).0
+            };
+            (first, Some(self.layout_p(painter, &skip_chars(&rest, n), wrap, 0.0, 0.0).0))
+        };
+        let above = dc.raised as f32 * line_h;
+        let top = y + above;
+        let baseline = top + (dc.lines - dc.raised - 1) as f32 * line_h + asc;
+        let cap_asc = cap
+            .rows
+            .first()
+            .and_then(|r| r.glyphs.first().map(|g| r.pos.y + g.pos.y))
+            .unwrap_or(0.8 * cap.size().y);
+        let mut parts = vec![(Pos2::new(0.0, baseline - cap_asc), cap)];
+        let first_h = first.size().y;
+        parts.push((Pos2::new(anchor(cap_w, in_w), top), first));
+        let mut h = above + first_h;
+        if let Some(tail) = tail {
+            let tail_h = tail.size().y;
+            parts.push((Pos2::new(anchor(0.0, wrap), top + first_h), tail));
+            h += tail_h;
+        }
+        // Room for the cap itself when the text has fewer lines than the cap is tall.
+        h = h.max(baseline - y + 0.25 * cap_px);
+        Some((parts, h))
+    }
+
     /// One paragraph's galley with its tab stops applied, and the leaders to draw. `origin_pt`
     /// / `rest_pt` are where the first line / later lines of text start (points from the edge).
     fn layout_p(
@@ -817,7 +931,15 @@ impl PageView<'_> {
             // Spec 3.6: space before + lines + space after; line height is a multiple of
             // the font's row height or an exact size.
             y += pt_to_px(f64::from(p.spacing.space_before_pt), self.zoom) as f32;
-            let h = if is_indented(p) {
+            let cap = if n == 1 && turn.is_none() && p.drop_cap.is_some() {
+                self.drop_cap_galleys(clipped, p, wrap, y)
+            } else {
+                None
+            };
+            let h = if let Some((parts, h)) = cap {
+                placed.extend(parts);
+                h
+            } else if is_indented(p) {
                 let (parts, h) = self.indented_galleys(clipped, p, labels[pi].as_deref(), wrap, y);
                 placed.extend(parts);
                 h
@@ -920,6 +1042,12 @@ impl PageView<'_> {
         }
     }
 }
+
+/// Height of a capital letter as a fraction of the font size (an average over common fonts),
+/// used to size a drop cap.
+const CAP_HEIGHT_EM: f32 = 0.72;
+/// Distance between a drop cap and the text beside it, points (0.1 in).
+const DROP_CAP_GAP_PT: f32 = 7.2;
 
 /// The list label of each paragraph a frame shows. A frame of a linked story takes them
 /// from the whole story, so a numbered list carries on across frames as it does in the
@@ -1452,6 +1580,58 @@ mod tests {
             }
         }
         assert!(gap > 6.0, "a left-aligned first line stays short of the width somewhere");
+    }
+
+    /// A drop cap (spec 4W): the cap is one big letter at the left edge whose bottom is the
+    /// baseline of line `lines - raised`; the first lines start after it, the others do not;
+    /// a raised cap pushes the text down. Lists and paragraphs with no text are drawn plainly.
+    #[test]
+    fn a_drop_cap_is_big_indents_the_first_lines_and_a_raised_one_makes_room() {
+        let ctx = egui::Context::default();
+        let fonts = FontMgr::new(&ctx);
+        let mut pics = PictureCache::default();
+        let text = "the quick brown fox jumps over the lazy dog and then keeps running far across the wide open field until the sun goes down behind the hills";
+        let out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let view = PageView {
+                painter: ui.painter(),
+                fonts: &fonts,
+                pics: &mut pics,
+                origin: Pos2::ZERO,
+                zoom: 1.0,
+                boundaries: false,
+                shapes: &[],
+                editing_cell: None,
+                stories: &[],
+            };
+            let mut plain = Paragraph::plain(text);
+            let wrap = 300.0;
+            let (_, plain_h) = view.indented_galleys(ui.painter(), &plain, None, wrap, 0.0);
+            let plain_row = view.layout_p(ui.painter(), &plain, wrap, 0.0, 0.0).0;
+            let line_h = plain_row.rows[0].height();
+            plain.drop_cap = Some(pub_format::DropCap::dropped(3));
+            let (parts, h) = view.drop_cap_galleys(ui.painter(), &plain, wrap, 0.0).expect("drawn");
+            let (cap, first, tail) = (&parts[0], &parts[1], &parts[2]);
+            assert_eq!(cap.1.text(), "t", "one letter is the cap");
+            assert!(cap.1.size().y > 2.0 * line_h, "the cap is tall: {} vs {line_h}", cap.1.size().y);
+            assert_eq!(cap.0.x, 0.0);
+            assert!(first.0.x > cap.1.size().x, "the first lines start after the cap");
+            assert_eq!(first.1.rows.len(), 3, "three lines beside the cap");
+            assert_eq!(tail.0.x, 0.0, "the later lines use the whole width");
+            assert!((tail.0.y - first.1.size().y).abs() < 0.5);
+            assert!(h >= plain_h - 1.0, "no smaller than the plain paragraph: {h} {plain_h}");
+            // Raised 2 of 3: one indented line, and two lines of room above.
+            plain.drop_cap = Some(pub_format::DropCap { raised: 2, ..pub_format::DropCap::dropped(3) });
+            let (parts, raised_h) = view.drop_cap_galleys(ui.painter(), &plain, wrap, 0.0).unwrap();
+            assert_eq!(parts[1].1.rows.len(), 1);
+            assert!((parts[1].0.y - 2.0 * line_h).abs() < 0.5, "text starts two lines down");
+            assert!(raised_h > h);
+            // Not drawn: a list paragraph, and text with no letters.
+            let mut list = plain.clone();
+            list.list = Some(kernpage_core::ListInfo::bullet());
+            assert!(view.drop_cap_galleys(ui.painter(), &list, wrap, 0.0).is_none());
+            assert!(view.drop_cap_galleys(ui.painter(), &Paragraph::plain(""), wrap, 0.0).is_none());
+        });
+        out.drop_without_applying_deltas();
     }
 
     #[test]

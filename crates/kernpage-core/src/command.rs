@@ -254,6 +254,13 @@ pub enum Command {
         range: std::ops::Range<usize>,
         change: crate::text::ListChange,
     },
+    /// The drop cap of every paragraph of the text boxes `ids` (`None` removes it); tables and
+    /// other shapes are skipped.
+    DropCapShapes {
+        page: usize,
+        ids: Vec<ShapeId>,
+        drop_cap: Option<pub_format::DropCap>,
+    },
     /// The direction of the text in table cells (`cells` are row-major indexes).
     CellDirection {
         page: usize,
@@ -474,6 +481,7 @@ impl Command {
             | Command::FormatParagraphs { page, .. }
             | Command::SpacingParagraphs { page, .. }
             | Command::ListParagraphs { page, .. }
+            | Command::DropCapShapes { page, .. }
             | Command::CellDirection { page, .. }
             | Command::ApplyStyle { page, .. }
             | Command::AddStyleFromSelection { page, .. }
@@ -514,6 +522,7 @@ impl Command {
             | Command::FormatParagraphs { page, .. }
             | Command::SpacingParagraphs { page, .. }
             | Command::ListParagraphs { page, .. }
+            | Command::DropCapShapes { page, .. }
             | Command::CellDirection { page, .. }
             | Command::ApplyStyle { page, .. }
             | Command::AddStyleFromSelection { page, .. }
@@ -560,8 +569,10 @@ impl Command {
                     "Paragraph Indents"
                 },
                 crate::text::ListChange::Tabs(_) => "Tab Stops",
+                crate::text::ListChange::DropCap(_) => "Drop Cap",
                 _ => "Bullets and Numbering",
             },
+            Command::DropCapShapes { .. } => "Drop Cap",
             Command::StyleShapes { change, .. } => match change {
                 StyleChange::Fill(_) => "Shape Fill",
                 StyleChange::Outline(_) => "Shape Outline",
@@ -2010,6 +2021,34 @@ impl Editor {
                     crate::table::fit_rows(s);
                     Ok(())
                 })?);
+            }
+            Command::DropCapShapes { page, ids, drop_cap } => {
+                let cap = drop_cap.map(pub_format::DropCap::clamped);
+                let mut last_err = None;
+                let mut any_text = false;
+                for id in ids {
+                    match self.modify(page, id, |s| match &mut s.kind {
+                        ShapeKind::TextBox { paragraphs } => {
+                            for p in paragraphs.iter_mut() {
+                                p.drop_cap = cap.clone();
+                            }
+                            Ok(())
+                        }
+                        _ => Err(CommandError::NotText(s.id)),
+                    }) {
+                        Ok(p) => {
+                            any_text = true;
+                            patches.extend(p);
+                        }
+                        Err(e @ CommandError::NotText(_)) => last_err = Some(e),
+                        Err(e) => return Err(e),
+                    }
+                }
+                if !any_text {
+                    if let Some(e) = last_err {
+                        return Err(e);
+                    }
+                }
             }
             Command::CellDirection { page, id, cells, dir } => {
                 patches.extend(self.modify(page, id, |s| {

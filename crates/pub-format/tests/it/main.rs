@@ -8,3 +8,4 @@ mod table_merge;
 mod tables;
 mod margins;
 mod valign;
+mod dropcap;

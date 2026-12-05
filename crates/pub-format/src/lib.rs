@@ -24,6 +24,8 @@ pub use escher::{
 pub use items::IntSlot;
 pub mod wrap;
 pub mod tabs;
+pub mod dropcap;
+pub use dropcap::DropCap;
 pub use tabs::{TabAlign, TabLeader, TabStop};
 pub use list::{
     bullet_display_char, is_symbol_font, line_starts, symbol_unicode, list_labels, list_labels_for, number_text, LineStarts, ListInfo,

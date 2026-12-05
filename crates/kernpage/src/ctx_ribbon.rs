@@ -700,7 +700,7 @@ impl App {
             });
         });
         group(ui, "Typography", true, |ui| {
-            soon_dd(ui, Icon::Abc, "Drop\nCap", true);
+            self.drop_cap_menu(ui);
         });
     }
 

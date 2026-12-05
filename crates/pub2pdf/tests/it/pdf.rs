@@ -370,6 +370,7 @@ fn justify_spreads_words_but_not_the_last_line() {
                     style: 0,
                     continued: false,
                     tabs: Vec::new(),
+                    drop_cap: None,
                 }],
                 picture: None,
                 geometry: None,
@@ -914,4 +915,64 @@ fn text_follows_the_boxs_vertical_alignment() {
     assert!(top - center > 50.0 && center - bottom > 50.0, "{top} {center} {bottom}");
     assert!((top - bottom) > 100.0 && (top - bottom) < 144.0, "{top} {bottom}");
     assert!((y_of("shape-valign-bottom") - y_of("shape-valign-default")) < -90.0);
+}
+
+/// The text shown on page 1 as (x, y, size, text), in drawing order.
+fn shown(pdf: &[u8]) -> Vec<(f32, f32, f32, String)> {
+    let text = String::from_utf8_lossy(pdf);
+    let (mut out, mut size) = (Vec::new(), 0.0f32);
+    let mut at = (0.0f32, 0.0f32);
+    for l in text.lines() {
+        let w: Vec<&str> = l.split_whitespace().collect();
+        if l.ends_with(" Tf") && w.len() >= 3 {
+            size = w[w.len() - 2].parse().unwrap_or(size);
+        } else if l.ends_with(" Td") && w.len() >= 3 {
+            at = (w[0].parse().unwrap_or(0.0), w[1].parse().unwrap_or(0.0));
+        } else if l.ends_with(" Tj") {
+            out.push((at.0, at.1, size, l.trim_end_matches(" Tj").to_string()));
+        }
+    }
+    out
+}
+
+/// Drop caps (spec 4W): the first letters are drawn large, the first `lines` lines start after
+/// them, and the lines after those use the whole width again.
+#[kernpage_samples::test]
+fn drop_caps_indent_the_first_lines_and_draw_big_letters() {
+    let none = shown(&render_gen("dropcap-none").1);
+    let three = shown(&render_gen("dropcap-3lines").1);
+    let (left, pitch) = (none[0].0, none[0].1 - none[1].1);
+    // The cap: one big letter whose baseline is the third line's baseline.
+    let cap = &three[0];
+    assert_eq!(cap.3, "(D)");
+    assert!(cap.2 > 40.0 && cap.2 < 60.0, "cap size {}", cap.2);
+    assert!((cap.1 - none[2].1).abs() < 0.1, "cap baseline {} third line {}", cap.1, none[2].1);
+    // Lines 1 to 3 start after the cap and the 0.1 in gap; later lines are back at the edge.
+    let body = &three[1..];
+    assert!(body[0].0 > left + 40.0 && (body[0].0 - body[1].0).abs() < 0.01 && (body[1].0 - body[2].0).abs() < 0.01);
+    assert!((body[3].0 - left).abs() < 0.01);
+    // The text starts at the same height, with the same line pitch, and loses its first letter.
+    assert!((body[0].1 - none[0].1).abs() < 0.01 && (body[0].1 - body[1].1 - pitch).abs() < 0.01);
+    assert!(body[0].3.starts_with("(rop cap"));
+}
+
+/// Raised caps rise above the first line and indent only `lines - raised` lines; several
+/// letters make one cap; five lines indent five.
+#[kernpage_samples::test]
+fn drop_cap_raised_span_and_size() {
+    let none = shown(&render_gen("dropcap-none").1);
+    let (left, top) = (none[0].0, none[0].1);
+    let raised = shown(&render_gen("dropcap-raised").1);
+    // 3 lines, 2 up: the cap sits on the first line's baseline; one line is indented; the whole
+    // paragraph moves down by two lines to make room.
+    let pitch = none[0].1 - none[1].1;
+    assert!((raised[0].1 - raised[1].1).abs() < 0.01, "cap and first line share a baseline {raised:?}");
+    assert!((raised[1].1 - (top - 2.0 * pitch)).abs() < 0.2, "{} {}", raised[1].1, top - 2.0 * pitch);
+    assert!(raised[1].0 > left + 40.0 && (raised[2].0 - left).abs() < 0.01);
+    let span = shown(&render_gen("dropcap-span3").1);
+    assert_eq!(span[0].3, "(Dro)");
+    assert!(span[1].0 > shown(&render_gen("dropcap-3lines").1)[1].0 + 20.0, "three letters are wider");
+    let five = shown(&render_gen("dropcap-5lines").1);
+    let indented = five[1..].iter().take_while(|l| l.0 > left + 1.0).count();
+    assert_eq!(indented, 5);
 }

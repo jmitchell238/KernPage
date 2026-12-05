@@ -53,7 +53,7 @@ Status is judged from the code and the ROADMAP. A row is ✅ only when all of it
 
 ## Counts
 
-**743 catalogued features** (plus 4 rows marked not planned). Done: 52. Partly done: 67. Needs research: 368. Ready to build: 0. Not started: 256. Rough overall progress: 12% (done rows plus half credit for partly done rows, out of 743).
+**743 catalogued features** (plus 4 rows marked not planned). Done: 52. Partly done: 68. Needs research: 367. Ready to build: 0. Not started: 256. Rough overall progress: 12% (done rows plus half credit for partly done rows, out of 743).
 
 | Area | Total | ✅ | 🟡 | 🔬 | 🛠️ | ⬜ | — | Epic |
 |---|---|---|---|---|---|---|---|---|
@@ -61,7 +61,7 @@ Status is judged from the code and the ROADMAP. A row is ✅ only when all of it
 | [Print and prepress](#print-and-prepress) | 59 |  | 2 |  |  | 57 |  | pw-85q |
 | [PDF and export](#pdf-and-export) | 15 | 1 |  |  |  | 14 |  | pw-og4 |
 | [Pages, masters, sections and guides](#pages-masters-sections-and-guides) | 47 | 7 | 10 | 30 |  |  |  | pw-2qn |
-| [Text and typography](#text-and-typography) | 60 | 9 | 3 | 48 |  |  |  | pw-9n1 |
+| [Text and typography](#text-and-typography) | 60 | 9 | 4 | 47 |  |  |  | pw-9n1 |
 | [Styles](#styles) | 12 | 5 | 2 | 5 |  |  |  | pw-vlci |
 | [Text boxes and story flow](#text-boxes-and-story-flow) | 14 | 3 | 5 | 6 |  |  |  | pw-r8ph |
 | [Shapes and drawing](#shapes-and-drawing) | 41 | 8 | 4 | 29 |  |  |  | pw-3yvm |
@@ -295,7 +295,7 @@ Status is judged from the code and the ROADMAP. A row is ✅ only when all of it
 | TXT-BASELINE-LOCK | Align paragraph to baseline grid | Align paragraph to baseline grid | 🔬 | 🔬 | ⬜ | 🔬 | pw-xvtn |
 | TXT-DIRECTION | Paragraph direction left to right or right to left | Paragraph direction left to right or right to left | 🔬 | 🔬 | ⬜ | 🔬 | pw-gjg3 |
 | TXT-CLEAR-PARA | Clear paragraph formatting | Clear paragraph formatting | 🔬 | 🔬 | ⬜ | 🔬 | pw-xhmn |
-| TXT-DROPCAP | Drop cap presets and custom | Drop cap presets and custom (lines, size, font, colour) | 🔬 | 🔬 | ⬜ | 🔬 | pw-tatp |
+| TXT-DROPCAP | Drop cap presets and custom | Drop cap presets and custom (lines, size, font, colour) *Note 2026-12-04: Text Box tab > Drop Cap is a drop-down: No Drop Cap, four presets (dropped 2, 3 or 4 lines; raised 3 lines, 2 up) and Custom Drop Cap... (dialog: dropped or raised and lines up, size 1 to 10 lines, 1 to 15 letters, font, bold, italic, colour); it applies to every paragraph of the selected text boxes, or to the paragraph with the caret while editing, as one undo step. Read from and saved to .pub (paragraph items 0x208, 0x22C, 0x22D, 0x253 to 0x256, spec 4W; a new font or colour is added to the font table or the text colour list; Publisher's leftovers after Clear mean no cap), kept in .kern (1.9, feature `drop-cap`), and drawn on the canvas, in the PDF and when printing: the first letters are drawn large (the cap is as tall as the distance from the top of the first line's capitals to the baseline of line `size - raised`), the first `size - raised` lines start after it and a 0.1 in gap, a raised cap makes room above the first line. Not done: table cells, text wrapped around objects, lists and paragraphs with indents (drawn as plain text), boxes with several columns on the canvas (drawn as plain text); the cap's exact size and position are our rule, not measured against Publisher; a cap is only drawn in the first frame of linked boxes.* | ✅ | ✅ | ✅ | 🟡 | pw-tatp |
 | TXT-PHONETIC | Phonetic guides over East Asian text | Phonetic guides over East Asian text | 🔬 | 🔬 | ⬜ | 🔬 | pw-cx4c |
 | TXT-HORIZONTAL-IN-VERTICAL | Horizontal text inside vertical lines | Horizontal text inside vertical lines (tate-chu-yoko) | 🔬 | 🔬 | ⬜ | 🔬 | pw-ncnn |
 | TXT-BARCODE | Insert a barcode | Insert a barcode | 🔬 | 🔬 | ⬜ | 🔬 | pw-da8k |

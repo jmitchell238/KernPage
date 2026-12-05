@@ -592,6 +592,7 @@ mod tests {
             indents: ParaIndents::for_list(18.0),
             style: Default::default(),
             tabs: Default::default(),
+            drop_cap: None,
         };
         let mut text = Shape::text_box(Rect::new(10, 20, 3_000_000, 1_000_000), vec![para]);
         text.columns = 2;

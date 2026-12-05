@@ -52,6 +52,8 @@ fn make(like: &Paragraph, mut runs: Vec<Run>) -> Paragraph {
         list: like.list.clone(),
         indents: like.indents,
         tabs: like.tabs.clone(),
+        // The piece that starts a paragraph keeps its drop cap; `split_at` clears it on the rest.
+        drop_cap: like.drop_cap.clone(),
         style: like.style,
     }
 }
@@ -79,7 +81,9 @@ fn split_at(p: &Paragraph, at: usize) -> (Paragraph, Paragraph) {
             rest.push(r.with_text(&t));
         }
     }
-    (make(p, head), make(p, rest))
+    let mut rest = make(p, rest);
+    rest.drop_cap = None;
+    (make(p, head), rest)
 }
 
 /// The part of `p` between glyph offsets `from` (inclusive) and `to` (exclusive).
@@ -538,6 +542,7 @@ mod tests {
             indents: Default::default(),
             style: Default::default(),
             tabs: Default::default(),
+            drop_cap: None,
         }
     }
 

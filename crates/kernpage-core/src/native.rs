@@ -57,8 +57,12 @@ pub const FEATURE_MERGED_CELLS: &str = "merged-cells";
 pub const FORMAT_VERSION_VALIGN: &str = "1.8";
 /// The optional feature named in the manifest of a file with vertically aligned text.
 pub const FEATURE_VERTICAL_ALIGN: &str = "vertical-align";
+/// The version written when a paragraph has a drop cap (spec KERN-FORMAT.md, "Version 1.9").
+pub const FORMAT_VERSION_DROP_CAP: &str = "1.9";
+/// The optional feature named in the manifest of a file with drop caps.
+pub const FEATURE_DROP_CAP: &str = "drop-cap";
 const MAJOR: u32 = 1;
-const MINOR: u32 = 8;
+const MINOR: u32 = 9;
 pub const MIMETYPE: &str = "application/vnd.kernpage.document+zip";
 const DOCUMENT_ENTRY: &str = "document.json";
 const IMAGE_DIR: &str = "assets/images/";
@@ -232,6 +236,13 @@ pub fn uses_vertical_align(doc: &Document) -> bool {
     all_shapes(doc).any(|s| !s.vertical_align.is_top())
 }
 
+/// Whether any paragraph of a text box has a drop cap.
+pub fn uses_drop_cap(doc: &Document) -> bool {
+    all_shapes(doc).any(|s| {
+        matches!(&s.kind, crate::model::ShapeKind::TextBox { paragraphs } if paragraphs.iter().any(|p| p.drop_cap.is_some()))
+    })
+}
+
 fn all_shapes(doc: &Document) -> impl Iterator<Item = &crate::model::Shape> {
     doc.pages.iter().flat_map(|p| p.shapes.iter()).chain(
         doc.masters
@@ -319,9 +330,16 @@ pub fn write_kern_with_id(doc: &Document, document_id: &str) -> Result<Vec<u8>> 
     if valign {
         features.push(FEATURE_VERTICAL_ALIGN.to_owned());
     }
+    // Drop caps: 1.9, optional feature `drop-cap`; an older reader shows the text with no drop cap.
+    let drop_cap = uses_drop_cap(doc);
+    if drop_cap {
+        features.push(FEATURE_DROP_CAP.to_owned());
+    }
     let manifest = serde_json::to_vec(&ManifestOut {
         format: "KERN",
-        format_version: if valign {
+        format_version: if drop_cap {
+            FORMAT_VERSION_DROP_CAP
+        } else if valign {
             FORMAT_VERSION_VALIGN
         } else if merged {
             FORMAT_VERSION_MERGED

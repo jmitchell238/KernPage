@@ -639,7 +639,7 @@ fn text_box_greyed_controls_do_nothing() {
     ui.click_tab("Text Box");
     for n in [
         "Text Fit", "Hyphen- ation", "Break", "Next",
-        "Previous", "Text Fill", "Text Outline", "Text Effects", "Drop Cap",
+        "Previous", "Text Fill", "Text Outline", "Text Effects",
     ] {
         assert!(!on(&ui, n), "{n} is greyed");
     }
@@ -662,7 +662,7 @@ fn text_box_live_controls_are_enabled() {
     ui.click_tab("Text Box");
     for n in [
         "Bold (Ctrl+B)", "Italic (Ctrl+I)", "Underline (Ctrl+U)", "Grow Font", "Shrink Font",
-        "Font Color", "Clear Formatting", "Columns", "Subscript (Ctrl+=)", "Superscript (Ctrl+Shift+=)",
+        "Font Color", "Clear Formatting", "Columns", "Subscript (Ctrl+=)", "Superscript (Ctrl+Shift+=)", "Drop Cap",
     ] {
         assert!(on(&ui, n), "{n}");
     }

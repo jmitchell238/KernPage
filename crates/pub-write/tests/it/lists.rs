@@ -58,6 +58,7 @@ fn apply(bytes: &[u8], specs: &[P]) -> Vec<u8> {
                 list: None,
                 indents: *i,
                 tabs: Vec::new(),
+                drop_cap: None,
             },
         })
         .collect();

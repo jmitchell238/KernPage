@@ -122,6 +122,7 @@ pub fn canonical(paragraphs: &[Paragraph]) -> Vec<Paragraph> {
             list: p.list.clone(),
             indents: p.indents,
             tabs: p.tabs.clone(),
+            drop_cap: p.drop_cap.clone(),
             style: p.style,
         })
         .collect()
@@ -333,6 +334,8 @@ pub enum ListChange {
     },
     /// The paragraphs' tab stops, replacing the ones they have (empty = the default stops).
     Tabs(Vec<crate::model::TabStop>),
+    /// The paragraphs' drop cap (spec 4W); `None` removes it.
+    DropCap(Option<pub_format::DropCap>),
 }
 
 /// Apply `change` to every paragraph touched by `range`. Returns whether anything changed.
@@ -344,8 +347,10 @@ pub fn list_range(paragraphs: &mut [Paragraph], range: Range<usize>, change: &Li
             continue;
         }
         let (old_list, old_indents, old_tabs) = (p.list.clone(), p.indents, p.tabs.clone());
+        let old_cap = p.drop_cap.clone();
         match change {
             ListChange::Tabs(stops) => p.tabs = pub_format::tabs::normalized(stops),
+            ListChange::DropCap(cap) => p.drop_cap = cap.clone().map(pub_format::DropCap::clamped),
             ListChange::Set(info) => {
                 p.indents = ParaIndents {
                     right_pt: p.indents.right_pt,
@@ -411,7 +416,7 @@ pub fn list_range(paragraphs: &mut [Paragraph], range: Range<usize>, change: &Li
                 }
             }
         }
-        any |= p.list != old_list || p.indents != old_indents || p.tabs != old_tabs;
+        any |= p.list != old_list || p.indents != old_indents || p.tabs != old_tabs || p.drop_cap != old_cap;
     }
     any
 }
@@ -420,6 +425,24 @@ pub fn list_range(paragraphs: &mut [Paragraph], range: Range<usize>, change: &Li
 /// for paragraphs not in a list.
 pub fn list_labels(paragraphs: &[Paragraph]) -> Vec<Option<String>> {
     pub_format::list_labels_for(paragraphs.iter().map(|p| (p.list.as_ref(), false)))
+}
+
+/// The drop cap shared by every paragraph `range` touches: `Some(None)` when none has one,
+/// `None` where they differ.
+pub fn selection_drop_cap(paragraphs: &[Paragraph], range: Range<usize>) -> Option<Option<pub_format::DropCap>> {
+    let spans = para_spans(paragraphs);
+    let mut found: Option<&Option<pub_format::DropCap>> = None;
+    for (p, &(ps, pe)) in paragraphs.iter().zip(&spans) {
+        if !touches(&range, ps, pe) {
+            continue;
+        }
+        match found {
+            None => found = Some(&p.drop_cap),
+            Some(f) if *f != p.drop_cap => return None,
+            _ => {}
+        }
+    }
+    found.cloned()
 }
 
 /// The tab stops shared by every paragraph `range` touches; `None` where they differ.
@@ -620,6 +643,7 @@ fn rebuild_with_info(old: &[Paragraph], new_text: &str) -> (Vec<Paragraph>, (usi
                         list: p.list.clone(),
                         indents: p.indents,
                         tabs: p.tabs.clone(),
+                        drop_cap: None,
                         style: p.style,
                     },
                 )];
@@ -737,6 +761,8 @@ fn rebuild_middle(old: &[Paragraph], new_lines: &[&str]) -> Vec<Paragraph> {
             list: src.list.clone(),
             indents: src.indents,
             tabs: src.tabs.clone(),
+            // Lines made by pressing Enter inside a paragraph do not repeat its drop cap.
+            drop_cap: if li > l_start && li <= l_end_new { None } else { src.drop_cap.clone() },
             style: src.style,
         });
         at += n + 1;
@@ -760,6 +786,7 @@ mod tests {
             indents: Default::default(),
             style: Default::default(),
             tabs: Default::default(),
+            drop_cap: None,
         }
     }
 
@@ -813,6 +840,7 @@ mod tests {
                 indents: Default::default(),
                 style: Default::default(),
                 tabs: Default::default(),
+                drop_cap: None,
             },
             Paragraph::plain("Second"),
         ]
@@ -889,6 +917,7 @@ mod tests {
             indents: Default::default(),
             style: Default::default(),
             tabs: Default::default(),
+            drop_cap: None,
         };
         let b = Paragraph::plain("abcd");
         assert_ne!(a, b);

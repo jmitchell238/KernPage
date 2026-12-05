@@ -554,6 +554,7 @@ pub struct App {
     pub tabs_dialog: Option<crate::tabs_ui::TabsDialog>,
     pub page_dialog: Option<crate::page_dialog::PageSetupDialog>,
     pub margins_dialog: Option<crate::margins_dialog::MarginsDialog>,
+    pub drop_cap_dialog: Option<crate::dropcap_dialog::DropCapDialog>,
     /// The Master Page view is open (`page` then holds the pseudo page index of the master
     /// being edited, see `kernpage_core::master_surface`).
     pub master_view: Option<crate::masters::MasterView>,
@@ -683,6 +684,7 @@ impl App {
             tabs_dialog: None,
             page_dialog: None,
             margins_dialog: None,
+            drop_cap_dialog: None,
             master_view: None,
             master_dialog: None,
             style_dialog: None,
@@ -822,6 +824,7 @@ impl App {
             Some("data-list") => app.data.list_open = true,
             // Uses the selection from --select (a text box).
             Some("text-margins") => app.open_margins_dialog(),
+            Some("drop-cap") => app.open_drop_cap_dialog(),
             Some("tabs") => {
                 let ctx = egui::Context::default();
                 app.open_tabs_dialog(&ctx);
@@ -2784,6 +2787,7 @@ It is not a PNG or JPEG picture it can read."));
             || self.tabs_dialog.is_some()
             || self.page_dialog.is_some()
             || self.margins_dialog.is_some()
+            || self.drop_cap_dialog.is_some()
             || self.master_dialog.is_some()
             || self.style_dialog.is_some()
             || self.manage_dialog.is_some()
@@ -3596,6 +3600,7 @@ impl eframe::App for App {
         self.tabs_dialog_ui(&ctx);
         self.page_dialog_ui(&ctx);
         self.margins_dialog_ui(&ctx);
+        self.drop_cap_dialog_ui(&ctx);
         self.master_dialog_ui(&ctx);
         self.manage_dialog_ui(&ctx);
         self.style_dialog_ui(&ctx);

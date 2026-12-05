@@ -243,6 +243,9 @@ pub struct Paragraph {
     /// half inch.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tabs: Vec<TabStop>,
+    /// The drop cap (new in `.kern` 1.9): the first letters are drawn large; `None` = none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drop_cap: Option<pub_format::DropCap>,
     /// The named style the paragraph is in ([`crate::styles::NORMAL`] = Normal).
     #[serde(default, skip_serializing_if = "is_normal")]
     pub style: crate::styles::StyleId,
@@ -261,6 +264,7 @@ impl Paragraph {
             list: None,
             indents: ParaIndents::default(),
             tabs: Vec::new(),
+            drop_cap: None,
             style: crate::styles::NORMAL,
         }
     }

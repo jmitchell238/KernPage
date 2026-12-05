@@ -1753,6 +1753,30 @@ The table frame's MCLD item 0x218 stays 0 when the cell is bottom-aligned, so ce
 - Reader: `Contents` item 0x35 of the shape's object (1 center, 2 bottom, anything else or absent = top). The MCLD item 0x218 is not read.
 - Writer: for center or bottom insert or update item 0x35 in id order (grow the object block by 6 bytes and shift later object offsets); for top remove it; and set the mirror item 0x218 of the shape's frame. Nothing else is written (no STSH/FDPP changes). Checked 2026-12-04: files written this way from `tb-valign-default` (center, bottom, and center then top) open in Publisher 2021 without repair, COM `VerticalTextAlignment` reads 1, 2 and 0, and the values survive Publisher's Save() and a reopen ✔. Writing only the MCLD item 0x218 is NOT enough: Publisher then reads top ✔.
 
+## 4W. Drop caps (real Publisher 2021 COM `TextRange.Paragraphs(1).DropCap` properties `Size`, `Span`, `LinesUp`, `FontName`, `FontBold`, `FontItalic`, `FontColor.RGB`, `Clear()`, then Save(); our samples only; evidence `samples/gen/dropcap-*.pub`; generator `tools/make_dropcap_samples.ps1`; 2026-12-04; pw-tatp, row TXT-DROPCAP)
+Each file = copy of `blank.pub` + one 4 x 2 in text box holding one paragraph of about 290 characters; the drop cap is set on paragraph 1. Every value read back through COM after reopening matched what was set ✔. (`ApplyCustomDropCap` fails with "Value does not fall within the expected range" whatever its arguments; setting the properties works ✔.)
+Cases: `dropcap-none` | `-3lines` (Size 3) | `-5lines` (Size 5) | `-span3` (Size 3, Span 3) | `-raised` (Size 3, LinesUp 2) | `-font` (Size 3, Georgia, bold, italic) | `-color` (Size 3, colour RGB(192,0,0)) | `-cleared` (Size 3, then `Clear()`).
+
+### 4W.1 Where it is kept ✔
+Only the paragraph's **FDPP property block** changes (plus the `FONT` table when a new font is used and the text colour list `PL` when a new colour is used); `FDPC`, `TEXT`, `Contents` and Escher are untouched apart from save stamps and the embedded file name ✔.
+| Item (header bytes) | Type | Meaning |
+|---|---|---|
+| 0x208 (`08 12`) | u16 | **drop cap height in lines** (`Size`); absent = no drop cap ✔ (3, 5) |
+| 0x22C (`2c 12`) | u16 | **lines raised above the first line** (`LinesUp`); absent = 0 (dropped) ✔ (2) |
+| 0x22D (`2d 12`) | u16 | **number of letters** (`Span`); absent = 1 ✔ (3) |
+| 0x253 (`53 1a`) | u16 | **font index** in the `FONT` table (0 = the default font, Calibri) ✔ (`-font`: 0x20 = Georgia, appended as entry 32) |
+| 0x254 (`54 0a`), 0x255 (`55 0a`) | flag (no data) | **bold**, **italic**; absent = off ✔ |
+| 0x256 (`56 8a`, 10-byte nested block) | holds item 0x200 (`00 22`, u32) | **colour index** in the text colour list (§3.8); 0 = default text colour ✔ (`-color`: 2, `PL` gained one entry: 72 -> 90 bytes) |
+Order in the block: 0x208, 0x22C or 0x22D, 0x253, 0x254, 0x255, 0x256 (id order) ✔. Example (`-3lines`): `18 00 00 00 | 08 12 03 00 | 53 1a 00 00 | 56 8a 0a 00 00 00 00 22 00 00 00 00`.
+- `Clear()` removes 0x208 (and 0x22C/0x22D) but leaves 0x253 and 0x256 behind (`-cleared`: `14 00 00 00 | 53 1a 00 00 | 56 8a ...`) ✔. So **the drop cap exists only when 0x208 is present**; a reader ignores 0x253..0x256 without it.
+- The letters themselves keep their normal character runs (no size change in `FDPC`); the drop cap size is computed at layout from the line count ~.
+
+### 4W.2 Reader / writer rules
+- Reader: per paragraph, a drop cap when 0x208 >= 1: lines = 0x208, raised = 0x22C (0), letters = 0x22D (1), font = 0x253 (index; 0 = default), bold/italic = 0x254/0x255, colour = 0x256/0x200 (0 = default).
+- Writer (`pub_write::set_story_lists` with `ListSpan::drop_cap`): the items are written as Publisher does (0x208, then 0x22C/0x22D when not default, then 0x253, the flags when on, 0x256 always; a font or colour not yet in the FONT table / text colour list is appended); the property block written onto `dropcap-none` equals the one in Publisher's `3lines`, `5lines`, `span3`, `raised`, `font` and `color` files byte for byte ✔. Removing a drop cap deletes all seven items (Publisher's leftovers are not needed ✔); a paragraph that has no drop cap keeps whatever leftovers it has.
+- Checked 2026-12-04: files written this way (3 lines, raised 2, Georgia bold italic, red, and 3 lines removed) open in Publisher 2021 without repair, COM `DropCap` reads exactly the written values (removed: Size 0), and they survive Publisher's Save() and a reopen ✔.
+- Not researched: the drop cap's distance from the text, Publisher's preset gallery (UI only), drop caps in table cells, and how many letters are allowed (COM accepted 3).
+
 ## 6. A complete minimal publication (for writing from nothing)
 
 Purpose: everything a **blank one-page publication** contains, written so that a writer can emit a `.pub` without ever reading another `.pub`. Earlier sections describe the formats; this one lists every stream, block and record of the blank file, classifies every field, and says what we believe is the smallest set a writer must emit. Status: **Stage A (specification and hypothesis); nothing here has yet been tested by writing a file from scratch.** Stage B tests §6.9.

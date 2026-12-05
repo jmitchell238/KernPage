@@ -23,6 +23,7 @@ mod idle;
 mod lists;
 mod poster_text;
 mod text_margins;
+mod dropcap;
 mod script;
 mod page_setup;
 mod repeat;
