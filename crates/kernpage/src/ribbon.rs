@@ -1059,7 +1059,7 @@ impl App {
         group(ui, "Page Background", false, |ui| {
             soon_dd(ui, Icon::Fonts, "Fonts", true);
             soon_dd(ui, Icon::Background, "Apply\nImage", true);
-            soon_dd(ui, Icon::Palette, "Background", true);
+            self.background_menu(ui);
             self.master_pages_dropdown(ui);
         });
     }

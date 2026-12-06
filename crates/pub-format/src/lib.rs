@@ -25,6 +25,8 @@ pub use items::IntSlot;
 pub mod wrap;
 pub mod tabs;
 pub mod dropcap;
+pub mod background;
+pub use background::Background;
 pub use dropcap::DropCap;
 pub use tabs::{TabAlign, TabLeader, TabStop};
 pub use list::{
@@ -69,6 +71,8 @@ const ITEM_WRAP2: u16 = 5;
 const ITEM_TEXT_DIRECTION: u16 = 52;
 /// Vertical alignment of a text box or text shape (spec 4V): 1 center, 2 bottom; absent = top.
 const ITEM_VALIGN: u16 = 0x35;
+/// Item 10 of a page or master page object: the object number of its background shape (spec 4Y).
+pub const ITEM_BACKGROUND: u16 = 10;
 const CELL_TEXT_DIRECTION: u16 = 6;
 
 /// Which way the lines of text in a text box or table cell run. Publisher stores only the first
@@ -214,6 +218,8 @@ pub struct MasterPage {
     /// The short label (item 14), e.g. `A`.
     pub letter: String,
     pub shapes: Vec<Shape>,
+    /// The master's background (spec 4Y); `None` when it has none.
+    pub background: Option<Background>,
 }
 
 /// How page numbers are written (`PbPageNumberFormat`, spec 4T.4).
@@ -409,6 +415,8 @@ pub struct Page {
     pub master: Option<usize>,
     /// Item 7: the page does not show its master's shapes ("Ignore Master Page").
     pub ignore_master: bool,
+    /// The page's own background (spec 4Y); `None` when it has none (the master's shows).
+    pub background: Option<Background>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -573,6 +581,7 @@ impl Document {
             shapes: m.shapes.clone(),
             master: None,
             ignore_master: false,
+            background: m.background.clone(),
         }))
     }
 
@@ -725,6 +734,7 @@ pub fn assemble(streams: &Streams) -> Result<Document, PubError> {
                     master: None,
                     ignore_master: items::find(&items, 7)
                         .is_some_and(|i| i.value != items::Value::Int(0)),
+                    background: None,
                 },
                 items::find_int(&items, 13),
             ));
@@ -754,6 +764,7 @@ pub fn assemble(streams: &Streams) -> Result<Document, PubError> {
             name,
             letter: text(14),
             shapes: Vec::new(),
+            background: None,
         });
     }
     for (page, r) in pages.iter_mut().zip(&master_refs) {
@@ -771,7 +782,42 @@ pub fn assemble(streams: &Streams) -> Result<Document, PubError> {
     let mut pic_cache: std::collections::HashMap<usize, Option<escher::Picture>> =
         std::collections::HashMap::new();
     let mut pic_bytes_given = 0usize;
+    // Each blip is decoded once; every shape that shows it gets a copy, and the copies are
+    // capped in total, so a few KB of file cannot ask for gigabytes (PW-SEC-006).
+    let mut take_picture = |index: u32| -> Option<escher::Picture> {
+        let ix = (index as usize).checked_sub(1)?;
+        let found = pic_cache
+            .entry(ix)
+            .or_insert_with(|| escher.blips.get(ix).and_then(|b| escher::picture(&streams.delay, b)))
+            .as_ref()?;
+        pic_bytes_given = pic_bytes_given.checked_add(found.bytes.len())?;
+        (pic_bytes_given <= MAX_TOTAL_PICTURE_BYTES).then(|| found.clone())
+    };
+    // Backgrounds (spec 4Y): the object item 10 of a page or master page points to is the
+    // background shape, not an ordinary shape.
+    let mut background_owner: std::collections::HashMap<u32, Target> = std::collections::HashMap::new();
+    for entry in contents.objects.iter().filter(|e| e.kind == KIND_PAGE) {
+        let Some(bg) = items::find(&contents.decode(entry)?, ITEM_BACKGROUND).and_then(|i| i.as_int()) else {
+            continue;
+        };
+        let owner = match pages.iter().position(|p| p.object_number == entry.number) {
+            Some(ix) => Target::Page(ix),
+            None => match masters.iter().position(|m| m.object_number == entry.number) {
+                Some(ix) => Target::Master(ix),
+                None => continue,
+            },
+        };
+        background_owner.insert(bg as u32, owner);
+    }
     for es in &escher.shapes {
+        if let Some(owner) = background_owner.remove(&es.contents_object) {
+            let background = background::Background::from_props(&es.props, &mut take_picture);
+            match owner {
+                Target::Page(ix) => pages[ix].background = background,
+                Target::Master(ix) => masters[ix].background = background,
+            }
+            continue;
+        }
         let Some(entry) = contents.get(es.contents_object) else {
             continue;
         };
@@ -799,19 +845,7 @@ pub fn assemble(streams: &Streams) -> Result<Document, PubError> {
         };
         let [left_emu, top_emu, right_emu, bottom_emu] =
             unrotated_frame(es.anchor, es.rotation_deg);
-        // Each blip is decoded once; every shape that shows it gets a copy, and the copies are
-        // capped in total, so a few KB of file cannot ask for gigabytes (PW-SEC-006).
-        let picture = es
-            .picture_index
-            .and_then(|i| (i as usize).checked_sub(1))
-            .and_then(|ix| {
-                let found = pic_cache
-                    .entry(ix)
-                    .or_insert_with(|| escher.blips.get(ix).and_then(|b| escher::picture(&streams.delay, b)))
-                    .as_ref()?;
-                pic_bytes_given = pic_bytes_given.checked_add(found.bytes.len())?;
-                (pic_bytes_given <= MAX_TOTAL_PICTURE_BYTES).then(|| found.clone())
-            });
+        let picture = es.picture_index.and_then(&mut take_picture);
         let new_shape = Shape {
             object_number: entry.number,
             kind: entry.kind,

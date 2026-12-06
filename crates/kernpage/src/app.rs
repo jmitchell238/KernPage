@@ -555,6 +555,7 @@ pub struct App {
     pub page_dialog: Option<crate::page_dialog::PageSetupDialog>,
     pub margins_dialog: Option<crate::margins_dialog::MarginsDialog>,
     pub drop_cap_dialog: Option<crate::dropcap_dialog::DropCapDialog>,
+    pub background_dialog: Option<crate::background_dialog::BackgroundDialog>,
     pub char_spacing_dialog: Option<crate::char_spacing_dialog::CharSpacingDialog>,
     /// The Master Page view is open (`page` then holds the pseudo page index of the master
     /// being edited, see `kernpage_core::master_surface`).
@@ -686,6 +687,7 @@ impl App {
             page_dialog: None,
             margins_dialog: None,
             drop_cap_dialog: None,
+            background_dialog: None,
             char_spacing_dialog: None,
             master_view: None,
             master_dialog: None,
@@ -827,6 +829,7 @@ impl App {
             // Uses the selection from --select (a text box).
             Some("text-margins") => app.open_margins_dialog(),
             Some("drop-cap") => app.open_drop_cap_dialog(),
+            Some("page-background") => app.open_background_dialog(),
             Some("char-spacing") => app.open_char_spacing_dialog(&egui::Context::default()),
             Some("tabs") => {
                 let ctx = egui::Context::default();
@@ -2791,6 +2794,7 @@ It is not a PNG or JPEG picture it can read."));
             || self.page_dialog.is_some()
             || self.margins_dialog.is_some()
             || self.drop_cap_dialog.is_some()
+            || self.background_dialog.is_some()
             || self.char_spacing_dialog.is_some()
             || self.master_dialog.is_some()
             || self.style_dialog.is_some()
@@ -3605,6 +3609,7 @@ impl eframe::App for App {
         self.page_dialog_ui(&ctx);
         self.margins_dialog_ui(&ctx);
         self.drop_cap_dialog_ui(&ctx);
+        self.background_dialog_ui(&ctx);
         self.char_spacing_dialog_ui(&ctx);
         self.master_dialog_ui(&ctx);
         self.manage_dialog_ui(&ctx);

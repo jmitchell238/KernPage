@@ -605,5 +605,7 @@ pub fn set_page_size(input: &[u8], width_emu: u32, height_emu: u32) -> Result<Ve
     for obj in flagged {
         add_page_flag(&mut cts, obj)?;
     }
+    // A page background covers the whole page (spec 4Y).
+    super::background::resize_backgrounds(&cts, &mut esc, w, h)?;
     install(input, &cts.finish()?, &esc.to_bytes())
 }

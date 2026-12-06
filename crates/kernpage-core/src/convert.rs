@@ -10,6 +10,54 @@ fn rgb(c: pf::Color, scheme: Option<&pf::ColorScheme>) -> Rgb {
     Rgb(r, g, b)
 }
 
+fn bg_color(c: pf::Color, scheme: Option<&pf::ColorScheme>) -> BgColor {
+    BgColor {
+        rgb: rgb(c, scheme),
+        scheme: match c {
+            pf::Color::Scheme(i) => Some(i),
+            pf::Color::Rgb(..) => None,
+        },
+    }
+}
+
+fn picture_format(f: pf::PictureFormat) -> PictureFormat {
+    match f {
+        pf::PictureFormat::Png => PictureFormat::Png,
+        pf::PictureFormat::Jpeg => PictureFormat::Jpeg,
+        pf::PictureFormat::Wmf => PictureFormat::Wmf,
+        pf::PictureFormat::Emf => PictureFormat::Emf,
+        pf::PictureFormat::Other(_) => PictureFormat::Unknown,
+    }
+}
+
+/// A page or master background of the reader as the editor's (spec 4Y).
+fn background(b: &pf::Background, scheme: Option<&pf::ColorScheme>) -> PageBackground {
+    match b {
+        pf::Background::Solid { color, transparency } => PageBackground::Solid {
+            color: bg_color(*color, scheme),
+            transparency: *transparency,
+        },
+        pf::Background::Gradient { fore, back, angle_deg, .. } => PageBackground::Gradient {
+            fore: bg_color(*fore, scheme),
+            back: bg_color(*back, scheme),
+            angle_deg: *angle_deg,
+        },
+        pf::Background::Picture { blip } => PageBackground::Picture {
+            data: Arc::new(blip.bytes.clone()),
+            format: picture_format(blip.format),
+        },
+        pf::Background::Tiled { blip } => PageBackground::Tiled {
+            data: Arc::new(blip.bytes.clone()),
+            format: picture_format(blip.format),
+        },
+        pf::Background::Pattern { fore, back, blip } => PageBackground::Pattern {
+            fore: bg_color(*fore, scheme),
+            back: bg_color(*back, scheme),
+            data: Arc::new(blip.bytes.clone()),
+        },
+    }
+}
+
 fn run(r: &pf::TextRun, sch: Option<&pf::ColorScheme>) -> Run {
     Run {
         text: r.text.replace(['\r', '\u{7}'], "").replace('\u{b}', "\n"),
@@ -146,13 +194,7 @@ fn shape_with(
         line = None;
         ShapeKind::Picture {
             data: Arc::new(pic.bytes.clone()),
-            format: match pic.format {
-                pf::PictureFormat::Png => PictureFormat::Png,
-                pf::PictureFormat::Jpeg => PictureFormat::Jpeg,
-                pf::PictureFormat::Wmf => PictureFormat::Wmf,
-                pf::PictureFormat::Emf => PictureFormat::Emf,
-                pf::PictureFormat::Other(_) => PictureFormat::Unknown,
-            },
+            format: picture_format(pic.format),
             file: None,
         }
     } else if let Some(t) = &s.table {
@@ -283,6 +325,7 @@ pub fn from_pub_flowed(name: &str, doc: &pf::Document, breaks: &[Vec<StoryPos>])
             duplicate_of: None,
             master: p.master,
             ignore_master: p.ignore_master,
+            background: p.background.as_ref().map(|b| background(b, sch)),
         })
         .collect::<Vec<_>>();
     let mut flowed = breaks.iter();
@@ -350,6 +393,7 @@ pub fn from_pub_flowed(name: &str, doc: &pf::Document, breaks: &[Vec<StoryPos>])
     if let Some(c) = sch {
         let [r, g, b] = c.colors[0];
         out.default_line = Rgb(r, g, b);
+        out.scheme_colors = Some(c.colors.map(|[r, g, b]| Rgb(r, g, b)));
     }
     link_groups(&mut out, doc);
     // The data source: the file's path and columns; the rows come from the file when it is there.
@@ -381,6 +425,7 @@ pub fn from_pub_flowed(name: &str, doc: &pf::Document, breaks: &[Vec<StoryPos>])
             margins_emu: margins,
             shapes,
             left_shapes: Vec::new(),
+            background: m.background.as_ref().map(|b| background(b, sch)),
         });
     }
     for (mm, sm) in out.masters.iter_mut().zip(&doc.masters) {

@@ -167,7 +167,8 @@ pub fn add_master(input: &[u8], template: usize, letter: char, name: &str) -> Re
     let (id, at) = cts.tail()?;
     let mut body: Vec<Item> = tmpl
         .iter()
-        .filter(|i| !matches!(i.id, 1 | 2 | 4))
+        // Items 1 and 2 are the shapes and 10 is the background (spec 4Y): the new master has none.
+        .filter(|i| !matches!(i.id, 1 | 2 | 4 | 10))
         .cloned()
         .collect();
     put_item(&mut body, ref_item(3, id + 3));

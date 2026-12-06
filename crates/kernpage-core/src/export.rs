@@ -12,6 +12,45 @@ fn color(c: Rgb) -> pf::Color {
     pf::Color::Rgb(c.0, c.1, c.2)
 }
 
+/// A background as the reader's, for drawing or writing. With `keep_scheme` a colour taken from
+/// the scheme stays a scheme colour (what the `.pub` writer wants); without it every colour is
+/// the RGB value the editor shows (what the PDF writer wants).
+pub(crate) fn pub_background(b: &PageBackground, keep_scheme: bool) -> pf::Background {
+    let col = |c: BgColor| match c.scheme {
+        Some(i) if keep_scheme => pf::Color::Scheme(i),
+        _ => color(c.rgb),
+    };
+    let blip = |data: &std::sync::Arc<Vec<u8>>, format: PictureFormat, other: u8| pf::Picture {
+        format: match format {
+            PictureFormat::Png => pf::PictureFormat::Png,
+            PictureFormat::Jpeg => pf::PictureFormat::Jpeg,
+            PictureFormat::Wmf => pf::PictureFormat::Wmf,
+            PictureFormat::Emf => pf::PictureFormat::Emf,
+            PictureFormat::Unknown => pf::PictureFormat::Other(other),
+        },
+        bytes: data.to_vec(),
+    };
+    match b {
+        PageBackground::Solid { color, transparency } => pf::Background::Solid {
+            color: col(*color),
+            transparency: *transparency,
+        },
+        PageBackground::Gradient { fore, back, angle_deg } => pf::Background::Gradient {
+            fore: col(*fore),
+            back: col(*back),
+            angle_deg: *angle_deg,
+            focus: pf::background::GRADIENT_FOCUS,
+        },
+        PageBackground::Picture { data, format } => pf::Background::Picture { blip: blip(data, *format, 0) },
+        PageBackground::Tiled { data, format } => pf::Background::Tiled { blip: blip(data, *format, 0) },
+        PageBackground::Pattern { fore, back, data } => pf::Background::Pattern {
+            fore: col(*fore),
+            back: col(*back),
+            blip: blip(data, PictureFormat::Unknown, 7),
+        },
+    }
+}
+
 fn emu32(v: i64) -> i32 {
     v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
 }
@@ -310,6 +349,7 @@ fn pub_document(doc: &Document, keep: impl Fn(usize) -> bool, layout_only: bool)
                     .filter(|&m| m < doc.masters.len())
                     .map(|m| pub_master_index(doc, m, i % 2 == 1)),
                 ignore_master: p.ignore_master,
+                background: p.background.as_ref().filter(|_| !layout_only).map(|b| pub_background(b, false)),
                 shapes: if keep(i) {
                     p.shapes
                         .iter()
@@ -343,6 +383,7 @@ fn pub_document(doc: &Document, keep: impl Fn(usize) -> bool, layout_only: bool)
                 object_number: 100_000 + id as u32,
                 name: m.name.clone(),
                 letter: m.id.to_string(),
+                background: m.background.as_ref().filter(|_| !layout_only).map(|b| pub_background(b, false)),
                 shapes: if !layout_only {
                     shapes
                         .iter()

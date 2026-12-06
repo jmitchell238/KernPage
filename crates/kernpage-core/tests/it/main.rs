@@ -25,3 +25,4 @@ mod table_merge;
 mod table_split;
 mod tables;
 mod teacher_schedule;
+mod page_background;

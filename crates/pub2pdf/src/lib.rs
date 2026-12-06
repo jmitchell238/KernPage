@@ -471,6 +471,11 @@ pub fn render(doc: &Document, opts: &Options) -> Vec<u8> {
             .master
             .filter(|_| !page.ignore_master)
             .and_then(|m| doc.masters.get(m));
+        // The background lies under everything, the master's shapes included; a page's own
+        // replaces its master's (spec 4Y).
+        if let Some(bg) = page.background.as_ref().or_else(|| master.and_then(|m| m.background.as_ref())) {
+            draw_background(&mut content, bg, (w_pt, h_pt), &mut res, &mut used_images);
+        }
         for shape in master.into_iter().flat_map(|m| &m.shapes) {
             let shown = shape.with_page_number(&number);
             draw_shape(
@@ -1011,6 +1016,118 @@ fn shape_rect(shape: &Shape, (w_pt, h_pt): (f32, f32)) -> (f32, f32, f32, f32) {
         w_pt / 2.0 + shape.right_emu as f32 / EMU_PER_POINT,
         h_pt / 2.0 - shape.top_emu as f32 / EMU_PER_POINT,
     )
+}
+
+/// The most tiles a tiled background is drawn with; a smaller picture is drawn larger so the
+/// page does not need thousands of copies.
+const MAX_BACKGROUND_TILES: f32 = 2500.0;
+/// Bands a gradient background is drawn with.
+const GRADIENT_BANDS: usize = 96;
+
+/// A colour blended with white paper: `transparency` 0 keeps it, 1 is white.
+fn blend_white(rgb: [u8; 3], transparency: f32) -> [u8; 3] {
+    let t = transparency.clamp(0.0, 1.0);
+    rgb.map(|v| (f32::from(v) * (1.0 - t) + 255.0 * t).round() as u8)
+}
+
+fn lerp_rgb(a: [u8; 3], b: [u8; 3], t: f32) -> [u8; 3] {
+    [0, 1, 2].map(|i| (f32::from(a[i]) + (f32::from(b[i]) - f32::from(a[i])) * t).round() as u8)
+}
+
+/// Draw a page or master background over the whole page (spec 4Y). A pattern is drawn as its
+/// average colour (a PDF tiling pattern is not used); a tiled picture is limited to
+/// [`MAX_BACKGROUND_TILES`] copies.
+fn draw_background(
+    c: &mut Content,
+    bg: &pub_format::Background,
+    (w, h): (f32, f32),
+    res: &mut Resources,
+    used_images: &mut Vec<usize>,
+) {
+    use pub_format::Background as B;
+    let rgb = |col: Color, res: &Resources| color_rgb(col, res.scheme.as_ref());
+    let fill = |c: &mut Content, v: [u8; 3]| {
+        c.set_fill_rgb(unit(v[0]), unit(v[1]), unit(v[2]));
+    };
+    c.save_state();
+    c.rect(0.0, 0.0, w, h).clip_nonzero().end_path();
+    match bg {
+        B::Solid { color, transparency } => {
+            fill(c, blend_white(rgb(*color, res), *transparency));
+            c.rect(0.0, 0.0, w, h).fill_nonzero();
+        }
+        B::Gradient { fore, back, angle_deg, .. } => {
+            let (fore, back) = (rgb(*fore, res), rgb(*back, res));
+            // Angle 0 runs down the page, -90 to the right; PDF's y axis points up.
+            let a = angle_deg.to_radians();
+            let (dx, dy) = (-a.sin(), -a.cos());
+            let len = (w * dx).abs() + (h * dy).abs();
+            let (cx, cy, reach) = (w / 2.0, h / 2.0, w + h);
+            let (nx, ny) = (-dy, dx);
+            for i in 0..GRADIENT_BANDS {
+                let (t0, t1) = (i as f32 / GRADIENT_BANDS as f32, (i + 1) as f32 / GRADIENT_BANDS as f32);
+                // Each band reaches a little past its end so no seam shows between bands.
+                let (s0, s1) = ((t0 - 0.5) * len, (t1 - 0.5) * len + if i + 1 == GRADIENT_BANDS { reach } else { 0.5 });
+                let s0 = if i == 0 { -reach } else { s0 };
+                fill(c, lerp_rgb(fore, back, (t0 + t1) / 2.0));
+                c.move_to(cx + dx * s0 - nx * reach, cy + dy * s0 - ny * reach)
+                    .line_to(cx + dx * s0 + nx * reach, cy + dy * s0 + ny * reach)
+                    .line_to(cx + dx * s1 + nx * reach, cy + dy * s1 + ny * reach)
+                    .line_to(cx + dx * s1 - nx * reach, cy + dy * s1 - ny * reach)
+                    .close_path()
+                    .fill_nonzero();
+            }
+        }
+        B::Picture { blip } | B::Tiled { blip } => {
+            let tiled = matches!(bg, B::Tiled { .. });
+            if matches!(blip.format, PictureFormat::Wmf | PictureFormat::Emf) {
+                if let Ok(mf) = metafile::parse(&blip.bytes) {
+                    meta::draw(c, &mf, (0.0, 0.0, w, h), res, used_images);
+                }
+            } else {
+                let def = match blip.format {
+                    PictureFormat::Png => decode_png(&blip.bytes, res),
+                    PictureFormat::Jpeg => decode_jpeg(&blip.bytes, res),
+                    _ => None,
+                };
+                if let Some(def) = def {
+                    let dpi = pub_format::background::natural_dpi(&blip.bytes);
+                    let (mut tw, mut th) = (def.width as f32 * 72.0 / dpi, def.height as f32 * 72.0 / dpi);
+                    res.images.push(def);
+                    let ix = res.images.len() - 1;
+                    used_images.push(ix);
+                    let name = format!("Im{}", ix + 1);
+                    if !tiled || tw < 0.5 || th < 0.5 {
+                        c.save_state()
+                            .transform([w, 0.0, 0.0, h, 0.0, 0.0])
+                            .x_object(Name(name.as_bytes()))
+                            .restore_state();
+                    } else {
+                        let grow = ((w * h) / (tw * th * MAX_BACKGROUND_TILES)).sqrt().max(1.0);
+                        (tw, th) = (tw * grow, th * grow);
+                        let (cols, rows) = ((w / tw).ceil() as usize, (h / th).ceil() as usize);
+                        for r in 0..rows {
+                            for q in 0..cols {
+                                c.save_state()
+                                    .transform([tw, 0.0, 0.0, th, q as f32 * tw, h - (r + 1) as f32 * th])
+                                    .x_object(Name(name.as_bytes()))
+                                    .restore_state();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        B::Pattern { fore, back, blip } => {
+            let (fore, back) = (rgb(*fore, res), rgb(*back, res));
+            let share = pub_format::background::pattern_mask(&blip.bytes).map_or(1.0, |(_, _, mask)| {
+                mask.iter().filter(|&&f| f).count() as f32 / mask.len().max(1) as f32
+            });
+            fill(c, lerp_rgb(back, fore, share));
+            c.rect(0.0, 0.0, w, h).fill_nonzero();
+        }
+    }
+    c.restore_state();
 }
 
 /// Draw a shape; a rotated one (spec 4H) is drawn in its unrotated frame under a `cm`

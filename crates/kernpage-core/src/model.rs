@@ -561,6 +561,102 @@ impl Margins {
     }
 }
 
+/// A colour of a page background: the RGB value, and the colour-scheme index (0 to 7) when it
+/// was taken from the scheme (such a colour is written to a `.pub` file as a scheme colour).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BgColor {
+    pub rgb: Rgb,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scheme: Option<u8>,
+}
+
+impl BgColor {
+    /// A literal colour.
+    pub fn rgb(rgb: Rgb) -> BgColor {
+        BgColor { rgb, scheme: None }
+    }
+
+    /// The colour of scheme slot `index`, whose current value is `rgb`.
+    pub fn scheme(index: u8, rgb: Rgb) -> BgColor {
+        BgColor { rgb, scheme: Some(index) }
+    }
+}
+
+fn is_zero(v: &f32) -> bool {
+    *v == 0.0
+}
+
+/// What a page or master page is painted with before anything else is drawn (spec 4Y). A page's
+/// own background replaces its master's.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum PageBackground {
+    /// One colour; `transparency` is 0 (opaque) to 1 (invisible), blended with white paper.
+    Solid {
+        color: BgColor,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        transparency: f32,
+    },
+    /// Two colours. Angle 0 runs from `fore` at the top to `back` at the bottom; -90 runs from
+    /// `fore` at the left to `back` at the right.
+    Gradient {
+        fore: BgColor,
+        back: BgColor,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        angle_deg: f32,
+    },
+    /// A picture stretched over the page. Read from a file and kept; not chosen in the editor yet.
+    Picture {
+        #[serde(with = "arc_bytes")]
+        data: Arc<Vec<u8>>,
+        format: PictureFormat,
+    },
+    /// A picture repeated at its natural size.
+    Tiled {
+        #[serde(with = "arc_bytes")]
+        data: Arc<Vec<u8>>,
+        format: PictureFormat,
+    },
+    /// A one-bit pattern (the DIB bytes of the file): 0 bits take `fore`, 1 bits take `back`.
+    Pattern {
+        fore: BgColor,
+        back: BgColor,
+        #[serde(with = "arc_bytes")]
+        data: Arc<Vec<u8>>,
+    },
+}
+
+impl PageBackground {
+    /// A solid, opaque colour.
+    pub fn solid(color: BgColor) -> PageBackground {
+        PageBackground::Solid { color, transparency: 0.0 }
+    }
+
+    /// A top-to-bottom gradient from `fore` to `back`.
+    pub fn gradient(fore: BgColor, back: BgColor) -> PageBackground {
+        PageBackground::Gradient { fore, back, angle_deg: 0.0 }
+    }
+
+    /// `true` for the fills the editor can write to a `.pub` file (colours and gradients).
+    pub fn is_writable(&self) -> bool {
+        matches!(self, PageBackground::Solid { .. } | PageBackground::Gradient { .. })
+    }
+}
+
+/// The colour scheme KernPage uses for a document that has none of its own (the eight colours
+/// of the scheme in a new blank file): index 0 is the main (text) colour, 1 to 5 are accents 1
+/// to 5, 6 and 7 the link colours.
+pub const DEFAULT_SCHEME: [Rgb; 8] = [
+    Rgb(0, 0, 0),
+    Rgb(31, 73, 125),
+    Rgb(192, 80, 77),
+    Rgb(79, 129, 189),
+    Rgb(238, 236, 225),
+    Rgb(0, 0, 255),
+    Rgb(128, 0, 128),
+    Rgb(255, 255, 255),
+];
+
 /// A page's identity while the program runs: stable across inserts, moves and deletes, so
 /// that saving can tell which page of the opened file each editor page is.
 pub type PageId = u64;
@@ -588,9 +684,12 @@ pub struct Page {
     /// Index into `Document::masters` of the page's master (spec 4T.2).
     #[serde(default)]
     pub master: Option<usize>,
-    /// The page does not show its master's shapes.
+    /// The page does not show its master's shapes (or its background).
     #[serde(default)]
     pub ignore_master: bool,
+    /// The page's own background (spec 4Y); without one the master's shows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background: Option<PageBackground>,
 }
 
 /// A master page (spec 4T): shapes drawn behind the shapes of the pages that use it. Edited
@@ -625,6 +724,9 @@ pub struct MasterPage {
     /// The shapes of the left half of a two-page master (empty otherwise).
     #[serde(default)]
     pub left_shapes: Vec<Shape>,
+    /// The background of every page that uses this master and has none of its own (spec 4Y).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background: Option<PageBackground>,
 }
 
 impl PartialEq for MasterPage {
@@ -636,6 +738,7 @@ impl PartialEq for MasterPage {
             && self.margins_emu == other.margins_emu
             && self.shapes == other.shapes
             && self.left_shapes == other.left_shapes
+            && self.background == other.background
     }
 }
 
@@ -669,6 +772,7 @@ impl MasterPage {
             margins_emu: margins,
             shapes: Vec::new(),
             left_shapes: Vec::new(),
+            background: None,
         }
     }
 
@@ -720,6 +824,7 @@ impl PartialEq for Page {
             && self.shapes == other.shapes
             && self.master == other.master
             && self.ignore_master == other.ignore_master
+            && self.background == other.background
     }
 }
 
@@ -734,6 +839,7 @@ impl Page {
             duplicate_of: None,
             master: None,
             ignore_master: false,
+            background: None,
         }
     }
 
@@ -833,6 +939,11 @@ pub struct Document {
     /// Tables that repeat a row for each data row (new in .kern 1.4; see `crate::repeat`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub table_repeats: Vec<crate::repeat::TableRepeat>,
+    /// The colour scheme of the opened `.pub` file (eight colours, see [`DEFAULT_SCHEME`]); a
+    /// document without one uses the default. Not saved in a `.kern` file: a colour the user took
+    /// from the scheme is saved with its value.
+    #[serde(skip)]
+    pub scheme_colors: Option<[Rgb; 8]>,
     #[serde(default)]
     next_id: ShapeId,
 }
@@ -862,6 +973,7 @@ impl Document {
             styles: crate::styles::default_styles(),
             data_source: None,
             table_repeats: Vec::new(),
+            scheme_colors: None,
             next_id: 1,
         };
         // Give every shape that has no id a fresh one.
@@ -986,7 +1098,42 @@ impl Document {
             duplicate_of: None,
             master: None,
             ignore_master: false,
+            background: m.background.clone(),
         }))
+    }
+
+    /// The background of a page, or of a master page (a pseudo index, see [`master_surface`]).
+    pub fn background_of(&self, index: usize) -> Option<&PageBackground> {
+        match master_surface_parts(index) {
+            None => self.pages.get(index)?.background.as_ref(),
+            Some((mi, _)) => self.masters.get(mi)?.background.as_ref(),
+        }
+    }
+
+    /// Set or clear the background of a page or master page; `false` when there is no such surface.
+    pub(crate) fn set_background_of(&mut self, index: usize, background: Option<PageBackground>) -> bool {
+        match master_surface_parts(index) {
+            None => self.pages.get_mut(index).map(|p| p.background = background).is_some(),
+            Some((mi, _)) => self.masters.get_mut(mi).map(|m| m.background = background).is_some(),
+        }
+    }
+
+    /// The colour scheme colours: the opened file's, else [`DEFAULT_SCHEME`].
+    pub fn scheme(&self) -> [Rgb; 8] {
+        self.scheme_colors.unwrap_or(DEFAULT_SCHEME)
+    }
+
+    /// The background shown on page `index`: its own, else its master's (a page that ignores
+    /// its master shows only its own). A master surface shows the master's own.
+    pub fn shown_background(&self, index: usize) -> Option<&PageBackground> {
+        if master_surface_parts(index).is_some() {
+            return self.background_of(index);
+        }
+        let p = self.pages.get(index)?;
+        p.background.as_ref().or_else(|| {
+            let m = self.masters.get(p.master.filter(|_| !p.ignore_master)?)?;
+            m.background.as_ref()
+        })
     }
 
     /// Every shape list of the document: each page's, then each master's halves.

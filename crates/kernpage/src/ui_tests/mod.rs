@@ -38,3 +38,4 @@ mod update_notice;
 mod text_edit;
 mod text_valign;
 mod theme;
+mod page_background;
