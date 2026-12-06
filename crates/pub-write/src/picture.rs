@@ -98,7 +98,7 @@ fn fail<T>(m: impl Into<String>) -> Result<T> {
     Err(WriteError::Picture(m.into()))
 }
 
-fn check_source(s: &PictureSource) -> Result<()> {
+pub(crate) fn check_source(s: &PictureSource) -> Result<()> {
     if s.image.is_empty() || !s.format.matches(s.image) {
         return fail("the image bytes are not a PNG/JPEG file of the stated format");
     }
@@ -112,7 +112,7 @@ fn base_name(file_name: &str) -> &str {
     file_name.rsplit(['/', '\\']).next().unwrap_or(file_name)
 }
 
-fn stem(file_name: &str) -> &str {
+pub(crate) fn stem(file_name: &str) -> &str {
     let n = base_name(file_name);
     match n.rfind('.') {
         Some(i) if i > 0 => &n[..i],
@@ -121,7 +121,7 @@ fn stem(file_name: &str) -> &str {
 }
 
 /// UTF-16LE with a terminating NUL.
-fn utf16z(s: &str) -> Vec<u8> {
+pub(crate) fn utf16z(s: &str) -> Vec<u8> {
     s.encode_utf16()
         .chain(std::iter::once(0))
         .flat_map(u16::to_le_bytes)
@@ -133,7 +133,7 @@ fn utf16z(s: &str) -> Vec<u8> {
 /// Find the picture's store entry by its MD4 uid and take a reference, or append a new entry
 /// (creating the 0xF001 after the 0xF006 header when there is none) and its delay record.
 /// Returns the 1-based store index.
-fn acquire_blip(head: &mut Rec, delay: &mut Vec<u8>, s: &PictureSource) -> Result<u32> {
+pub(crate) fn acquire_blip(head: &mut Rec, delay: &mut Vec<u8>, s: &PictureSource) -> Result<u32> {
     let uid = md4(s.image);
     let kids = head.kids_mut()?;
     let at = match kids.iter().position(|r| r.ty == 0xF001) {
@@ -190,7 +190,7 @@ fn acquire_blip(head: &mut Rec, delay: &mut Vec<u8>, s: &PictureSource) -> Resul
 
 /// Drop one reference of store entry `pib` (1-based); the last one turns the entry into an
 /// empty placeholder (all zero but the tag, spec 4C.1.6/7).
-fn release_blip(head: &mut Rec, pib: u32) -> Result<()> {
+pub(crate) fn release_blip(head: &mut Rec, pib: u32) -> Result<()> {
     let store = head
         .kids_mut()?
         .iter_mut()
@@ -215,9 +215,27 @@ fn release_blip(head: &mut Rec, pib: u32) -> Result<()> {
     Ok(())
 }
 
+/// After the shape that used store entry `pib` (1-based) is gone and its reference count was
+/// lowered: an entry nobody references any more becomes an empty placeholder (spec 4C.1.6/7).
+pub(crate) fn free_if_unused(head: &mut Rec, pib: u32) -> Result<()> {
+    let Some(store) = head.kids_mut()?.iter_mut().find(|r| r.ty == 0xF001) else {
+        return Ok(());
+    };
+    let Some(e) = store.kids_mut()?.get_mut((pib as usize).wrapping_sub(1)) else {
+        return Ok(());
+    };
+    let d = e.data_mut()?;
+    if d.len() == BSE_LEN && rd(d, 24)? == 0 && rd(d, 20)? != 0 {
+        let mut z = vec![0u8; BSE_LEN];
+        z[18..20].copy_from_slice(&BSE_TAG.to_le_bytes());
+        *e = Rec::atom(0x0002, 0xF007, z);
+    }
+    Ok(())
+}
+
 /// Rewrite the delay stream from the live entries only, offsets recomputed from 0; drop the
 /// whole 0xF001 and empty the stream when no live entry is left (spec 4C.1.2, 4C.1.7).
-fn compact_store(head: &mut Rec, delay: &mut Vec<u8>) -> Result<()> {
+pub(crate) fn compact_store(head: &mut Rec, delay: &mut Vec<u8>) -> Result<()> {
     let kids = head.kids_mut()?;
     let Some(pos) = kids.iter().position(|r| r.ty == 0xF001) else {
         delay.clear();
@@ -285,7 +303,7 @@ fn prop_table(r: &Rec) -> Result<PropTable> {
     Ok((list, data))
 }
 
-fn encode_props(vi_ver: u16, ty: u16, list: &[(u16, u32)], data: &[u8]) -> Rec {
+pub(crate) fn encode_props(vi_ver: u16, ty: u16, list: &[(u16, u32)], data: &[u8]) -> Rec {
     let mut r = props(vi_ver, ty, list);
     if let Body::Atom(d) = &mut r.body {
         d.extend_from_slice(data);
@@ -564,7 +582,7 @@ pub(crate) fn drop_overlap_refs(cts: &mut Cts, id: u32) -> Result<()> {
 }
 
 /// Install `contents`, `escher` and `delay` (creating the delay stream if the file lacks it).
-fn install_all(input: &[u8], contents: &[u8], escher: &[u8], delay: &[u8]) -> Result<Vec<u8>> {
+pub(crate) fn install_all(input: &[u8], contents: &[u8], escher: &[u8], delay: &[u8]) -> Result<Vec<u8>> {
     let out = install(input, contents, escher)?;
     let mut cf = CompoundFile::open(Cursor::new(out))?;
     if !cf.is_stream(DELAY_PATH) {

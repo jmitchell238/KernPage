@@ -1056,8 +1056,12 @@ fn picture_texture_and_pattern_backgrounds_are_drawn() {
     // The tile count is capped.
     assert!(count(&tex, b" Do\n") <= 2600, "{}", count(&tex, b" Do\n"));
     let (_, pat) = render_gen("bg-pattern");
-    // Two of 64 pixels are fore (black): the page is drawn light grey.
-    assert!(near(fills(&pat)[0], [0.969, 0.969, 0.969]), "{:?}", fills(&pat)[0]);
+    // The real bitmap: the back colour (white) under a small image of the repeated cell, which is
+    // copied across the page (not the average grey).
+    assert!(near(fills(&pat)[0], [1.0, 1.0, 1.0]), "{:?}", fills(&pat)[0]);
+    assert!(count(&pat, b"/Subtype /Image") >= 1);
+    let copies = count(&pat, b" Do\n");
+    assert!((100..=400).contains(&copies), "{copies}");
 }
 
 #[kernpage_samples::test]

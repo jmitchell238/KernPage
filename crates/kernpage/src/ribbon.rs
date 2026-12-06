@@ -1058,7 +1058,7 @@ impl App {
         group(ui, "Palettes", false, |ui| scheme_gallery(ui));
         group(ui, "Page Background", false, |ui| {
             soon_dd(ui, Icon::Fonts, "Fonts", true);
-            soon_dd(ui, Icon::Background, "Apply\nImage", true);
+            self.apply_image_button(ui);
             self.background_menu(ui);
             self.master_pages_dropdown(ui);
         });

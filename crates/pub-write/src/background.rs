@@ -2,24 +2,28 @@
 //!
 //! A background is a kind-1 `Contents` object whose parent is the page; item 10 of the page object
 //! names it, and it is NOT in the page's child list. Its Escher shape is a page-sized rectangle added
-//! to the top group of the drawing with id 2. Only solid and gradient fills are written; a picture,
-//! texture or pattern that came from the file is kept untouched.
+//! to the top group of the drawing with id 2. Solid, gradient, picture (stretched) and tiled picture
+//! fills are written; a pattern that came from the file is kept untouched.
 
 use super::group::{
-    drawing_counters, find_path, group_counters, install, rd, rec_at, Body, Cts, EscherDoc, Rec,
-    GROUP_ENTRY,
+    drawing_counters, find_path, group_counters, install, put, rd, rec_at, Body, Cts, EscherDoc,
+    Rec, GROUP_ENTRY,
 };
 use super::masters::ref_item;
-use super::pages::{strip_escher, EMPTY_SLOT};
+use super::pages::{adjust_crefs, picture_indexes, strip_escher, EMPTY_SLOT};
 use super::pagesetup::{edit_object, put_item};
+use super::picture::{
+    acquire_blip, check_source, compact_store, encode_props, free_if_unused, install_all, stem,
+    utf16z, PictureKind, PictureSource,
+};
 use super::shape::props;
 use super::{Result, WriteError};
 use pub_format::background::{
-    FILL_SHADE_SCALE, GRADIENT_FOCUS, PROP_FILL_ANGLE, PROP_FILL_BACK, PROP_FILL_COLOR,
-    PROP_FILL_FOCUS, PROP_FILL_OPACITY, PROP_FILL_TYPE,
+    FILL_PICTURE, FILL_SHADE_SCALE, FILL_TEXTURE, GRADIENT_FOCUS, PROP_FILL_ANGLE, PROP_FILL_BACK,
+    PROP_FILL_BLIP, PROP_FILL_COLOR, PROP_FILL_FOCUS, PROP_FILL_OPACITY, PROP_FILL_TYPE,
 };
 use pub_format::items::{decode_block, find_int};
-use pub_format::{Background, Color, Streams};
+use pub_format::{Background, Color, PictureFormat, Streams};
 use std::collections::HashSet;
 
 const KIND_PAGE: u64 = 67;
@@ -43,9 +47,36 @@ fn color_value(c: Color) -> u32 {
     }
 }
 
-/// The property tables (OPT and tertiary OPT) of a solid or gradient background.
-fn fill_records(bg: &Background) -> Result<(Rec, Rec)> {
+/// The picture of a picture or tiled background as a source to embed, or `None` for any other fill.
+fn picture_source<'a>(bg: &'a Background, name: &'a str) -> Result<Option<PictureSource<'a>>> {
+    let (Background::Picture { blip } | Background::Tiled { blip }) = bg else {
+        return Ok(None);
+    };
+    let format = match blip.format {
+        PictureFormat::Png => PictureKind::Png,
+        PictureFormat::Jpeg => PictureKind::Jpeg,
+        _ => {
+            return Err(WriteError::Unsupported(
+                "only PNG and JPEG pictures can be page backgrounds".into(),
+            ))
+        }
+    };
+    let src = PictureSource {
+        image: &blip.bytes,
+        format,
+        file_name: if name.is_empty() { "background" } else { name },
+        modified: None,
+    };
+    check_source(&src)?;
+    Ok(Some(src))
+}
+
+/// The property tables (OPT and tertiary OPT) of a background. `pib` is the 1-based picture store
+/// index of a picture or tiled fill, `name` its file name without extension.
+fn fill_records(bg: &Background, pib: Option<u32>, name: &str) -> Result<(Rec, Rec)> {
     let mut p: Vec<(u16, u32)> = vec![(0x7F, 0x01FF_01FF)];
+    let mut data = Vec::new();
+    let mut tertiary_bools = 0x0060_0000;
     match bg {
         Background::Solid {
             color,
@@ -72,26 +103,57 @@ fn fill_records(bg: &Background) -> Result<(Rec, Rec)> {
             }
             p.push((PROP_FILL_FOCUS, GRADIENT_FOCUS));
         }
-        _ => return fail("only solid and gradient backgrounds can be written"),
+        Background::Picture { .. } | Background::Tiled { .. } => {
+            let Some(pib) = pib else {
+                return fail("a picture background needs a picture store entry");
+            };
+            let (fill, bools) = if matches!(bg, Background::Tiled { .. }) {
+                (FILL_TEXTURE, 0x0020_0000)
+            } else {
+                (FILL_PICTURE, 0x0060_0000)
+            };
+            tertiary_bools = bools;
+            data = utf16z(name);
+            p.push((PROP_FILL_TYPE, fill));
+            // 0x4000: the value is a picture store index; 0x8000: complex (the file name).
+            p.push((PROP_FILL_BLIP | 0x4000, pib));
+            p.push((0x187 | 0xC000, data.len() as u32));
+        }
+        _ => return fail("only solid, gradient, picture and tiled backgrounds can be written"),
     }
     p.extend([(0x1BF, 0x001F_001C), (0x1FF, 0x000C_0000)]);
-    p.sort_by_key(|e| e.0);
+    p.sort_by_key(|e| e.0 & 0x3FFF);
     let t = [
-        (0x1BF, 0x0060_0000),
+        (0x1BF, tertiary_bools),
         (0x1FF, 0x0040_0040),
         (0x8FF, 0x0001_0000),
     ];
-    Ok((props(3, 0xF00B, &p), props(3, 0xF122, &t)))
+    Ok((
+        encode_props(3, 0xF00B, &p, &data),
+        props(3, 0xF122, &t),
+    ))
 }
 
 /// Set (`Some`), change or remove (`None`) the background of document page `surface` or of a master
-/// page (a [`pub_format::master_surface`] index). Only [`Background::Solid`] and
-/// [`Background::Gradient`] can be set; asking for the background the file already has changes
-/// nothing, so pictures, textures and patterns survive a save.
+/// page (a [`pub_format::master_surface`] index). [`Background::Solid`], [`Background::Gradient`]
+/// and, from PNG or JPEG bytes, [`Background::Picture`] and [`Background::Tiled`] can be set (a
+/// picture is named "background"; see [`set_background_named`]); asking for the background the
+/// file already has changes nothing, so a pattern survives a save.
 pub fn set_background(
     input: &[u8],
     surface: usize,
     background: Option<&Background>,
+) -> Result<Vec<u8>> {
+    set_background_named(input, surface, background, "")
+}
+
+/// [`set_background`] with the name a picture fill is stored under: the file name, with or without
+/// folders and extension (empty = "background").
+pub fn set_background_named(
+    input: &[u8],
+    surface: usize,
+    background: Option<&Background>,
+    file_name: &str,
 ) -> Result<Vec<u8>> {
     let doc = pub_format::read_bytes(input)?;
     let page = doc
@@ -102,11 +164,12 @@ pub fn set_background(
         return Ok(input.to_vec());
     }
     if let Some(bg) = background {
-        if !matches!(bg, Background::Solid { .. } | Background::Gradient { .. }) {
+        if matches!(bg, Background::Pattern { .. }) {
             return Err(WriteError::Unsupported(
-                "only solid and gradient page backgrounds can be written".into(),
+                "pattern page backgrounds cannot be written".into(),
             ));
         }
+        picture_source(bg, file_name)?;
     }
     let streams = Streams::from_cfb(input)?;
     let cts = Cts::parse(&streams.contents)?;
@@ -127,13 +190,13 @@ pub fn set_background(
         Some(Background::Solid { .. } | Background::Gradient { .. })
     );
     match current {
-        Some(obj) if editable => change(input, &streams, cts, obj, bg),
+        Some(obj) if editable && is_color(bg) => change(input, &streams, cts, obj, bg),
         // A picture, texture or pattern (or a fill we cannot read) is replaced.
         Some(obj) => {
             let removed = remove(input, &streams, cts, owner, obj)?;
-            set_background(&removed, surface, background)
+            set_background_named(&removed, surface, background, file_name)
         }
-        None => add(input, &streams, cts, &doc, owner, bg),
+        None => add(input, &streams, cts, &doc, owner, bg, file_name),
     }
 }
 
@@ -155,10 +218,18 @@ fn add(
     doc: &pub_format::Document,
     owner: usize,
     bg: &Background,
+    file_name: &str,
 ) -> Result<Vec<u8>> {
     let mut esc = EscherDoc::parse(&streams.escher)?;
+    let mut delay = streams.delay.clone();
     let di = background_drawing(&esc)?;
-    let (opt, tertiary) = fill_records(bg)?;
+    let source = picture_source(bg, file_name)?;
+    let pib = source
+        .as_ref()
+        .map(|s| acquire_blip(&mut esc.head, &mut delay, s))
+        .transpose()?;
+    let name = stem(file_name);
+    let (opt, tertiary) = fill_records(bg, pib, if name.is_empty() { "background" } else { name })?;
     let (new_id, at) = {
         let (slot, at) = cts.tail()?;
         (slot as u32, at)
@@ -203,6 +274,17 @@ fn add(
     group_counters(&mut esc.head, dgid, 1, 1)?;
 
     // ---- Contents: the object (not in the page's child list), its index entry, item 10.
+    add_object(&mut cts, owner, new_id as usize, at)?;
+    if source.is_some() {
+        install_all(input, &cts.finish()?, &esc.to_bytes(), &delay)
+    } else {
+        install(input, &cts.finish()?, &esc.to_bytes())
+    }
+}
+
+/// Add the kind-1 object of a background as object `new_id` (the next free slot) at block offset
+/// `at`, child of page `owner`, and point item 10 of the page at it.
+fn add_object(cts: &mut Cts, owner: usize, new_id: usize, at: usize) -> Result<()> {
     let mut body = vec![0u8; 4];
     body.extend_from_slice(&[0x04, 0x10, 0x03, 0x00]);
     body.extend_from_slice(&[0x0c, 0x28, 0, 0, 0, 0, 0, 0, 0, 0]);
@@ -215,14 +297,84 @@ fn add(
     cts.shift(at, true, body.len() as isize)?;
     let mut entry = GROUP_ENTRY.to_vec();
     entry[8] = KIND_SHAPE;
-    cts.insert_entries(new_id as usize, vec![entry])?;
-    cts.set_int(new_id as usize, 4, at)?;
-    cts.set_int(new_id as usize, 5, owner)?;
-    edit_object(&mut cts, owner, |items| {
-        put_item(items, ref_item(ITEM_BACKGROUND, new_id as usize));
+    cts.insert_entries(new_id, vec![entry])?;
+    cts.set_int(new_id, 4, at)?;
+    cts.set_int(new_id, 5, owner)?;
+    edit_object(cts, owner, |items| {
+        put_item(items, ref_item(ITEM_BACKGROUND, new_id));
         Ok(())
-    })?;
-    install(input, &cts.finish()?, &esc.to_bytes())
+    })
+}
+
+/// Give page `to_page` a copy of the background of page `from_page` (duplicating a page, spec
+/// 4Y.6): a new kind-1 object, item 10 on the new page, a copy of the shape in the background
+/// drawing with its own shape id, and one more reference to the picture of a picture fill.
+pub(crate) fn copy_background(
+    cts: &mut Cts,
+    esc: &mut EscherDoc,
+    from_page: usize,
+    to_page: usize,
+) -> Result<()> {
+    let off = cts.offset(from_page)?;
+    let Some(obj) = find_int(&decode_block(&cts.blocks, off)?, ITEM_BACKGROUND) else {
+        return Ok(());
+    };
+    let want = obj as u32;
+    let found = esc.drawings.iter().enumerate().find_map(|(di, (_, d))| {
+        d.find(0xF003)
+            .and_then(|g| {
+                g.kids()
+                    .iter()
+                    .find(|k| k.ty == 0xF004 && k.object() == Some(want))
+            })
+            .map(|k| (di, k.clone()))
+    });
+    let Some((di, mut cont)) = found else {
+        return fail("the background shape is not in the drawing");
+    };
+    let (new_id, at) = {
+        let (slot, at) = cts.tail()?;
+        (slot as u32, at)
+    };
+    let drawing = &mut esc.drawings[di].1;
+    let dgid = drawing.find(0xF008).map_or(0, |r| r.vi >> 4);
+    let spid = match drawing.find(0xF008).map(|r| &r.body) {
+        Some(Body::Atom(d)) => rd(d, 4)? + 1,
+        _ => return fail("the drawing has no 0xF008"),
+    };
+    for k in cont.kids_mut()? {
+        match k.ty {
+            0xF00A => put(k.data_mut()?, 0, spid)?,
+            0xF011 => {
+                let d = k.data_mut()?;
+                if d.len() != 10 {
+                    return fail("unexpected client data in a background shape");
+                }
+                put(d, 6, new_id)?;
+            }
+            _ => {}
+        }
+    }
+    let mut pibs = Vec::new();
+    picture_indexes(&cont, &mut pibs);
+    drawing_counters(drawing, 1, Some(spid))?;
+    drawing
+        .kids_mut()?
+        .iter_mut()
+        .find(|r| r.ty == 0xF003)
+        .ok_or_else(|| WriteError::Shape("the drawing has no page group".into()))?
+        .kids_mut()?
+        .push(cont);
+    group_counters(&mut esc.head, dgid, 1, 1)?;
+    if !pibs.is_empty() {
+        adjust_crefs(&mut esc.head, &mut 0, &pibs, 1);
+    }
+    add_object(cts, to_page, new_id as usize, at)
+}
+
+/// `true` for the fills that are only colours (they are changed in place).
+fn is_color(bg: &Background) -> bool {
+    matches!(bg, Background::Solid { .. } | Background::Gradient { .. })
 }
 
 /// Replace the fill of the existing solid or gradient background object `obj`.
@@ -234,7 +386,7 @@ fn change(
     bg: &Background,
 ) -> Result<Vec<u8>> {
     let mut esc = EscherDoc::parse(&streams.escher)?;
-    let (opt, tertiary) = fill_records(bg)?;
+    let (opt, tertiary) = fill_records(bg, None, "")?;
     let want = obj as u32;
     let pred = |r: &Rec| r.ty == 0xF004 && r.object() == Some(want);
     let (di, path) = esc
@@ -285,8 +437,33 @@ fn remove(
     while cts.entries.last().is_some_and(|e| *e == EMPTY_SLOT) {
         cts.entries.pop();
     }
+    // The pictures the shape used (a picture fill, spec 4Y.3): one reference less each, and an
+    // entry nobody uses any more is freed as deleting a picture does.
+    let mut pibs = Vec::new();
+    {
+        let esc = EscherDoc::parse(&streams.escher)?;
+        let want = obj as u32;
+        for (_, d) in &esc.drawings {
+            if let Some(k) = d.find(0xF003).and_then(|g| {
+                g.kids()
+                    .iter()
+                    .find(|k| k.ty == 0xF004 && k.object() == Some(want))
+            }) {
+                picture_indexes(k, &mut pibs);
+            }
+        }
+    }
     let escher = strip_escher(&streams.escher, &HashSet::from([obj as u32]))?;
-    install(input, &cts.finish()?, &escher)
+    if pibs.is_empty() {
+        return install(input, &cts.finish()?, &escher);
+    }
+    let mut esc = EscherDoc::parse(&escher)?;
+    let mut delay = streams.delay.clone();
+    for pib in pibs {
+        free_if_unused(&mut esc.head, pib)?;
+    }
+    compact_store(&mut esc.head, &mut delay)?;
+    install_all(input, &cts.finish()?, &esc.to_bytes(), &delay)
 }
 
 /// Make every background shape cover a page of `width` x `height` EMU (after a page size change).
