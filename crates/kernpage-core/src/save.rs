@@ -1996,8 +1996,8 @@ impl SaveSource {
         }
     }
 
-    /// Page and master backgrounds that differ from the opened file's (spec 4Y). A picture,
-    /// texture or pattern the editor did not change stays as it is in the file.
+    /// Page and master backgrounds that differ from the opened file's (spec 4Y). A pattern the
+    /// editor did not change stays as it is in the file.
     fn plan_backgrounds(&self, doc: &Document, plan: &mut SavePlan, unsupported: &mut Unsupported) {
         let base = &self.baseline;
         let mut change = |surface: usize, before: Option<&PageBackground>, now: Option<&PageBackground>| {
@@ -2005,13 +2005,15 @@ impl SaveSource {
                 return;
             }
             if now.is_some_and(|b| !b.is_writable()) {
-                unsupported.add("picture, texture and pattern page backgrounds");
+                unsupported.add("pattern page backgrounds and pictures that are not PNG or JPEG");
                 return;
             }
             plan.backgrounds.push(BackgroundChange { surface, background: now.cloned() });
         };
         for (ci, p) in doc.pages.iter().enumerate() {
-            let before = base.pages.iter().find(|b| b.id == p.id).and_then(|b| b.background.as_ref());
+            // A page saved as a duplicate starts with a copy of the file's background of its source.
+            let from = plan.duplicated.iter().find(|d| d.0 == p.id).map_or(p.id, |d| d.1);
+            let before = base.pages.iter().find(|b| b.id == from).and_then(|b| b.background.as_ref());
             change(ci, before, p.background.as_ref());
         }
         if base.masters.is_empty() {

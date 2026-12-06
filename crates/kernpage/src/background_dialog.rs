@@ -8,7 +8,8 @@ use crate::pagebg::{blend_white, gradient_t};
 use crate::render::color;
 use crate::widgets::{Btn, ACCENT_COLOR};
 use eframe::egui::{self, accesskit::Role, epaint::Vertex, Color32, Key, Popup, Stroke};
-use kernpage_core::{BgColor, Command, PageBackground, Rgb};
+use kernpage_core::{BgColor, Command, PageBackground, PictureFormat, Rgb};
+use std::sync::Arc;
 
 /// The scheme colours the swatches offer: the main colour and accents 1 to 5.
 pub const SCHEME_NAMES: [&str; 6] = [
@@ -21,8 +22,21 @@ pub enum Kind {
     None,
     Solid,
     Gradient,
-    /// The page's picture, texture or pattern, kept as it is.
+    /// A picture stretched over the page.
+    Picture,
+    /// A picture repeated at its natural size.
+    Tiled,
+    /// The page's pattern (or a picture of a kind the editor cannot write), kept as it is.
     Kept,
+}
+
+/// The picture of a picture or tiled background and the name it is shown under.
+#[derive(Clone, PartialEq, Debug)]
+pub struct ChosenPicture {
+    pub data: Arc<Vec<u8>>,
+    pub format: PictureFormat,
+    /// The file name; empty for the picture the page already had (the file does not keep it).
+    pub name: String,
 }
 
 pub struct BackgroundDialog {
@@ -34,7 +48,9 @@ pub struct BackgroundDialog {
     pub back: BgColor,
     /// 0 = top to bottom, -90 = left to right (other angles of a file are kept).
     pub angle_deg: f32,
-    /// A picture, texture or pattern of the page; chosen again by "Keep".
+    /// The picture of the Picture and Tiled choices (shared by both).
+    pub picture: Option<ChosenPicture>,
+    /// A pattern (or unwritable picture) of the page; chosen again by "Keep".
     pub kept: Option<PageBackground>,
 }
 
@@ -50,6 +66,7 @@ impl BackgroundDialog {
             fore: accent,
             back: BgColor::rgb(Rgb::WHITE),
             angle_deg: 0.0,
+            picture: None,
             kept: None,
         };
         match current {
@@ -69,6 +86,20 @@ impl BackgroundDialog {
             }) => {
                 d.kind = Kind::Gradient;
                 (d.fore, d.back, d.angle_deg) = (*fore, *back, *angle_deg);
+            }
+            Some(
+                PageBackground::Picture { data, format } | PageBackground::Tiled { data, format },
+            ) if matches!(format, PictureFormat::Png | PictureFormat::Jpeg) => {
+                d.kind = if matches!(current, Some(PageBackground::Tiled { .. })) {
+                    Kind::Tiled
+                } else {
+                    Kind::Picture
+                };
+                d.picture = Some(ChosenPicture {
+                    data: data.clone(),
+                    format: *format,
+                    name: String::new(),
+                });
             }
             Some(other) => {
                 d.kind = Kind::Kept;
@@ -107,8 +138,25 @@ impl BackgroundDialog {
                 back: self.back,
                 angle_deg: self.angle_deg,
             }),
+            Kind::Picture | Kind::Tiled => {
+                let Some(p) = &self.picture else {
+                    return Err("Choose a picture.".to_owned());
+                };
+                let (data, format) = (p.data.clone(), p.format);
+                Some(if self.kind == Kind::Tiled {
+                    PageBackground::Tiled { data, format }
+                } else {
+                    PageBackground::Picture { data, format }
+                })
+            }
             Kind::Kept => self.kept.clone(),
         })
+    }
+
+    /// The message under the picture choices when OK cannot be used yet.
+    pub fn picture_error(&self) -> Option<String> {
+        (matches!(self.kind, Kind::Picture | Kind::Tiled) && self.picture.is_none())
+            .then(|| "Choose a picture.".to_owned())
     }
 
     /// What the preview shows: the background as far as the boxes are valid.
@@ -120,6 +168,55 @@ impl BackgroundDialog {
             }),
             _ => self.validate().ok().flatten(),
         }
+    }
+}
+
+/// Paint the dialog's preview: like [`paint_swatch`], but a picture is drawn for real (stretched
+/// to the preview, or repeated at its natural size on a page `page_w_in` inches wide).
+fn paint_preview(
+    ui: &egui::Ui,
+    pics: &mut crate::render::PictureCache,
+    rect: egui::Rect,
+    bg: Option<&PageBackground>,
+    page_w_in: f32,
+) {
+    let mut draw = |data: &Arc<Vec<u8>>, tiled: bool| -> bool {
+        let ctx = ui.ctx();
+        if tiled {
+            let Some(tex) = pics.get_repeat(ctx, data) else {
+                return false;
+            };
+            let dpi = pub_format::background::natural_dpi(data);
+            let per_inch = rect.width() / page_w_in.max(1.0);
+            let size = tex.size_vec2() / dpi * per_inch;
+            let uv = egui::Rect::from_min_max(
+                egui::Pos2::ZERO,
+                egui::pos2(rect.width() / size.x.max(1.0), rect.height() / size.y.max(1.0)),
+            );
+            ui.painter().image(tex.id(), rect, uv, Color32::WHITE);
+        } else {
+            let Some(tex) = pics.get(ctx, data) else {
+                return false;
+            };
+            let uv = egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0));
+            ui.painter().image(tex.id(), rect, uv, Color32::WHITE);
+        }
+        true
+    };
+    match bg {
+        Some(PageBackground::Picture { data, format }) | Some(PageBackground::Tiled { data, format })
+            if matches!(format, PictureFormat::Png | PictureFormat::Jpeg) =>
+        {
+            ui.painter().rect_filled(rect, 0.0, Color32::WHITE);
+            let tiled = matches!(bg, Some(PageBackground::Tiled { .. }));
+            if draw(data, tiled) {
+                #[cfg(test)]
+                preview_probe::drawn_picture(tiled);
+                return;
+            }
+            paint_swatch(ui, rect, bg);
+        }
+        _ => paint_swatch(ui, rect, bg),
     }
 }
 
@@ -256,6 +353,36 @@ impl App {
         ));
     }
 
+    /// Page Design > Apply Image: a split button, enabled while exactly one picture is selected.
+    /// The button stretches the picture over the page; its menu also offers tiling it.
+    pub(crate) fn apply_image_button(&mut self, ui: &mut egui::Ui) {
+        let has = self.selected_picture().is_some();
+        let (main, arrow) = crate::widgets::large_split(
+            ui,
+            Btn::large(Icon::Background, "Apply\nImage")
+                .enabled(has)
+                .tip("Use the selected picture as the page background"),
+        );
+        let mut tiled: Option<bool> = None;
+        if main.clicked() && has && !arrow.clicked() {
+            tiled = Some(false);
+        }
+        Popup::menu(&arrow).show(|ui| {
+            ui.set_min_width(120.0);
+            if ui.button("Fill Page").clicked() {
+                tiled = Some(false);
+                ui.close();
+            }
+            if ui.button("Tile Page").clicked() {
+                tiled = Some(true);
+                ui.close();
+            }
+        });
+        if let Some(t) = tiled.filter(|_| has) {
+            self.apply_image(t);
+        }
+    }
+
     /// The Background drop-down of the Page Design tab.
     pub(crate) fn background_menu(&mut self, ui: &mut egui::Ui) {
         let has = self.editor.is_some();
@@ -333,10 +460,11 @@ impl App {
 
     pub(crate) fn background_dialog_ui(&mut self, ctx: &egui::Context) {
         let scheme = self.scheme_colors();
+        let page_w_in = self.page_size().0 as f32 / 914_400.0;
         let Some(d) = &mut self.background_dialog else {
             return;
         };
-        let (mut ok, mut cancel) = (false, false);
+        let (mut ok, mut cancel, mut choose) = (false, false, false);
         egui::Modal::new(egui::Id::new("background_dialog")).show(ctx, |ui| {
             ui.heading("Page Background");
             ui.separator();
@@ -393,18 +521,32 @@ impl App {
                             }
                         });
                     }
+                    for (kind, label) in [(Kind::Picture, "Picture"), (Kind::Tiled, "Tiled picture")] {
+                        ui.radio_value(&mut d.kind, kind, label);
+                        if d.kind == kind {
+                            ui.horizontal(|ui| {
+                                ui.add_space(18.0);
+                                if ui.button("Choose Picture...").clicked() {
+                                    choose = true;
+                                }
+                                let shown = match &d.picture {
+                                    Some(p) if p.name.is_empty() => "Current picture",
+                                    Some(p) => p.name.as_str(),
+                                    None => "No picture chosen",
+                                };
+                                ui.add(egui::Label::new(shown).truncate());
+                            });
+                            crate::page_dialog::error_line(ui, d.picture_error().as_deref());
+                        }
+                    }
                     if d.kept.is_some() {
-                        ui.radio_value(
-                            &mut d.kind,
-                            Kind::Kept,
-                            "Picture, texture or pattern from the file",
-                        );
+                        ui.radio_value(&mut d.kind, Kind::Kept, "Pattern or picture from the file");
                     }
                 });
                 // A small page showing the result.
                 let (rect, _) =
                     ui.allocate_exact_size(egui::vec2(96.0, 124.0), egui::Sense::hover());
-                paint_swatch(ui, rect, d.preview().as_ref());
+                paint_preview(ui, &mut self.pics, rect, d.preview().as_ref(), page_w_in);
                 ui.painter().rect_stroke(
                     rect,
                     0.0,
@@ -428,6 +570,13 @@ impl App {
                 cancel = true;
             }
         });
+        if choose {
+            if let Some(p) = self.pick_background_picture() {
+                if let Some(d) = &mut self.background_dialog {
+                    d.picture = Some(p);
+                }
+            }
+        }
         if ok {
             // Invalid input keeps the dialog open; the message is already shown.
             if let Some(bg) = self
@@ -517,6 +666,28 @@ fn color_button(ui: &mut egui::Ui, id: &str, value: &mut BgColor, scheme: &[Rgb;
     });
 }
 
+/// Test-only record of the pictures the dialog's preview drew (`true` = tiled).
+#[cfg(test)]
+pub mod preview_probe {
+    use std::cell::RefCell;
+
+    thread_local! {
+        static DRAWN: RefCell<Vec<bool>> = const { RefCell::new(Vec::new()) };
+    }
+
+    pub fn clear() {
+        DRAWN.with(|d| d.borrow_mut().clear());
+    }
+
+    pub fn drawn() -> Vec<bool> {
+        DRAWN.with(|d| d.borrow().clone())
+    }
+
+    pub(super) fn drawn_picture(tiled: bool) {
+        DRAWN.with(|d| d.borrow_mut().push(tiled));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -546,10 +717,11 @@ mod tests {
             angle_deg: -90.0,
         };
         assert_eq!(dialog(Some(&grad)).validate().unwrap(), Some(grad));
-        // A picture of the file is kept, and replaced when another kind is chosen.
-        let pic = PageBackground::Picture {
+        // A pattern of the file is kept, and replaced when another kind is chosen.
+        let pic = PageBackground::Pattern {
+            fore: BgColor::rgb(Rgb::BLACK),
+            back: BgColor::rgb(Rgb::WHITE),
             data: std::sync::Arc::new(vec![1, 2, 3]),
-            format: kernpage_core::PictureFormat::Png,
         };
         let mut d = dialog(Some(&pic));
         assert_eq!((d.kind, d.validate().unwrap()), (Kind::Kept, Some(pic)));
@@ -595,5 +767,52 @@ mod tests {
                 angle_deg: 0.0
             }
         );
+    }
+
+    #[test]
+    fn a_picture_needs_choosing_and_gives_a_stretched_or_tiled_background() {
+        let mut d = dialog(None);
+        d.kind = Kind::Picture;
+        assert!(d.validate().is_err() && d.picture_error().is_some());
+        let data = std::sync::Arc::new(vec![1, 2, 3]);
+        d.picture = Some(ChosenPicture {
+            data: data.clone(),
+            format: PictureFormat::Png,
+            name: "a.png".into(),
+        });
+        assert!(d.picture_error().is_none());
+        assert_eq!(
+            d.validate().unwrap(),
+            Some(PageBackground::Picture { data: data.clone(), format: PictureFormat::Png })
+        );
+        d.kind = Kind::Tiled;
+        assert_eq!(
+            d.validate().unwrap(),
+            Some(PageBackground::Tiled { data, format: PictureFormat::Png })
+        );
+        // Another kind needs no picture.
+        d.kind = Kind::None;
+        assert!(d.picture_error().is_none() && d.validate().unwrap().is_none());
+    }
+
+    #[test]
+    fn an_existing_picture_background_opens_as_that_choice_and_a_pattern_is_kept() {
+        let data = std::sync::Arc::new(vec![1, 2, 3]);
+        for (bg, kind) in [
+            (PageBackground::Picture { data: data.clone(), format: PictureFormat::Jpeg }, Kind::Picture),
+            (PageBackground::Tiled { data: data.clone(), format: PictureFormat::Png }, Kind::Tiled),
+        ] {
+            let d = dialog(Some(&bg));
+            assert_eq!(d.kind, kind);
+            assert_eq!(d.validate().unwrap(), Some(bg));
+        }
+        // A picture the editor cannot write, and a pattern, are kept as they are.
+        for bg in [
+            PageBackground::Picture { data: data.clone(), format: PictureFormat::Wmf },
+            PageBackground::Pattern { fore: BgColor::rgb(Rgb::BLACK), back: BgColor::rgb(Rgb::WHITE), data },
+        ] {
+            let d = dialog(Some(&bg));
+            assert_eq!((d.kind, d.validate().unwrap()), (Kind::Kept, Some(bg)));
+        }
     }
 }

@@ -23,7 +23,7 @@ mod table;
 mod textbox;
 mod wrapcols;
 
-pub use background::set_background;
+pub use background::{set_background, set_background_named};
 pub use blank::{new_publication, new_publication_with, NewPublication, Options as BlankOptions};
 pub use counter::bump_save_counter;
 pub use duplicate::duplicate_page;

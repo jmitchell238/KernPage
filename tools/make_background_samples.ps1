@@ -61,6 +61,16 @@ try {
         $o = "$case"; foreach ($i in 1, 2) { $b = $d.Pages($i).Background; $o += " | p$i exists=$($b.Exists)"; if ($b.Exists) { $o += " fore=$('{0:X6}' -f $b.Fill.ForeColor.RGB)" } }
         $b = $d.MasterPages(1).Background; $o += " | master exists=$($b.Exists)"; $o; $d.Close()
     }
+    # A page with a background, duplicated (Page.Duplicate) after a save: solid, then picture.
+    foreach ($case in 'bg-dup-solid', 'bg-dup-picture') {
+        $path = Join-Path $OutDir "$case.pub"; Copy-Item $template $path -Force
+        $d = $app.Open($path); $b = $d.Pages(1).Background; $b.Create()
+        if ($case -eq 'bg-dup-solid') { $b.Fill.Solid(); $b.Fill.ForeColor.RGB = 0x0000FF } else { $b.Fill.UserPicture($pic) }
+        $d.Save(); $d.Close(); $d = $app.Open($path); [void]$d.Pages(1).Duplicate(); $d.Save(); $d.Close()
+        $d = $app.Open($path); $o = "$case pages=$($d.Pages.Count)"
+        foreach ($i in 1..$d.Pages.Count) { $b = $d.Pages($i).Background; $o += " | p$i exists=$($b.Exists)"; if ($b.Exists) { $o += " type=$($b.Fill.Type)" } }
+        $o; $d.Close()
+    }
     # A background that was saved, then removed and saved again.
     $path = Join-Path $OutDir 'bg-removed.pub'; Copy-Item $template $path -Force
     $d = $app.Open($path); $b = $d.Pages(1).Background; $b.Create(); $b.Fill.Solid(); $b.Fill.ForeColor.RGB = 0x0000FF; $d.Save(); $d.Close()

@@ -1601,6 +1601,28 @@ It is not a PNG or JPEG picture it can read."));
         })
     }
 
+    /// The Page Background dialog's "Choose Picture...": the same picker as Insert > Pictures.
+    pub(crate) fn pick_background_picture(&mut self) -> Option<crate::background_dialog::ChosenPicture> {
+        let p = self.pick_picture()?;
+        Some(crate::background_dialog::ChosenPicture {
+            data: p.data,
+            format: p.format,
+            name: p.file.name,
+        })
+    }
+
+    /// Page Design > Apply Image: the selected picture becomes the page's background (stretched,
+    /// or repeated when `tiled`) and leaves the page, as one undo step.
+    pub fn apply_image(&mut self, tiled: bool) {
+        let Some((id, _)) = self.selected_picture() else {
+            return;
+        };
+        self.commit_edit();
+        self.selection = None;
+        self.multi.clear();
+        self.exec(Command::ApplyPictureBackground { page: self.page, id, tiled });
+    }
+
     /// Insert > Picture: the picture at its natural size, centred on the page, scaled down
     /// proportionally only when it does not fit.
     pub fn insert_picture_dialog(&mut self) {

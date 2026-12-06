@@ -126,6 +126,8 @@ pub fn duplicate_page(input: &[u8], index: usize) -> Result<Vec<u8>> {
     let s1 = Streams::from_cfb(&paged)?;
     let mut cts = Cts::parse(&s1.contents)?;
     let mut esc = EscherDoc::parse(&s1.escher)?;
+    // The background of the source page (spec 4Y.6) comes before the cloned shapes.
+    super::background::copy_background(&mut cts, &mut esc, page.object_number as usize, new_page as usize)?;
     let (font0, _) = cts.tail()?;
     let reg_parent = cts
         .slot_of_kind(91)

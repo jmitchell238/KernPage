@@ -4,7 +4,7 @@
 use kernpage_core::native::{read_kern, write_kern};
 use kernpage_core::{
     from_pub_flowed, master_surface, BgColor, Command, Document, Editor, MasterPage,
-    PageBackground, Rgb, SaveSource,
+    PageBackground, PictureFormat, Rgb, SaveSource,
 };
 use pub_format::{Background, Color};
 
@@ -194,12 +194,13 @@ fn masters_and_two_pages_of_publishers_files_open_and_save_back() {
 }
 
 #[kernpage_samples::test]
-fn pictures_textures_and_patterns_are_kept_and_not_written_by_the_editor() {
+fn pictures_textures_and_patterns_are_kept_when_unchanged_and_replaced_by_a_colour() {
     for name in ["picture", "texture", "pattern"] {
         let bytes = kernpage_samples::read(&format!("gen/bg-{name}.pub"));
         let (src, mut e) = reopen(&bytes);
         let bg = e.doc().pages[0].background.clone().expect(name);
-        assert!(!bg.is_writable(), "{name}");
+        // Pictures and textures can be written by the editor now; a pattern cannot.
+        assert_eq!(bg.is_writable(), name != "pattern", "{name}");
         // Opened and saved without a change: no change planned, the file keeps its picture.
         assert!(src.plan(e.doc()).is_empty(), "{name}");
         // A kept background goes through .kern too.
@@ -223,17 +224,195 @@ fn pictures_textures_and_patterns_are_kept_and_not_written_by_the_editor() {
             "{name}"
         );
     }
-    // Choosing a picture is reported, never written wrongly.
+    // Choosing a pattern is reported, never written wrongly.
     let (src, mut e) = reopen(&kernpage_samples::read("gen/bg-none.pub"));
-    let pic = reopen(&kernpage_samples::read("gen/bg-picture.pub"))
+    let pat = reopen(&kernpage_samples::read("gen/bg-pattern.pub"))
         .1
         .doc()
         .pages[0]
         .background
         .clone()
         .unwrap();
-    set(&mut e, 0, Some(pic));
+    set(&mut e, 0, Some(pat));
     assert!(!src.plan(e.doc()).unsupported.is_empty());
+}
+
+fn background_of_sample(name: &str) -> PageBackground {
+    reopen(&kernpage_samples::read(&format!("gen/bg-{name}.pub")))
+        .1
+        .doc()
+        .pages[0]
+        .background
+        .clone()
+        .unwrap()
+}
+
+#[kernpage_samples::test]
+fn a_picture_or_tiled_background_is_saved_into_a_file_and_reopens_the_same() {
+    for name in ["picture", "texture"] {
+        let bg = background_of_sample(name);
+        let (src, mut e) = reopen(&kernpage_samples::read("gen/bg-none.pub"));
+        set(&mut e, 0, Some(bg.clone()));
+        let plan = src.plan(e.doc());
+        assert!(plan.unsupported.is_empty(), "{name}: {:?}", plan.unsupported);
+        assert_eq!(plan.backgrounds.len(), 1, "{name}");
+        let (bytes, _) = src.build(e.doc()).unwrap();
+        let (src2, mut e2) = reopen(&bytes);
+        assert_eq!(e2.doc().pages[0].background, Some(bg.clone()), "{name}");
+        // Saved again without a change: nothing to write; then removed again.
+        assert!(src2.plan(e2.doc()).is_empty(), "{name}");
+        set(&mut e2, 0, None);
+        let (gone, _) = src2.build(e2.doc()).unwrap();
+        assert_eq!(reopen(&gone).1.doc().pages[0].background, None, "{name}");
+        // .kern keeps the picture too.
+        let kern = write_kern(e.doc()).unwrap();
+        assert_eq!(read_kern(&kern).unwrap().pages[0].background, Some(bg), "{name}");
+    }
+}
+
+#[kernpage_samples::test]
+fn a_metafile_picture_background_is_reported_not_written() {
+    let (src, mut e) = reopen(&kernpage_samples::read("gen/bg-none.pub"));
+    set(
+        &mut e,
+        0,
+        Some(PageBackground::Picture {
+            data: std::sync::Arc::new(vec![1, 2, 3]),
+            format: kernpage_core::PictureFormat::Wmf,
+        }),
+    );
+    assert!(!src.plan(e.doc()).unsupported.is_empty());
+}
+
+#[kernpage_samples::test]
+fn a_duplicated_page_carries_the_background_and_saves_with_it() {
+    for name in ["solid-red", "picture", "texture", "pattern"] {
+        let (src, mut e) = reopen(&kernpage_samples::read(&format!("gen/bg-{name}.pub")));
+        let bg = e.doc().pages[0].background.clone().expect(name);
+        e.execute(Command::DuplicatePage { page: 0 }).unwrap();
+        assert_eq!(e.doc().pages[1].background, Some(bg.clone()), "{name}");
+        let plan = src.plan(e.doc());
+        assert!(plan.unsupported.is_empty(), "{name}: {:?}", plan.unsupported);
+        // The writer copies the background itself: no background step is planned.
+        assert!(plan.backgrounds.is_empty(), "{name}");
+        let (bytes, _) = src.build(e.doc()).unwrap();
+        let d = reopen(&bytes).1;
+        assert_eq!(d.doc().pages.len(), 2, "{name}");
+        assert_eq!(d.doc().pages[0].background, Some(bg.clone()), "{name}");
+        assert_eq!(d.doc().pages[1].background, Some(bg), "{name}");
+    }
+    // Changing the copy's background afterwards writes the change on top of the copy.
+    let (src, mut e) = reopen(&kernpage_samples::read("gen/bg-picture.pub"));
+    e.execute(Command::DuplicatePage { page: 0 }).unwrap();
+    set(&mut e, 1, Some(red()));
+    let (bytes, _) = src.build(e.doc()).unwrap();
+    let d = reopen(&bytes).1;
+    assert_eq!(d.doc().pages[1].background, Some(red()));
+    assert_eq!(d.doc().pages[0].background, Some(background_of_sample("picture")));
+}
+
+
+fn red_picture_shape() -> kernpage_core::Shape {
+    let bytes = std::fs::read(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/assets/red4x3.png"),
+    )
+    .unwrap();
+    kernpage_core::Shape::new(
+        kernpage_core::Rect::new(914_400, 914_400, 1_219_200, 914_400),
+        kernpage_core::ShapeKind::Picture {
+            data: std::sync::Arc::new(bytes),
+            format: PictureFormat::Png,
+            file: Some(kernpage_core::PictureFile { name: "red4x3.png".into(), modified: Some(132_000_000_000_000_000) }),
+        },
+    )
+}
+
+#[test]
+fn apply_picture_background_moves_the_picture_into_the_background_in_one_undo_step() {
+    for tiled in [false, true] {
+        let mut e = editor();
+        set(&mut e, 0, Some(red()));
+        let id = e.execute(Command::AddShape { page: 0, shape: red_picture_shape() }).unwrap()[0];
+        let shapes_before = e.doc().pages[0].shapes.len();
+        e.execute(Command::ApplyPictureBackground { page: 0, id, tiled }).unwrap();
+        assert_eq!(e.doc().pages[0].shapes.len(), shapes_before - 1);
+        match (&e.doc().pages[0].background, tiled) {
+            (Some(PageBackground::Tiled { format, .. }), true)
+            | (Some(PageBackground::Picture { format, .. }), false) => {
+                assert_eq!(*format, PictureFormat::Png)
+            }
+            (other, _) => panic!("{tiled}: {other:?}"),
+        }
+        e.undo();
+        assert_eq!(e.doc().pages[0].shapes.len(), shapes_before);
+        assert_eq!(e.doc().pages[0].background, Some(red()), "the old background is back");
+        e.redo();
+        assert!(e.doc().pages[0].shapes.iter().all(|s| s.id != id));
+    }
+}
+
+#[test]
+fn apply_picture_background_refuses_anything_but_a_picture() {
+    let mut e = editor();
+    let rect = e
+        .execute(Command::AddShape {
+            page: 0,
+            shape: kernpage_core::Shape::new(
+                kernpage_core::Rect::new(0, 0, 914_400, 914_400),
+                kernpage_core::ShapeKind::Rectangle,
+            ),
+        })
+        .unwrap()[0];
+    assert!(e.execute(Command::ApplyPictureBackground { page: 0, id: rect, tiled: false }).is_err());
+    assert!(e.execute(Command::ApplyPictureBackground { page: 0, id: 999, tiled: false }).is_err());
+    assert!(e.execute(Command::ApplyPictureBackground { page: 5, id: rect, tiled: false }).is_err());
+    assert_eq!(e.doc().pages[0].background, None);
+}
+
+#[test]
+fn apply_picture_background_works_on_a_master_too() {
+    let mut e = editor();
+    e.execute(Command::EnsureMaster).unwrap();
+    let s = master_surface(0, false);
+    let id = e.execute(Command::AddShape { page: s, shape: red_picture_shape() }).unwrap()[0];
+    e.execute(Command::ApplyPictureBackground { page: s, id, tiled: true }).unwrap();
+    assert!(matches!(e.doc().masters[0].background, Some(PageBackground::Tiled { .. })));
+    assert_eq!(e.doc().pages[0].background, None, "the page itself is untouched");
+    e.undo();
+    assert_eq!(e.doc().masters[0].background, None);
+}
+
+#[kernpage_samples::test]
+fn an_applied_picture_is_saved_as_the_background_and_leaves_the_file_without_the_picture() {
+    // A picture saved into a file, then applied as the background: the file has the picture once.
+    let (src, mut e) = reopen(&kernpage_samples::read("gen/bg-none.pub"));
+    let id = e.execute(Command::AddShape { page: 0, shape: red_picture_shape() }).unwrap()[0];
+    let (bytes, _) = src.build(e.doc()).unwrap();
+    assert_eq!(pub_format::read_bytes(&bytes).unwrap().pages[0].shapes.iter().filter(|s| s.picture.is_some()).count(), 1);
+    let (src, mut e) = reopen(&bytes);
+    let id = e.doc().pages[0]
+        .shapes
+        .iter()
+        .find(|s| matches!(s.kind, kernpage_core::ShapeKind::Picture { .. }))
+        .map_or(id, |s| s.id);
+    e.execute(Command::ApplyPictureBackground { page: 0, id, tiled: false }).unwrap();
+    let plan = src.plan(e.doc());
+    assert!(plan.unsupported.is_empty(), "{:?}", plan.unsupported);
+    let (out, _) = src.build(e.doc()).unwrap();
+    let d = pub_format::read_bytes(&out).unwrap();
+    assert!(matches!(d.pages[0].background, Some(pub_format::Background::Picture { .. })));
+    assert!(d.pages[0].shapes.iter().all(|s| s.picture.is_none()), "the picture left the page");
+    let (_, again) = reopen(&out);
+    assert!(matches!(again.doc().pages[0].background, Some(PageBackground::Picture { .. })));
+    // The same for a publication made in the editor.
+    let mut e = editor();
+    let id = e.execute(Command::AddShape { page: 0, shape: red_picture_shape() }).unwrap()[0];
+    e.execute(Command::ApplyPictureBackground { page: 0, id, tiled: true }).unwrap();
+    let new_src = SaveSource::for_new(e.doc()).unwrap();
+    let (out, _) = new_src.build(e.doc()).unwrap();
+    let d = pub_format::read_bytes(&out).unwrap();
+    assert!(matches!(d.pages[0].background, Some(pub_format::Background::Tiled { .. })));
+    assert!(d.pages[0].shapes.iter().all(|s| s.picture.is_none()));
 }
 
 #[test]

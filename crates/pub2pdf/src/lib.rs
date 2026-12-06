@@ -1035,7 +1035,7 @@ fn lerp_rgb(a: [u8; 3], b: [u8; 3], t: f32) -> [u8; 3] {
 }
 
 /// Draw a page or master background over the whole page (spec 4Y). A pattern is drawn as its
-/// average colour (a PDF tiling pattern is not used); a tiled picture is limited to
+/// real bitmap (a small image of the repeated cell, copied across the page); a tiled picture is limited to
 /// [`MAX_BACKGROUND_TILES`] copies.
 fn draw_background(
     c: &mut Content,
@@ -1120,11 +1120,44 @@ fn draw_background(
         }
         B::Pattern { fore, back, blip } => {
             let (fore, back) = (rgb(*fore, res), rgb(*back, res));
-            let share = pub_format::background::pattern_mask(&blip.bytes).map_or(1.0, |(_, _, mask)| {
-                mask.iter().filter(|&&f| f).count() as f32 / mask.len().max(1) as f32
-            });
-            fill(c, lerp_rgb(back, fore, share));
+            fill(c, back);
             c.rect(0.0, 0.0, w, h).fill_nonzero();
+            // The real bitmap, one pixel = one pixel at 96 dpi, repeated: the cell is repeated up
+            // to at least 64 pixels each way in one small image so the page needs few copies.
+            if let Some((cw, ch, mask)) = pub_format::background::pattern_mask(&blip.bytes) {
+                let (kx, ky) = (64usize.div_ceil(cw).max(1), 64usize.div_ceil(ch).max(1));
+                let (iw, ih) = (cw * kx, ch * ky);
+                let mut samples = Vec::with_capacity(iw * ih * 3);
+                for y in 0..ih {
+                    for x in 0..iw {
+                        let on = mask[(y % ch) * cw + x % cw];
+                        samples.extend_from_slice(if on { &fore } else { &back });
+                    }
+                }
+                let id = res.alloc();
+                res.images.push(ImageDef {
+                    id,
+                    width: iw as i32,
+                    height: ih as i32,
+                    color: ImageColor::Rgb,
+                    jpeg: false,
+                    data: compress_to_vec_zlib(&samples, 6),
+                    smask: None,
+                });
+                let ix = res.images.len() - 1;
+                used_images.push(ix);
+                let name = format!("Im{}", ix + 1);
+                let (tw, th) = (iw as f32 * 0.75, ih as f32 * 0.75);
+                let (cols, rows) = ((w / tw).ceil() as usize, (h / th).ceil() as usize);
+                for r in 0..rows {
+                    for q in 0..cols {
+                        c.save_state()
+                            .transform([tw, 0.0, 0.0, th, q as f32 * tw, h - (r + 1) as f32 * th])
+                            .x_object(Name(name.as_bytes()))
+                            .restore_state();
+                    }
+                }
+            }
         }
     }
     c.restore_state();

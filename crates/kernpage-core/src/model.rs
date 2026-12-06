@@ -605,7 +605,7 @@ pub enum PageBackground {
         #[serde(default, skip_serializing_if = "is_zero")]
         angle_deg: f32,
     },
-    /// A picture stretched over the page. Read from a file and kept; not chosen in the editor yet.
+    /// A picture stretched over the page.
     Picture {
         #[serde(with = "arc_bytes")]
         data: Arc<Vec<u8>>,
@@ -637,9 +637,16 @@ impl PageBackground {
         PageBackground::Gradient { fore, back, angle_deg: 0.0 }
     }
 
-    /// `true` for the fills the editor can write to a `.pub` file (colours and gradients).
+    /// `true` for the fills the editor can write to a `.pub` file: colours, gradients and PNG or
+    /// JPEG pictures (stretched or tiled).
     pub fn is_writable(&self) -> bool {
-        matches!(self, PageBackground::Solid { .. } | PageBackground::Gradient { .. })
+        match self {
+            PageBackground::Solid { .. } | PageBackground::Gradient { .. } => true,
+            PageBackground::Picture { format, .. } | PageBackground::Tiled { format, .. } => {
+                matches!(format, PictureFormat::Png | PictureFormat::Jpeg)
+            }
+            PageBackground::Pattern { .. } => false,
+        }
     }
 }
 

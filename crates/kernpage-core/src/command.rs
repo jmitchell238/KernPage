@@ -165,6 +165,13 @@ pub enum Command {
         page: usize,
         ids: Vec<ShapeId>,
     },
+    /// Page Design > Apply Image: the picture `id` becomes the background of `page` (stretched,
+    /// or repeated when `tiled`) and leaves the page's shapes, as one undo step.
+    ApplyPictureBackground {
+        page: usize,
+        id: ShapeId,
+        tiled: bool,
+    },
     /// Change Picture: a picture frame shows another image, in the given frame. One undo step.
     ChangePicture {
         page: usize,
@@ -510,6 +517,7 @@ impl Command {
             | Command::AddShape { page, .. }
             | Command::PasteShapes { page, .. }
             | Command::DeleteShapes { page, .. }
+            | Command::ApplyPictureBackground { page, .. }
             | Command::ChangePicture { page, .. }
             | Command::InsertTable { page, .. }
             | Command::InsertTableRows { page, .. }
@@ -551,6 +559,7 @@ impl Command {
             | Command::AddShape { page, .. }
             | Command::PasteShapes { page, .. }
             | Command::DeleteShapes { page, .. }
+            | Command::ApplyPictureBackground { page, .. }
             | Command::ChangePicture { page, .. }
             | Command::InsertTable { page, .. }
             | Command::InsertTableRows { page, .. }
@@ -595,6 +604,7 @@ impl Command {
             Command::AddShape { .. } => "Add Object",
             Command::PasteShapes { .. } => "Paste",
             Command::DeleteShapes { .. } => "Delete",
+            Command::ApplyPictureBackground { .. } => "Apply Image",
             Command::ChangePicture { .. } => "Change Picture",
             Command::InsertTable { .. } => "Insert Table",
             Command::InsertTableRows { .. } => "Insert Rows",
@@ -897,6 +907,7 @@ impl Patch {
             | Patch::Insert { page, .. }
             | Patch::Remove { page, .. }
             | Patch::Reorder { page, .. } => *page = to,
+            Patch::SetBackground { surface, .. } => *surface = to,
             _ => {}
         }
     }
@@ -1842,6 +1853,24 @@ impl Editor {
                     index,
                     shape,
                 }));
+            }
+            Command::ApplyPictureBackground { page, id, tiled } => {
+                let ix = self.index_of(page, id)?;
+                let shape = self.doc.pages[page].shapes[ix].clone();
+                let (data, format) = match &shape.kind {
+                    ShapeKind::Picture { data, format, .. } if *format != PictureFormat::Unknown => {
+                        (data.clone(), *format)
+                    }
+                    _ => return Err(CommandError::NotPicture(id)),
+                };
+                let background = if tiled {
+                    PageBackground::Tiled { data, format }
+                } else {
+                    PageBackground::Picture { data, format }
+                };
+                let from = self.doc.background_of(page).cloned();
+                patches.push(Patch::Remove { page, index: ix, shape });
+                patches.push(Patch::SetBackground { surface: page, from, to: Some(background) });
             }
             Command::ChangePicture {
                 page,
