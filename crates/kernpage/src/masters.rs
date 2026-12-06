@@ -761,6 +761,7 @@ impl App {
             let editing = self.edit.is_some();
             let mut spot = None;
             let mut field = false;
+            let mut format = false;
             Popup::menu(&r).show(|ui| {
                 ui.set_min_width(190.0);
                 for s in NumberSpot::ALL {
@@ -774,10 +775,18 @@ impl App {
                     field = true;
                     ui.close();
                 }
-                // Page numbers cannot be formatted yet (sections have no dialog).
-                ui.add_enabled(false, egui::Button::new("Format Page Numbers..."))
-                    .on_disabled_hover_text("Not available yet");
+                if ui
+                    .add_enabled(has, egui::Button::new("Format Page Numbers..."))
+                    .on_hover_text("Number format and first number of this page's section")
+                    .clicked()
+                {
+                    format = true;
+                    ui.close();
+                }
             });
+            if format {
+                self.open_page_numbers_dialog();
+            }
             if let Some(s) = spot {
                 self.insert_page_number(s);
             }

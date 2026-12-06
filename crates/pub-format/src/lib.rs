@@ -231,32 +231,128 @@ pub enum NumberFormat {
     LowerRoman,
     UpperLetter,
     LowerLetter,
+    /// 1st, 2nd, 3rd (stored 5).
+    Ordinal,
+    /// One, Two, Three (stored 6).
+    CardinalText,
+    /// First, Second, Third (stored 7).
+    OrdinalText,
+    /// A stored value above 7 (East Asian and other forms): kept in the file, shown as Arabic.
+    Other(u16),
 }
 
 impl NumberFormat {
-    /// The stored value (item 3 of a section record). ~ Values 5 and above (ordinal, words,
-    /// East Asian forms) are shown as Arabic for now.
+    /// The format of a stored item 3 of a section record. Values above 7 are kept as
+    /// [`NumberFormat::Other`] and shown as Arabic.
     pub fn from_stored(v: u64) -> NumberFormat {
         match v {
+            0 => NumberFormat::Arabic,
             1 => NumberFormat::UpperRoman,
             2 => NumberFormat::LowerRoman,
             3 => NumberFormat::UpperLetter,
             4 => NumberFormat::LowerLetter,
-            _ => NumberFormat::Arabic,
+            5 => NumberFormat::Ordinal,
+            6 => NumberFormat::CardinalText,
+            7 => NumberFormat::OrdinalText,
+            v => NumberFormat::Other(v.min(u64::from(u16::MAX)) as u16),
         }
     }
 
-    /// `n` written in this format (0 is written as `0` in every format).
+    /// The value stored in item 3 of a section record (0 = Arabic = item absent).
+    pub fn stored(self) -> u16 {
+        match self {
+            NumberFormat::Arabic => 0,
+            NumberFormat::UpperRoman => 1,
+            NumberFormat::LowerRoman => 2,
+            NumberFormat::UpperLetter => 3,
+            NumberFormat::LowerLetter => 4,
+            NumberFormat::Ordinal => 5,
+            NumberFormat::CardinalText => 6,
+            NumberFormat::OrdinalText => 7,
+            NumberFormat::Other(v) => v,
+        }
+    }
+
+    /// `n` written in this format (0 is written as `0` in every format). The words are
+    /// English, the first word capitalised (checked against the numbers Publisher shows).
     pub fn format(self, n: u32) -> String {
         match self {
-            NumberFormat::Arabic => n.to_string(),
+            NumberFormat::Arabic | NumberFormat::Other(_) => n.to_string(),
             _ if n == 0 => "0".to_owned(),
             NumberFormat::UpperRoman => roman(n),
             NumberFormat::LowerRoman => roman(n).to_lowercase(),
             NumberFormat::UpperLetter => letters(n),
             NumberFormat::LowerLetter => letters(n).to_lowercase(),
+            NumberFormat::Ordinal => format!("{n}{}", ordinal_suffix(n)),
+            NumberFormat::CardinalText => capitalise(&cardinal_words(n)),
+            NumberFormat::OrdinalText => capitalise(&ordinal_words(n)),
         }
     }
+}
+
+fn ordinal_suffix(n: u32) -> &'static str {
+    match (n % 100, n % 10) {
+        (11..=13, _) => "th",
+        (_, 1) => "st",
+        (_, 2) => "nd",
+        (_, 3) => "rd",
+        _ => "th",
+    }
+}
+
+fn capitalise(s: &str) -> String {
+    let mut c = s.chars();
+    c.next()
+        .map_or_else(String::new, |f| f.to_uppercase().chain(c).collect())
+}
+
+const ONES: [&str; 20] = [
+    "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+    "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen",
+    "nineteen",
+];
+const TENS: [&str; 10] = [
+    "", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
+];
+
+/// `n` in lower-case English words without "and" ("one hundred one", "twenty-two").
+fn cardinal_words(n: u32) -> String {
+    const SCALES: [(u32, &str); 3] = [(1_000_000_000, "billion"), (1_000_000, "million"), (1000, "thousand")];
+    for (v, name) in SCALES {
+        if n >= v {
+            let rest = n % v;
+            let head = format!("{} {name}", cardinal_words(n / v));
+            return if rest == 0 { head } else { format!("{head} {}", cardinal_words(rest)) };
+        }
+    }
+    if n >= 100 {
+        let head = format!("{} hundred", ONES[(n / 100) as usize]);
+        return if n.is_multiple_of(100) { head } else { format!("{head} {}", cardinal_words(n % 100)) };
+    }
+    if n >= 20 {
+        let t = TENS[(n / 10) as usize];
+        return if n.is_multiple_of(10) { t.to_owned() } else { format!("{t}-{}", ONES[(n % 10) as usize]) };
+    }
+    ONES[n as usize].to_owned()
+}
+
+/// `n` as lower-case ordinal words: the last word of the cardinal turned into its ordinal.
+fn ordinal_words(n: u32) -> String {
+    let words = cardinal_words(n);
+    let split = words.rfind([' ', '-']).map_or(0, |i| i + 1);
+    let (head, last) = words.split_at(split);
+    let ord = match last {
+        "one" => "first".to_owned(),
+        "two" => "second".to_owned(),
+        "three" => "third".to_owned(),
+        "five" => "fifth".to_owned(),
+        "eight" => "eighth".to_owned(),
+        "nine" => "ninth".to_owned(),
+        "twelve" => "twelfth".to_owned(),
+        w if w.ends_with('y') => format!("{}ieth", &w[..w.len() - 1]),
+        w => format!("{w}th"),
+    };
+    format!("{head}{ord}")
 }
 
 fn roman(mut n: u32) -> String {
@@ -274,11 +370,12 @@ fn roman(mut n: u32) -> String {
     out
 }
 
-/// 1 -> A ... 26 -> Z, then ~ AA, BB, ... ZZ, AAA, ... (Word-style repetition; Publisher's
-/// own letters beyond Z were not checked).
+/// 1 -> A ... 26 -> Z, then AA, BB, ... ZZ, AAA, ... up to 30 letters (780 = 30 x Z); 781 starts
+/// again at A, so 1000 shows `LLLLLLLLL` (Publisher 2021 COM `Field.Result`, spec 4T.4).
 fn letters(n: u32) -> String {
-    let c = char::from(b'A' + ((n - 1) % 26) as u8);
-    std::iter::repeat_n(c, ((n - 1) / 26 + 1) as usize).collect()
+    let n = (n.max(1) - 1) % 780;
+    let c = char::from(b'A' + (n % 26) as u8);
+    std::iter::repeat_n(c, (n / 26 + 1) as usize).collect()
 }
 
 /// One page-number section (spec 4T.4).

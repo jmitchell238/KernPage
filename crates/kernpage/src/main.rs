@@ -25,6 +25,7 @@ mod lists_ui;
 mod metapic;
 mod margins_dialog;
 mod dropcap_dialog;
+mod page_numbers_dialog;
 mod masters;
 mod nav;
 mod output;
@@ -55,7 +56,7 @@ use app::{App, Options};
 use std::path::PathBuf;
 
 const USAGE: &str =
-    "Usage: kernpage [file.pub] [--screenshot out.png] [--open file.pub] [--page N] [--tab name] [--file-screen home|new|open|info|saveas|print|share|export|about|feedback|options] [--edit-cell shape-index,cell] [--edit-text shape-index[,start-end]] [--spacing-dialog] [--preview-data] [--dialog page-setup|custom-margins|manage-styles|data-list|tabs|page-background|style|style:<name>] [--menu wrap|columns|margins|orientation|size|styles|insert-field|finish] [--select i,j,...] [--window-size WxH] [--scale F] [--open-group name] [--print-layout one|copies|pages|booklet] [--print-sheet N] [--theme light|dark|system] [--accent teal|blue|purple|graphite|orange] [--demo] [--master]";
+    "Usage: kernpage [file.pub] [--screenshot out.png] [--open file.pub] [--page N] [--tab name] [--file-screen home|new|open|info|saveas|print|share|export|about|feedback|options] [--edit-cell shape-index,cell] [--edit-text shape-index[,start-end]] [--spacing-dialog] [--preview-data] [--dialog page-setup|custom-margins|manage-styles|data-list|tabs|page-background|page-numbers|style|style:<name>] [--menu wrap|columns|margins|orientation|size|styles|insert-field|finish] [--select i,j,...] [--window-size WxH] [--scale F] [--open-group name] [--print-layout one|copies|pages|booklet] [--print-sheet N] [--theme light|dark|system] [--accent teal|blue|purple|graphite|orange] [--demo] [--master]";
 
 fn parse_args() -> Result<Options, String> {
     let mut opts = Options::default();
@@ -98,11 +99,11 @@ fn parse_args() -> Result<Options, String> {
             "--preview-data" => opts.preview_data = true,
             "--dialog" => {
                 let v = value("--dialog")?;
-                if !matches!(v.as_str(), "page-setup" | "custom-margins" | "manage-styles" | "data-list" | "tabs" | "text-margins" | "drop-cap" | "char-spacing" | "page-background")
+                if !matches!(v.as_str(), "page-setup" | "custom-margins" | "manage-styles" | "data-list" | "tabs" | "text-margins" | "drop-cap" | "char-spacing" | "page-background" | "page-numbers")
                     && !v.starts_with("style")
                 {
                     return Err(format!(
-                        "--dialog needs page-setup, custom-margins, manage-styles, data-list, tabs, text-margins, drop-cap, char-spacing, page-background, style or style:<name>, got {v:?}"
+                        "--dialog needs page-setup, custom-margins, manage-styles, data-list, tabs, text-margins, drop-cap, char-spacing, page-background, page-numbers, style or style:<name>, got {v:?}"
                     ));
                 }
                 opts.dialog = Some(v);

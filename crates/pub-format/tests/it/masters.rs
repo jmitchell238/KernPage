@@ -125,7 +125,8 @@ fn formats_and_continuing_sections() {
     let l = NumberFormat::UpperLetter;
     assert_eq!((l.format(1), l.format(26), l.format(27), l.format(28)), ("A".into(), "Z".into(), "AA".into(), "BB".into()));
     assert_eq!(NumberFormat::LowerLetter.format(27), "aa");
-    assert_eq!(NumberFormat::from_stored(5), NumberFormat::Arabic);
+    assert_eq!(NumberFormat::from_stored(5), NumberFormat::Ordinal);
+    assert_eq!(NumberFormat::from_stored(9).format(7), "7");
     // A continuing second section keeps counting.
     let sec = |start, first| Section {
         start_page: start,

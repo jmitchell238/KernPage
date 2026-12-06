@@ -47,6 +47,8 @@ enum PageAct {
     Delete,
     Up,
     Down,
+    StartSection,
+    RemoveSection,
     Master(crate::masters::PaneMasterChoice),
 }
 
@@ -111,6 +113,16 @@ impl App {
                         // so the first page's top edge is not clipped by the scroll area.
                         ui.add_space(6.0);
                         for (i, page) in doc.pages.iter().enumerate() {
+                            // A label above the first page of every section after the first.
+                            if let Some(k) = doc.sections.iter().skip(1).position(|s| s.start_page as usize == i + 1) {
+                                ui.label(
+                                    egui::RichText::new(format!("Section {}", k + 2))
+                                        .color(crate::theme::accent_text())
+                                        .size(11.5)
+                                        .strong(),
+                                );
+                                ui.add_space(4.0);
+                            }
                             let aspect = page.height_emu as f32 / page.width_emu.max(1) as f32;
                             let size = Vec2::new(THUMB_W, THUMB_W * aspect);
                             let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
@@ -140,6 +152,7 @@ impl App {
                             // Page, Move. Publisher's Move opens a dialog; ours moves a
                             // page one place (deviation).
                             let n = doc.pages.len();
+                            let starts_section = doc.sections.iter().skip(1).any(|s| s.start_page as usize == i + 1);
                             resp.context_menu(|ui| {
                                 if ui.button("Insert Blank Page").clicked() {
                                     act = Some((i, PageAct::Insert));
@@ -173,6 +186,19 @@ impl App {
                                     }
                                 });
                                 ui.separator();
+                                if ui
+                                    .add_enabled(i > 0 && !starts_section, egui::Button::new("Start New Section Here"))
+                                    .clicked()
+                                {
+                                    act = Some((i, PageAct::StartSection));
+                                }
+                                if ui
+                                    .add_enabled(starts_section, egui::Button::new("Remove Section Break"))
+                                    .clicked()
+                                {
+                                    act = Some((i, PageAct::RemoveSection));
+                                }
+                                ui.separator();
                                 if ui.add_enabled(i > 0, egui::Button::new("Move Page Up")).clicked() {
                                     act = Some((i, PageAct::Up));
                                 }
@@ -199,6 +225,8 @@ impl App {
                 PageAct::Delete => self.delete_page_at(i),
                 PageAct::Up => self.move_page_by(i, -1),
                 PageAct::Down => self.move_page_by(i, 1),
+                PageAct::StartSection => self.start_section_at(i),
+                PageAct::RemoveSection => self.remove_section_at(i),
                 PageAct::Master(choice) => self.pane_master_choice(i, choice),
             }
         }
