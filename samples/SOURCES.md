@@ -76,6 +76,22 @@ Made by driving a real Publisher 2021 through COM only (`TextRange.Paragraphs(i,
 | `list-num-1dot.pub` | type 0 `1.` on the whole range |
 | `list-num-types.pub` | 9 paragraphs, types 0,1,2,3,4,5,6,7,22 (default separator) |
 
+## Page-number section samples (`samples/gen/sect-*.pub`, Publisher 2021, 2026-12-06)
+Made by `tools/make_section_samples.ps1` (COM only): a copy of `blank.pub` with four pages and a page-number box on its master page, then `Document.Sections` (`Add`, `Delete`), `Section.PageNumberStart`, `ContinueNumbersFromPreviousSection` and `PageNumberFormat` set, `Save()`, reopened, read back (`Page.PageNumber`, `Field.Result`) and saved again for the reset and delete files (see spec section 4T.4). Used by the section reader and writer tests.
+
+| File | What it holds |
+|---|---|
+| `sect-none.pub` | no section object (the base of the writer tests) |
+| `sect-add3.pub` | a second section at page 3 |
+| `sect-add3-start1.pub` | the same, section 2 starts at 1 |
+| `sect-add3-roman.pub` | the same, section 2 in lower-case roman |
+| `sect-start5.pub` | one section starting at 5 |
+| `sect-fmt-ordinal.pub`, `-cardtext`, `-ordtext` | formats 5, 6 and 7 |
+| `sect-start5-reset.pub` | start 5 saved, then set to 1 and saved again |
+| `sect-roman-reset.pub` | format 2 saved, then set back to 0 and saved again |
+| `sect-add3-deleted.pub` | the section at page 3 added, saved, deleted, saved |
+| `sect-two-deleted-one.pub` | sections at pages 2 and 4 (format 4), the one at page 2 deleted |
+
 ## Path scrub
 Publisher stores the path a file was saved to, which shows the Windows user name and folder names. `tools/scrub_paths.py` overwrites every path under a user folder (`<drive>:\Users\<name>\...`) in place with `C:\sample\` padded with underscores, keeping the file name, so file sizes and offsets do not change. Run `python tools/scrub_paths.py` after adding a sample saved on a real machine (with no arguments it checks every `.pub` under `samples/`; it never touches `tika-testPUBLISHER.pub` or `lo-fdo59355-1.pub`). A second run finds nothing.
 

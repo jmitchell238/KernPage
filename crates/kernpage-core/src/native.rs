@@ -72,7 +72,12 @@ pub const FEATURE_CHAR_SPACING: &str = "char-spacing";
 pub const FORMAT_VERSION_PAGE_BACKGROUND: &str = "1.11";
 /// The optional feature named in the manifest of a file with page backgrounds.
 pub const FEATURE_PAGE_BACKGROUND: &str = "page-background";
-const MINOR: u32 = 11;
+/// The version written when a page-number section uses the ordinal or word formats (spec
+/// KERN-FORMAT.md, "Version 1.12").
+pub const FORMAT_VERSION_PAGE_SECTIONS: &str = "1.12";
+/// The optional feature named in the manifest of a file with those page-number formats.
+pub const FEATURE_PAGE_SECTIONS: &str = "page-sections";
+const MINOR: u32 = 12;
 pub const MIMETYPE: &str = "application/vnd.kernpage.document+zip";
 const DOCUMENT_ENTRY: &str = "document.json";
 const IMAGE_DIR: &str = "assets/images/";
@@ -221,6 +226,21 @@ pub fn uses_poster_text(doc: &Document) -> bool {
 /// Whether any page or master page of the document has a background.
 pub fn uses_page_background(doc: &Document) -> bool {
     doc.pages.iter().any(|p| p.background.is_some()) || doc.masters.iter().any(|m| m.background.is_some())
+}
+
+/// Whether a page-number section uses a format that 1.11 readers do not know (1st, One,
+/// First, or a stored value above 7).
+pub fn uses_page_sections(doc: &Document) -> bool {
+    use pub_format::NumberFormat;
+    doc.sections.iter().any(|s| {
+        matches!(
+            s.format,
+            NumberFormat::Ordinal
+                | NumberFormat::CardinalText
+                | NumberFormat::OrdinalText
+                | NumberFormat::Other(_)
+        )
+    })
 }
 
 /// Whether any run of the document has tracking, scaling, kerning or a pair-kerning threshold
@@ -379,9 +399,18 @@ pub fn write_kern_with_id(doc: &Document, document_id: &str) -> Result<Vec<u8>> 
     if page_background {
         features.push(FEATURE_PAGE_BACKGROUND.to_owned());
     }
+    // Page-number formats 1st, One, First: 1.12, optional feature `page-sections`; an older
+    // reader cannot read the section list, so it shows Arabic page numbers (it must skip the
+    // file's sections, which it does only when it knows the feature).
+    let page_sections = uses_page_sections(doc);
+    if page_sections {
+        features.push(FEATURE_PAGE_SECTIONS.to_owned());
+    }
     let manifest = serde_json::to_vec(&ManifestOut {
         format: "KERN",
-        format_version: if page_background {
+        format_version: if page_sections {
+            FORMAT_VERSION_PAGE_SECTIONS
+        } else if page_background {
             FORMAT_VERSION_PAGE_BACKGROUND
         } else if char_spacing {
             FORMAT_VERSION_CHAR_SPACING

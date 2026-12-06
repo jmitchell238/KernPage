@@ -31,7 +31,7 @@ pub use masters::{
     add_master, delete_master, rename_master, set_master_margins, set_page_masters, PageMaster,
 };
 pub use pages::{add_page, delete_page, move_page};
-pub use sections::set_sections;
+pub use sections::{write_sections, SectionOut};
 pub use pagesetup::{set_margins, set_page_size};
 pub use group::{group_shapes, ungroup, ungroup_with};
 pub use picture::{

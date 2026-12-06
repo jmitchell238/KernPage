@@ -557,6 +557,7 @@ pub struct App {
     pub drop_cap_dialog: Option<crate::dropcap_dialog::DropCapDialog>,
     pub background_dialog: Option<crate::background_dialog::BackgroundDialog>,
     pub char_spacing_dialog: Option<crate::char_spacing_dialog::CharSpacingDialog>,
+    pub page_numbers_dialog: Option<crate::page_numbers_dialog::PageNumbersDialog>,
     /// The Master Page view is open (`page` then holds the pseudo page index of the master
     /// being edited, see `kernpage_core::master_surface`).
     pub master_view: Option<crate::masters::MasterView>,
@@ -689,6 +690,7 @@ impl App {
             drop_cap_dialog: None,
             background_dialog: None,
             char_spacing_dialog: None,
+            page_numbers_dialog: None,
             master_view: None,
             master_dialog: None,
             style_dialog: None,
@@ -830,6 +832,7 @@ impl App {
             Some("text-margins") => app.open_margins_dialog(),
             Some("drop-cap") => app.open_drop_cap_dialog(),
             Some("page-background") => app.open_background_dialog(),
+            Some("page-numbers") => app.open_page_numbers_dialog(),
             Some("char-spacing") => app.open_char_spacing_dialog(&egui::Context::default()),
             Some("tabs") => {
                 let ctx = egui::Context::default();
@@ -2818,6 +2821,7 @@ It is not a PNG or JPEG picture it can read."));
             || self.drop_cap_dialog.is_some()
             || self.background_dialog.is_some()
             || self.char_spacing_dialog.is_some()
+            || self.page_numbers_dialog.is_some()
             || self.master_dialog.is_some()
             || self.style_dialog.is_some()
             || self.manage_dialog.is_some()
@@ -3633,6 +3637,7 @@ impl eframe::App for App {
         self.drop_cap_dialog_ui(&ctx);
         self.background_dialog_ui(&ctx);
         self.char_spacing_dialog_ui(&ctx);
+        self.page_numbers_dialog_ui(&ctx);
         self.master_dialog_ui(&ctx);
         self.manage_dialog_ui(&ctx);
         self.style_dialog_ui(&ctx);

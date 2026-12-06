@@ -534,7 +534,6 @@ fn insert_in_current_text_box_is_greyed_when_not_editing_text() {
     click_insert(&mut ui);
     ui.click_ribbon("Page Number");
     assert!(ui.h.get_by_label("Insert in Current Text Box").accesskit_node().is_disabled());
-    assert!(ui.h.get_by_label("Format Page Numbers...").accesskit_node().is_disabled());
 }
 
 #[test]

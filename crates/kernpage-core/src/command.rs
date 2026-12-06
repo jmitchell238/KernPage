@@ -364,6 +364,23 @@ pub enum Command {
     DuplicatePage {
         page: usize,
     },
+    /// Sets the number format and the first number of page-number section `section`
+    /// (0-based). `start: None` continues from the previous section (for the first section:
+    /// starts at 1); a start must be 1 to 1000.
+    SetSectionNumbering {
+        section: usize,
+        format: pub_format::NumberFormat,
+        start: Option<u32>,
+    },
+    /// Starts a new page-number section at page `page` (0-based, not the first page).
+    StartSection {
+        page: usize,
+    },
+    /// Removes the section break at page `page`: the section that starts there joins the
+    /// one before it.
+    RemoveSection {
+        page: usize,
+    },
     /// Moves page `from` so that it becomes page `to` (0-based, final position).
     MovePage {
         from: usize,
@@ -656,6 +673,9 @@ impl Command {
             Command::DeletePage { .. } => "Delete Page",
             Command::DuplicatePage { .. } => "Duplicate Page",
             Command::MovePage { .. } => "Move Page",
+            Command::SetSectionNumbering { .. } => "Page Numbers",
+            Command::StartSection { .. } => "Start New Section",
+            Command::RemoveSection { .. } => "Remove Section Break",
             Command::SetPageSize { .. } => "Page Size",
             Command::SetMargins { .. } => "Margins",
             Command::SetPageSetup { .. } => "Page Setup",
@@ -711,6 +731,14 @@ pub enum CommandError {
     NoSuchCell(ShapeId, usize),
     NoSuchStory(StoryId),
     CannotDeleteLastPage,
+    /// There is no page-number section with that number.
+    NoSuchSection(usize),
+    /// A first page number must be 1 to 1000.
+    BadPageNumberStart(u32),
+    /// The page is the first one or already starts a section.
+    CannotStartSection(usize),
+    /// No section other than the first starts at that page.
+    NoSectionBreak(usize),
     /// Group needs two or more objects that are not already inside a group.
     NotGroupable,
     NotAGroup(ShapeId),
@@ -774,6 +802,14 @@ impl fmt::Display for CommandError {
                 "select two or more objects that are not already in a group"
             ),
             CommandError::NotAGroup(id) => write!(f, "object {id} is not a group"),
+            CommandError::NoSuchSection(s) => write!(f, "there is no section {}", s + 1),
+            CommandError::BadPageNumberStart(n) => {
+                write!(f, "{n} cannot be the first page number (use 1 to 1000)")
+            }
+            CommandError::CannotStartSection(p) => {
+                write!(f, "page {} cannot start a new section", p + 1)
+            }
+            CommandError::NoSectionBreak(p) => write!(f, "no section starts at page {}", p + 1),
             CommandError::BadPageSize => write!(f, "a page must be between 1 and 49 inches"),
             CommandError::BadMargins => write!(f, "the margins do not fit on the page"),
             CommandError::NoSuchMaster(m) => write!(f, "there is no master page {}", m + 1),
@@ -2345,6 +2381,31 @@ impl Editor {
                 });
                 let count = self.doc.pages.len();
                 self.shift_sections(&mut patches, |s| sections_after_remove(s, page, count));
+            }
+            Command::SetSectionNumbering { section, format, start } => {
+                if section >= self.doc.section_count() {
+                    return Err(CommandError::NoSuchSection(section));
+                }
+                if let Some(n) = start.filter(|n| !(1..=1000).contains(n)) {
+                    return Err(CommandError::BadPageNumberStart(n));
+                }
+                if let Some(to) = sections_with_numbering(&self.doc.sections, section, format, start) {
+                    if to != self.doc.sections {
+                        patches.push(Patch::SetSections { from: self.doc.sections.clone(), to });
+                    }
+                }
+            }
+            Command::StartSection { page } => {
+                self.check_page(page)?;
+                let to = sections_with_break(&self.doc.sections, page)
+                    .ok_or(CommandError::CannotStartSection(page))?;
+                patches.push(Patch::SetSections { from: self.doc.sections.clone(), to });
+            }
+            Command::RemoveSection { page } => {
+                self.check_page(page)?;
+                let to = sections_without_break(&self.doc.sections, page)
+                    .ok_or(CommandError::NoSectionBreak(page))?;
+                patches.push(Patch::SetSections { from: self.doc.sections.clone(), to });
             }
             Command::MovePage { from, to } => {
                 self.check_page(from)?;

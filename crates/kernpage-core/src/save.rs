@@ -533,10 +533,10 @@ pub struct SavePlan {
     /// changes (spec 4Q.4), and shapes that leave the page are moved to the scratch area by
     /// the writer, after which the source file's shape indexes no longer hold.
     pub page_setup: Option<PageSetupChange>,
-    /// Page-number sections after page insertions, deletions and duplicates (spec 4T.4):
-    /// `(record in the file, new start page)`, in order; records not listed are dropped.
-    /// Empty = the sections are as in the file. Applied after the page operations.
-    pub sections: Vec<(usize, u32)>,
+    /// The page-number sections (spec 4T.4) when they differ from the file's: the whole list,
+    /// written after the page operations (the section object is created when the file has
+    /// none). Empty = the sections are as in the file.
+    pub sections: Vec<pub_write::SectionOut>,
     /// The style sheet, when styles were added, deleted, renamed or changed; written first.
     pub styles: Option<StyleSheetChange>,
     /// The data source: `Some(None)` removes it, `Some(Some(_))` connects or changes it
@@ -603,23 +603,31 @@ pub struct SaveSource {
     sheet_in_file: bool,
 }
 
-/// Map the editor's sections onto the records of the file's sections: the editor's list is
-/// the file's with start pages changed and records dropped, so each editor section takes
-/// the next file record that matches it in everything but the start page.
-fn section_records(file: &[Section], now: &[Section]) -> Option<Vec<(usize, u32)>> {
+/// The section list to write: each editor section takes the next record of the file that
+/// matches it in everything but the start page (its other items are kept); a section with
+/// no such record (a new one, or one whose numbering changed) is written from scratch.
+fn section_records(file: &[Section], now: &[Section]) -> Vec<pub_write::SectionOut> {
     let mut at = 0;
-    let mut out = Vec::new();
-    for n in now {
-        let k = (at..file.len()).find(|&k| {
-            let f = &file[k];
-            f.first_number == n.first_number
-                && f.format == n.format
-                && f.hide_first_page_hf == n.hide_first_page_hf
-        })?;
-        out.push((k, n.start_page));
-        at = k + 1;
-    }
-    Some(out)
+    now.iter()
+        .map(|n| {
+            let keep = (at..file.len()).find(|&k| {
+                let f = &file[k];
+                f.first_number == n.first_number
+                    && f.format == n.format
+                    && f.hide_first_page_hf == n.hide_first_page_hf
+            });
+            if let Some(k) = keep {
+                at = k + 1;
+            }
+            pub_write::SectionOut {
+                start_page: n.start_page,
+                first_number: n.first_number,
+                format: n.format.stored(),
+                hide_first_page_hf: n.hide_first_page_hf,
+                keep,
+            }
+        })
+        .collect()
 }
 
 /// Text offsets (UTF-16 units, one unit per paragraph break) of the page-number field runs
@@ -1691,9 +1699,10 @@ impl SaveSource {
         plan.groups
             .sort_by_key(|g| !matches!(g, GroupChange::Ungroup { .. }));
         if doc.sections != base.sections {
-            match section_records(&base.sections, &doc.sections) {
-                Some(records) => plan.sections = records,
-                None => unsupported.add("changes to page-number sections"),
+            if doc.sections.is_empty() {
+                unsupported.add("removing every page-number section");
+            } else {
+                plan.sections = section_records(&base.sections, &doc.sections);
             }
         }
         plan.unsupported = unsupported.into_list();
@@ -2780,7 +2789,7 @@ impl SaveSource {
         }
         // Page-number sections follow the pages (spec 4T.4).
         if !plan.sections.is_empty() {
-            bytes = pub_write::set_sections(&bytes, &plan.sections)?;
+            bytes = pub_write::write_sections(&bytes, &plan.sections)?;
         }
         // Master pages (spec 4T.8, 4T.9): deleted, renamed, added; then the master every page
         // uses (read back from the file as it is now, so only real differences are written).

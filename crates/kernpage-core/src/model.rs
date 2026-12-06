@@ -1033,6 +1033,36 @@ impl Document {
         pub_format::page_number_in(&self.sections, index)
     }
 
+    /// The index of the page-number section page `index` (0-based) is in (0 when the
+    /// document has no section list: one implicit section).
+    pub fn section_of_page(&self, index: usize) -> usize {
+        let page = index as u32 + 1;
+        self.sections
+            .iter()
+            .rposition(|s| s.start_page <= page)
+            .unwrap_or(0)
+    }
+
+    /// The first and last page (0-based, inclusive) of section `section`.
+    pub fn section_pages(&self, section: usize) -> (usize, usize) {
+        let first = self
+            .sections
+            .get(section)
+            .map_or(0, |s| s.start_page.saturating_sub(1) as usize);
+        let last = self
+            .sections
+            .get(section + 1)
+            .map_or(self.pages.len(), |n| n.start_page.saturating_sub(1) as usize)
+            .saturating_sub(1)
+            .max(first);
+        (first, last)
+    }
+
+    /// How many page-number sections the document has (1 when it has no list).
+    pub fn section_count(&self) -> usize {
+        self.sections.len().max(1)
+    }
+
     /// The shapes of the master page that page `index` shows behind its own shapes (none
     /// when the page ignores its master). A two-page master shows its right half on pages
     /// 1, 3, ... and its left half on pages 2, 4, ...
@@ -1374,4 +1404,61 @@ pub fn sections_after_remove(sections: &[Section], index: usize, page_count: usi
         first.start_page = 1;
     }
     out
+}
+
+/// The default first section of a document that has no section list.
+fn default_section() -> Section {
+    Section {
+        start_page: 1,
+        first_number: None,
+        format: NumberFormat::Arabic,
+        hide_first_page_hf: false,
+    }
+}
+
+/// The section list with the numbering of section `index` set: its format and its first
+/// number (`None` = continue from the previous section; for the first section that is the
+/// default start at 1). `None` when the section does not exist.
+pub fn sections_with_numbering(
+    sections: &[Section],
+    index: usize,
+    format: NumberFormat,
+    start: Option<u32>,
+) -> Option<Vec<Section>> {
+    let mut out: Vec<Section> = if sections.is_empty() {
+        vec![default_section()]
+    } else {
+        sections.to_vec()
+    };
+    let s = out.get_mut(index)?;
+    s.format = format;
+    s.first_number = start;
+    Some(out)
+}
+
+/// The section list with a new section starting at 0-based page `page`: it continues the
+/// numbering and uses Arabic numbers. `None` when the page is the first or already starts one.
+pub fn sections_with_break(sections: &[Section], page: usize) -> Option<Vec<Section>> {
+    let at = page as u32 + 1;
+    if at <= 1 || sections.iter().any(|s| s.start_page == at) {
+        return None;
+    }
+    let mut out: Vec<Section> = if sections.is_empty() {
+        vec![default_section()]
+    } else {
+        sections.to_vec()
+    };
+    let pos = out.iter().position(|s| s.start_page > at).unwrap_or(out.len());
+    out.insert(pos, Section { start_page: at, ..default_section() });
+    Some(out)
+}
+
+/// The section list without the section that starts at 0-based page `page`. `None` when no
+/// section other than the first starts there.
+pub fn sections_without_break(sections: &[Section], page: usize) -> Option<Vec<Section>> {
+    let at = page as u32 + 1;
+    let pos = sections.iter().skip(1).position(|s| s.start_page == at)? + 1;
+    let mut out = sections.to_vec();
+    out.remove(pos);
+    Some(out)
 }
