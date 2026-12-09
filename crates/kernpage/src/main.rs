@@ -26,6 +26,7 @@ mod metapic;
 mod margins_dialog;
 mod dropcap_dialog;
 mod page_numbers_dialog;
+mod spread_dialog;
 mod masters;
 mod nav;
 mod output;
@@ -99,11 +100,11 @@ fn parse_args() -> Result<Options, String> {
             "--preview-data" => opts.preview_data = true,
             "--dialog" => {
                 let v = value("--dialog")?;
-                if !matches!(v.as_str(), "page-setup" | "custom-margins" | "manage-styles" | "data-list" | "tabs" | "text-margins" | "drop-cap" | "char-spacing" | "page-background" | "page-numbers")
+                if !matches!(v.as_str(), "page-setup" | "custom-margins" | "manage-styles" | "data-list" | "tabs" | "text-margins" | "drop-cap" | "char-spacing" | "page-background" | "page-numbers" | "spread-delete" | "spread-move" | "spread-master")
                     && !v.starts_with("style")
                 {
                     return Err(format!(
-                        "--dialog needs page-setup, custom-margins, manage-styles, data-list, tabs, text-margins, drop-cap, char-spacing, page-background, page-numbers, style or style:<name>, got {v:?}"
+                        "--dialog needs page-setup, custom-margins, manage-styles, data-list, tabs, text-margins, drop-cap, char-spacing, page-background, page-numbers, spread-delete, spread-move, spread-master, style or style:<name>, got {v:?}"
                     ));
                 }
                 opts.dialog = Some(v);

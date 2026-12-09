@@ -575,6 +575,8 @@ pub struct App {
     pub master_dialog: Option<crate::masters::MasterDialog>,
     pub style_dialog: Option<crate::styles_ui::StyleDialog>,
     pub manage_dialog: Option<crate::styles_ui::ManageDialog>,
+    /// Delete, move or hide the master of one side of a two-page spread.
+    pub spread_dialog: Option<crate::spread_dialog::SpreadDialog>,
     /// The Apply Master Page dialog.
     pub apply_dialog: Option<crate::masters::ApplyDialog>,
     /// The Create Table dialog (Insert > Table > Insert Table...).
@@ -707,6 +709,7 @@ impl App {
             style_dialog: None,
             manage_dialog: None,
             apply_dialog: None,
+            spread_dialog: None,
             table_dialog: None,
             list_dialog: None,
             data: crate::data_ui::DataView::default(),
@@ -844,6 +847,9 @@ impl App {
             Some("drop-cap") => app.open_drop_cap_dialog(),
             Some("page-background") => app.open_background_dialog(),
             Some("page-numbers") => app.open_page_numbers_dialog(),
+            Some("spread-delete") => app.open_spread_dialog(crate::spread_dialog::SpreadAct::Delete, app.page),
+            Some("spread-move") => app.open_spread_dialog(crate::spread_dialog::SpreadAct::Move, app.page),
+            Some("spread-master") => app.open_spread_dialog(crate::spread_dialog::SpreadAct::Master, app.page),
             Some("char-spacing") => app.open_char_spacing_dialog(&egui::Context::default()),
             Some("tabs") => {
                 let ctx = egui::Context::default();
@@ -930,6 +936,7 @@ impl App {
         self.style_dialog = None;
         self.manage_dialog = None;
         self.apply_dialog = None;
+        self.spread_dialog = None;
         self.data = crate::data_ui::DataView::default();
         self.selection = None;
         self.edit = None;
@@ -1128,6 +1135,7 @@ impl App {
         self.style_dialog = None;
         self.manage_dialog = None;
         self.apply_dialog = None;
+        self.spread_dialog = None;
         self.pics.clear();
         self.backstage = true;
         self.section = Section::Home;
@@ -2837,6 +2845,7 @@ It is not a PNG or JPEG picture it can read."));
             || self.style_dialog.is_some()
             || self.manage_dialog.is_some()
             || self.apply_dialog.is_some()
+            || self.spread_dialog.is_some()
             || self.table_dialog.is_some()
             || self.list_dialog.is_some()
             || self.data.list_open
@@ -3074,7 +3083,9 @@ It is not a PNG or JPEG picture it can read."));
         let Some(shot) = &mut self.shot else { return };
         shot.frames += 1;
         ctx.request_repaint();
-        let ready = self.fonts.scan_done() && self.fonts.settled() && shot.frames >= 8;
+        let ready = self.fonts.scan_done() && self.fonts.settled() && shot.frames >= 8
+            // Dialogs fade in over a moment; a shot taken sooner shows the page through them.
+            && shot.started.elapsed().as_millis() >= 800;
         if shot.done.load(Ordering::SeqCst) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
@@ -3653,6 +3664,7 @@ impl eframe::App for App {
         self.manage_dialog_ui(&ctx);
         self.style_dialog_ui(&ctx);
         self.apply_dialog_ui(&ctx);
+        self.spread_dialog_ui(&ctx);
         self.table_dialog_ui(&ctx);
         self.list_dialog_ui(&ctx);
         self.data_list_dialog_ui(&ctx);

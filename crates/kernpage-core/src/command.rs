@@ -444,6 +444,12 @@ pub enum Command {
         pages: Vec<usize>,
         master: Option<usize>,
     },
+    /// The pages (0-based) hide (`ignore`) or show again the objects of their master page; the
+    /// pages keep the master they use. This is what one side of a spread uses.
+    SetIgnoreMaster {
+        pages: Vec<usize>,
+        ignore: bool,
+    },
     /// Page Design > Background: set (`Some`), change or remove (`None`) the background of the
     /// page `page`, or of a master page when `page` is a [`master_surface`] index (spec 4Y).
     SetPageBackground {
@@ -711,6 +717,7 @@ impl Command {
             Command::DeleteMaster { .. } => "Delete Master Page",
             Command::SetTwoPageMaster { .. } => "Two-Page Master",
             Command::ApplyMaster { .. } => "Apply Master Page",
+            Command::SetIgnoreMaster { .. } => "Hide Master Page Objects",
             Command::SetPageBackground { .. } => "Page Background",
             Command::AddRulerGuide { .. } => "Add Ruler Guide",
             Command::MoveRulerGuide { .. } => "Move Ruler Guide",
@@ -1127,6 +1134,17 @@ fn paragraphs_mut(
 /// Fold a step's patches so it holds at most one `Replace` per shape and one `SetStory`
 /// per story (earliest `from`, latest `to`); patches that end up changing nothing go away.
 /// Steps with any other kind of patch are left as they are.
+/// The page order after moving the pages `moved` (old indexes, ascending) to just before or
+/// after page `target`: the old index of every page, in its new place.
+pub fn pages_after_move(count: usize, moved: &[usize], target: usize, after: bool) -> Vec<usize> {
+    let mut rest: Vec<usize> = (0..count).filter(|p| !moved.contains(p)).collect();
+    let at = rest.iter().position(|p| *p == target).map_or(rest.len(), |i| if after { i + 1 } else { i });
+    for (k, m) in moved.iter().enumerate() {
+        rest.insert(at + k, *m);
+    }
+    rest
+}
+
 fn compact_patches(patches: &mut Vec<Patch>) {
     if !patches
         .iter()
@@ -1612,6 +1630,61 @@ impl Editor {
             .map(|_| ());
         self.live = false;
         r
+    }
+
+    /// Delete the page or pages of the spread that shows `page` that `side` names, as ONE
+    /// undo step. Refused (nothing changes) when the spread has no page on that side or the
+    /// pages are all the publication has.
+    pub fn delete_spread_pages(&mut self, page: usize, side: PageSide) -> Result<(), CommandError> {
+        self.check_page(page)?;
+        let pages = self.doc.spread_pages(page, side);
+        if pages.is_empty() {
+            return Err(CommandError::NoSuchPage(page));
+        }
+        if pages.len() >= self.doc.pages.len() {
+            return Err(CommandError::CannotDeleteLastPage);
+        }
+        self.live = false;
+        // From the back, so the indexes still to delete stay valid.
+        for p in pages.into_iter().rev() {
+            self.execute_live(Command::DeletePage { page: p })?;
+        }
+        self.live = false;
+        Ok(())
+    }
+
+    /// Move the page or pages of the spread that shows `page` that `side` names (two pages
+    /// keep their order and stay together) to just before or after page `target`, as ONE undo
+    /// step. `target` must not be one of the moved pages. Returns the new index of the first
+    /// moved page.
+    pub fn move_spread_pages(
+        &mut self,
+        page: usize,
+        side: PageSide,
+        target: usize,
+        after: bool,
+    ) -> Result<usize, CommandError> {
+        self.check_page(page)?;
+        self.check_page(target)?;
+        let moved = self.doc.spread_pages(page, side);
+        if moved.is_empty() || moved.contains(&target) {
+            return Err(CommandError::NoSuchPage(target));
+        }
+        let order = pages_after_move(self.doc.pages.len(), &moved, target, after);
+        let first_new = order.iter().position(|p| *p == moved[0]).unwrap_or(0);
+        self.live = false;
+        // Put each position right in turn; `now` follows where the pages are as they move.
+        let mut now: Vec<usize> = (0..order.len()).collect();
+        for (i, want) in order.iter().enumerate() {
+            let at = now.iter().position(|p| p == want).unwrap_or(i);
+            if at != i {
+                self.execute_live(Command::MovePage { from: at, to: i })?;
+                let p = now.remove(at);
+                now.insert(i, p);
+            }
+        }
+        self.live = false;
+        Ok(first_new)
     }
 
     /// The next [`Editor::execute_live`] starts a new undo step.
@@ -2721,6 +2794,13 @@ impl Editor {
                         Some(m) => (Some(m), false),
                         None => (slot.0, true),
                     };
+                }
+                self.push_page_masters(&mut patches, pages);
+            }
+            Command::SetIgnoreMaster { pages: targets, ignore } => {
+                let mut pages = self.page_masters();
+                for t in targets {
+                    pages.get_mut(t).ok_or(CommandError::NoSuchPage(t))?.1 = ignore;
                 }
                 self.push_page_masters(&mut patches, pages);
             }

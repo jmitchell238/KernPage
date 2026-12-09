@@ -28,3 +28,4 @@ mod teacher_schedule;
 mod page_background;
 mod page_sections;
 mod ruler_guides;
+mod spread_sides;

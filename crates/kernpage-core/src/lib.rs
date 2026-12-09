@@ -27,7 +27,7 @@ pub mod text;
 pub mod wrap;
 
 pub use command::{
-    AlignMode, CharChange, CharSpacingChange, Command, CommandError, Editor, StyleChange,
+    AlignMode, CharChange, CharSpacingChange, Command, CommandError, Editor, pages_after_move, StyleChange,
     TextFormat, ZOrder,
 };
 pub use convert::{from_pub, from_pub_flowed};
