@@ -1075,3 +1075,29 @@ fn a_page_without_its_own_background_shows_its_masters() {
     let (_, only_master) = render_gen("bg-master-solid");
     assert!(near(fills(&only_master)[0], [1.0, 1.0, 0.502]));
 }
+
+#[kernpage_samples::test]
+fn first_page_of_a_section_can_leave_out_the_master_header_and_footer() {
+    let mut doc = pub_format::read(&sample("gen/master-pn-2p.pub")).unwrap();
+    let section = |hide| {
+        vec![pub_format::Section {
+            start_page: 1,
+            first_number: Some(4),
+            format: pub_format::NumberFormat::Arabic,
+            hide_first_page_hf: hide,
+        }]
+    };
+    doc.sections = section(false);
+    assert_eq!(page_texts(&render(&doc, &std_opts())), ["4", "5"]);
+    // In the sample the number sits in the body area, so it is not a header or footer.
+    doc.sections = section(true);
+    assert_eq!(page_texts(&render(&doc, &std_opts())), ["4", "5"]);
+    // Moved into the top band (0.2 in below the page top) it is: page 1 loses it, page 2 keeps it.
+    let s = &mut doc.masters[0].shapes[0];
+    let h = s.bottom_emu - s.top_emu;
+    s.top_emu = -(doc.page_height_emu as i32) / 2 + 182_880;
+    s.bottom_emu = s.top_emu + h;
+    assert_eq!(page_texts(&render(&doc, &std_opts())), ["5"]);
+    doc.sections = section(false);
+    assert_eq!(page_texts(&render(&doc, &std_opts())), ["4", "5"]);
+}

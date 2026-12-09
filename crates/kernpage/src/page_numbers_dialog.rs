@@ -41,6 +41,12 @@ pub struct PageNumbersDialog {
     pub first: bool,
     /// The first and last page of the section, 0-based.
     pub pages: (usize, usize),
+    /// "Show header and footer on first page" (the section's flag turned round).
+    pub show_first_page_hf: bool,
+    /// The value the section had when the dialog opened.
+    pub was_shown: bool,
+    /// The format and first number the section had when the dialog opened.
+    pub was_numbering: (NumberFormat, Option<u32>),
 }
 
 impl PageNumbersDialog {
@@ -54,6 +60,9 @@ impl PageNumbersDialog {
             start: s.and_then(|s| s.first_number).unwrap_or(1).to_string(),
             first: section == 0,
             pages: doc.section_pages(section),
+            show_first_page_hf: s.is_none_or(|s| !s.hide_first_page_hf),
+            was_shown: s.is_none_or(|s| !s.hide_first_page_hf),
+            was_numbering: s.map_or((NumberFormat::Arabic, None), |s| (s.format, s.first_number)),
         }
     }
 
@@ -73,6 +82,16 @@ impl PageNumbersDialog {
         } else {
             "Continue numbering from the previous section"
         }
+    }
+
+    /// The command for the first-page header and footer choice, when it changed.
+    pub fn first_page_command(&self) -> Option<Command> {
+        (self.show_first_page_hf != self.was_shown).then_some(
+            Command::SetSectionFirstPageHeaderFooter {
+                section: self.section,
+                show: self.show_first_page_hf,
+            },
+        )
     }
 
     /// Check the first number. Ok = the command to run.
@@ -196,6 +215,8 @@ impl App {
             if d.start_at {
                 error_line(ui, error.as_deref());
             }
+            ui.add_space(4.0);
+            ui.checkbox(&mut d.show_first_page_hf, "Show header and footer on first page");
             ui.add_space(6.0);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 cancel = ui.button("  Cancel  ").clicked();
@@ -214,13 +235,22 @@ impl App {
         });
         if ok {
             // Invalid input keeps the dialog open; the message is already shown.
-            if let Some(cmd) = self
-                .page_numbers_dialog
-                .as_ref()
-                .and_then(|d| d.validate().ok())
+            if let Some((cmd, first, was)) = self.page_numbers_dialog.as_ref().and_then(|d| {
+                d.validate().ok().map(|c| (c, d.first_page_command(), d.was_numbering))
+            })
             {
                 self.page_numbers_dialog = None;
-                self.exec(cmd);
+                // Only the first-page choice changed: that is the one undo step.
+                let numbering_same = matches!(
+                    cmd,
+                    Command::SetSectionNumbering { format, start, .. } if (format, start) == was
+                );
+                if first.is_none() || !numbering_same {
+                    self.exec(cmd);
+                }
+                if let Some(first) = first {
+                    self.exec(first);
+                }
             }
         } else if cancel {
             self.page_numbers_dialog = None;

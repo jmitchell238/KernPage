@@ -476,7 +476,19 @@ pub fn render(doc: &Document, opts: &Options) -> Vec<u8> {
         if let Some(bg) = page.background.as_ref().or_else(|| master.and_then(|m| m.background.as_ref())) {
             draw_background(&mut content, bg, (w_pt, h_pt), &mut res, &mut used_images);
         }
+        // The first page of a section that hides its header and footer leaves out the master's
+        // boxes in the top and bottom bands; the rest of the master still shows.
+        let hide_hf = pub_format::hides_header_footer(&doc.sections, pi);
+        let [_, _, m_top, m_bottom] = doc.margins_emu.map_or([457_200; 4], |m| m.map(i64::from));
+        let page_h = i64::from(doc.page_height_emu);
         for shape in master.into_iter().flat_map(|m| &m.shapes) {
+            if hide_hf && shape.is_text_box() {
+                let top = page_h / 2 + i64::from(shape.top_emu.min(shape.bottom_emu));
+                let bottom = page_h / 2 + i64::from(shape.top_emu.max(shape.bottom_emu));
+                if pub_format::in_header_footer_band(top, bottom, page_h, m_top, m_bottom) {
+                    continue;
+                }
+            }
             let shown = shape.with_page_number(&number);
             draw_shape(
                 &mut content,
