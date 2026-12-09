@@ -244,7 +244,7 @@ impl App {
         self.master_view.is_some()
     }
 
-    fn masters(&self) -> &[MasterPage] {
+    pub(crate) fn masters(&self) -> &[MasterPage] {
         self.editor.as_ref().map_or(&[], |e| e.doc().masters.as_slice())
     }
 

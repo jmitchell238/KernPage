@@ -527,6 +527,14 @@ impl Shape {
     }
 }
 
+/// Which page or pages of a two-page spread a command works on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PageSide {
+    Both,
+    Left,
+    Right,
+}
+
 /// The four margin guides of a page, EMU from the page edges.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Margins {
@@ -1073,6 +1081,35 @@ impl Document {
         p.master
             .and_then(|m| self.masters.get(m))
             .map_or(&[], |m| m.half(index % 2 == 1))
+    }
+
+    /// The two-page spread that shows page `index` (0-based): the pages that sit on its left
+    /// and right. Page 1 stands alone on the right; then pages 2 and 3, 4 and 5, ... face
+    /// each other (checked against Publisher: page 1 is a right-hand page, page 2 a left-hand
+    /// one, and so on, whatever the publication holds). `None` when there is no such page.
+    pub fn spread_of(&self, index: usize) -> Option<(Option<usize>, Option<usize>)> {
+        if index >= self.pages.len() {
+            return None;
+        }
+        if index == 0 {
+            return Some((None, Some(0)));
+        }
+        let left = if index % 2 == 1 { index } else { index - 1 };
+        let right = (left + 1 < self.pages.len()).then_some(left + 1);
+        Some((Some(left), right))
+    }
+
+    /// The pages of the spread that shows page `index` that `side` names (none when the
+    /// spread has no page on that side, for example the left side of the first spread).
+    pub fn spread_pages(&self, index: usize, side: PageSide) -> Vec<usize> {
+        let Some((left, right)) = self.spread_of(index) else {
+            return Vec::new();
+        };
+        match side {
+            PageSide::Both => left.into_iter().chain(right).collect(),
+            PageSide::Left => left.into_iter().collect(),
+            PageSide::Right => right.into_iter().collect(),
+        }
     }
 
     /// The first id letter no master uses: `A`..`Z`, then `a`..`z`, then `0`..`9`.

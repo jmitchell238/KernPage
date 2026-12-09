@@ -27,3 +27,4 @@ mod tables;
 mod teacher_schedule;
 mod page_background;
 mod page_sections;
+mod spread_sides;

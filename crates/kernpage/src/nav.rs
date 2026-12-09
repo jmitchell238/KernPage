@@ -50,6 +50,8 @@ enum PageAct {
     StartSection,
     RemoveSection,
     Master(crate::masters::PaneMasterChoice),
+    /// A dialog for the two pages of the spread the thumbnail belongs to.
+    Spread(crate::spread_dialog::SpreadAct),
 }
 
 impl App {
@@ -163,6 +165,14 @@ impl App {
                                 if ui.add_enabled(n > 1, egui::Button::new("Delete Page")).clicked() {
                                     act = Some((i, PageAct::Delete));
                                 }
+                                // Two pages face each other in a spread: choose both, left or right.
+                                let in_spread = doc.spread_pages(i, kernpage_core::PageSide::Both).len() == 2;
+                                if ui
+                                    .add_enabled(in_spread, egui::Button::new("Delete Pages of Spread..."))
+                                    .clicked()
+                                {
+                                    act = Some((i, PageAct::Spread(crate::spread_dialog::SpreadAct::Delete)));
+                                }
                                 ui.menu_button("Master Pages", |ui| {
                                     let (items, ignore) = crate::masters::menu_items_of(doc, i);
                                     for (m, (label, current)) in items.iter().enumerate() {
@@ -182,6 +192,13 @@ impl App {
                                     }
                                     if ui.button("Apply Master Page...").clicked() {
                                         act = Some((i, PageAct::Master(crate::masters::PaneMasterChoice::Dialog)));
+                                        ui.close();
+                                    }
+                                    if ui
+                                        .add_enabled(in_spread, egui::Button::new("Master Objects of Spread..."))
+                                        .clicked()
+                                    {
+                                        act = Some((i, PageAct::Spread(crate::spread_dialog::SpreadAct::Master)));
                                         ui.close();
                                     }
                                 });
@@ -204,6 +221,12 @@ impl App {
                                 }
                                 if ui.add_enabled(i + 1 < n, egui::Button::new("Move Page Down")).clicked() {
                                     act = Some((i, PageAct::Down));
+                                }
+                                if ui
+                                    .add_enabled(in_spread && n > 2, egui::Button::new("Move Pages of Spread..."))
+                                    .clicked()
+                                {
+                                    act = Some((i, PageAct::Spread(crate::spread_dialog::SpreadAct::Move)));
                                 }
                                 if act.is_some() {
                                     ui.close();
@@ -228,6 +251,7 @@ impl App {
                 PageAct::StartSection => self.start_section_at(i),
                 PageAct::RemoveSection => self.remove_section_at(i),
                 PageAct::Master(choice) => self.pane_master_choice(i, choice),
+                PageAct::Spread(a) => self.open_spread_dialog(a, i),
             }
         }
         if let Some(a) = master_act {
