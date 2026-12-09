@@ -537,6 +537,8 @@ pub struct SavePlan {
     /// written after the page operations (the section object is created when the file has
     /// none). Empty = the sections are as in the file.
     pub sections: Vec<pub_write::SectionOut>,
+    /// The two-page spread view when it differs from the file's (spec 4ZA).
+    pub two_page_spread: Option<bool>,
     /// The style sheet, when styles were added, deleted, renamed or changed; written first.
     pub styles: Option<StyleSheetChange>,
     /// The data source: `Some(None)` removes it, `Some(Some(_))` connects or changes it
@@ -577,6 +579,7 @@ impl SavePlan {
             && self.new_tables.is_empty()
             && self.page_setup.is_none()
             && self.sections.is_empty()
+            && self.two_page_spread.is_none()
             && self.deleted_masters.is_empty()
             && self.renamed_masters.is_empty()
             && self.new_masters.is_empty()
@@ -1705,6 +1708,9 @@ impl SaveSource {
                 plan.sections = section_records(&base.sections, &doc.sections);
             }
         }
+        if doc.two_page_spread != base.two_page_spread {
+            plan.two_page_spread = Some(doc.two_page_spread);
+        }
         plan.unsupported = unsupported.into_list();
         plan.sheet_now = Vec::new();
         plan
@@ -2791,6 +2797,9 @@ impl SaveSource {
         if !plan.sections.is_empty() {
             bytes = pub_write::write_sections(&bytes, &plan.sections)?;
         }
+        if let Some(on) = plan.two_page_spread {
+            bytes = pub_write::set_two_page_spread(&bytes, on)?;
+        }
         // Master pages (spec 4T.8, 4T.9): deleted, renamed, added; then the master every page
         // uses (read back from the file as it is now, so only real differences are written).
         for &index in &plan.deleted_masters {
@@ -3302,6 +3311,9 @@ impl SaveSource {
         }
         if !plan.sections.is_empty() {
             self.baseline.sections = doc.sections.clone();
+        }
+        if let Some(on) = plan.two_page_spread {
+            self.baseline.two_page_spread = on;
         }
         // Page operations: the baseline and the links follow the file's new page list
         // (links still hold the original page indexes here).

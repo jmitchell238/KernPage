@@ -561,6 +561,9 @@ pub struct App {
     /// The Master Page view is open (`page` then holds the pseudo page index of the master
     /// being edited, see `kernpage_core::master_surface`).
     pub master_view: Option<crate::masters::MasterView>,
+    /// Two-page spread view: the screen rectangle and page of each page drawn in the last
+    /// frame (see `spreadview`).
+    pub spread_hits: Vec<(eframe::egui::Rect, usize)>,
     /// The Add / Duplicate / Rename Master Page dialog.
     pub master_dialog: Option<crate::masters::MasterDialog>,
     pub style_dialog: Option<crate::styles_ui::StyleDialog>,
@@ -694,6 +697,7 @@ impl App {
             char_spacing_dialog: None,
             page_numbers_dialog: None,
             master_view: None,
+            spread_hits: Vec::new(),
             master_dialog: None,
             style_dialog: None,
             manage_dialog: None,

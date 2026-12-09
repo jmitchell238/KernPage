@@ -403,6 +403,7 @@ pub fn from_pub_flowed(name: &str, doc: &pf::Document, breaks: &[Vec<StoryPos>])
         s
     });
     out.sections = doc.sections.clone();
+    out.two_page_spread = doc.two_page_spread;
     out.styles = crate::styles::from_pub(&doc.styles, sch);
     // Master shapes (spec 4T): converted like page shapes, with ids of their own.
     for (mi, m) in doc.masters.iter().enumerate() {

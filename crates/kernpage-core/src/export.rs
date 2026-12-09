@@ -408,6 +408,7 @@ fn pub_document(doc: &Document, keep: impl Fn(usize) -> bool, layout_only: bool)
         sections: doc.sections.clone(),
         styles: Vec::new(),
         data_source: None,
+        two_page_spread: doc.two_page_spread,
     }
 }
 

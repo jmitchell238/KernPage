@@ -37,6 +37,8 @@ function Make($name, [scriptblock]$steps) {
 }
 try {
     Make 'spread-6p' $null
+    # The two-page spread view setting (Document.ViewTwoPageSpread) is saved with the file (spec 4ZA).
+    Make 'spread-view-on' { param($d) $d.ViewTwoPageSpread = $true }
     Make 'spread-ignore-left' { param($d) $d.Pages(2).IgnoreMaster = $true }
     Make 'spread-ignore-right' { param($d) $d.Pages(3).IgnoreMaster = $true }
     Make 'spread-ignore-both' { param($d) $d.Pages(2).IgnoreMaster = $true; $d.Pages(3).IgnoreMaster = $true }

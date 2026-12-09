@@ -10,6 +10,9 @@ use eframe::egui::{self, Color32, Sense, Stroke, StrokeKind, Ui, Vec2};
 use kernpage_core::geometry::emu_to_px;
 
 pub(crate) const THUMB_W: f32 = 104.0;
+/// Thumbnail width in the two-page spread view, and the gap between the two of a spread.
+pub(crate) const THUMB_W_SPREAD: f32 = 70.0;
+const SPREAD_GAP: f32 = 12.0;
 
 /// Test seam: the thumbnails and the close button drawn in the last frame.
 #[cfg(test)]
@@ -63,8 +66,9 @@ impl App {
         let mut act: Option<(usize, PageAct)> = None;
         let in_master_view = self.master_view.is_some();
         let mut master_act: Option<crate::masters::MasterAct> = None;
+        let spread_pane = !in_master_view && self.spread_setting();
         egui::Panel::left("page_nav")
-            .exact_size(THUMB_W + 34.0)
+            .exact_size(if spread_pane { 2.0 * THUMB_W_SPREAD + SPREAD_GAP + 34.0 } else { THUMB_W + 34.0 })
             .frame(
                 egui::Frame::new()
                     .fill(crate::theme::card())
@@ -114,19 +118,15 @@ impl App {
                         // Room for the selection highlight (drawn 5 px outside the thumbnail)
                         // so the first page's top edge is not clipped by the scroll area.
                         ui.add_space(6.0);
-                        for (i, page) in doc.pages.iter().enumerate() {
-                            // A label above the first page of every section after the first.
-                            if let Some(k) = doc.sections.iter().skip(1).position(|s| s.start_page as usize == i + 1) {
-                                ui.label(
-                                    egui::RichText::new(format!("Section {}", k + 2))
-                                        .color(crate::theme::accent_text())
-                                        .size(11.5)
-                                        .strong(),
-                                );
-                                ui.add_space(4.0);
-                            }
+                        let spread_mode = doc.two_page_spread;
+                        let w = if spread_mode { THUMB_W_SPREAD } else { THUMB_W };
+                        // One thumbnail with its page number; the right-click menu is the
+                        // same in both views (it offers the spread dialogs for a page that
+                        // has a partner).
+                        let mut draw_thumb = |ui: &mut Ui, i: usize| {
+                            let page = &doc.pages[i];
                             let aspect = page.height_emu as f32 / page.width_emu.max(1) as f32;
-                            let size = Vec2::new(THUMB_W, THUMB_W * aspect);
+                            let size = Vec2::new(w, w * aspect);
                             let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
                             let current = i == self.page;
                             #[cfg(test)]
@@ -232,6 +232,51 @@ impl App {
                                     ui.close();
                                 }
                             });
+                        };
+                        // A label above the first page of every section after the first.
+                        let section_label = |ui: &mut Ui, pages: &[usize]| {
+                            for &i in pages {
+                                if let Some(k) = doc.sections.iter().skip(1).position(|s| s.start_page as usize == i + 1) {
+                                    ui.label(
+                                        egui::RichText::new(format!("Section {}", k + 2))
+                                            .color(crate::theme::accent_text())
+                                            .size(11.5)
+                                            .strong(),
+                                    );
+                                    ui.add_space(4.0);
+                                    break;
+                                }
+                            }
+                        };
+                        if spread_mode {
+                            // The pages that face each other sit side by side: page 1 alone on
+                            // the right, then 2 and 3, 4 and 5, ...
+                            let n = doc.pages.len();
+                            let mut first = 0;
+                            while first < n {
+                                let (left, right) = if first == 0 {
+                                    (None, Some(0))
+                                } else {
+                                    (Some(first), (first + 1 < n).then_some(first + 1))
+                                };
+                                let row: Vec<usize> = left.into_iter().chain(right).collect();
+                                section_label(ui, &row);
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = SPREAD_GAP;
+                                    if left.is_none() {
+                                        ui.add_space(w + SPREAD_GAP);
+                                    }
+                                    for &i in &row {
+                                        ui.vertical(|ui| draw_thumb(ui, i));
+                                    }
+                                });
+                                first = row.last().map_or(n, |l| l + 1);
+                            }
+                        } else {
+                            for i in 0..doc.pages.len() {
+                                section_label(ui, &[i]);
+                                draw_thumb(ui, i);
+                            }
                         }
                         if add_page_card(ui) {
                             add_page = true;
