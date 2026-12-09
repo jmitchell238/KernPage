@@ -73,6 +73,27 @@ const ITEM_TEXT_DIRECTION: u16 = 52;
 const ITEM_VALIGN: u16 = 0x35;
 /// Item 10 of a page or master page object: the object number of its background shape (spec 4Y).
 pub const ITEM_BACKGROUND: u16 = 10;
+/// Item 4 of a page or master page object: the object number of its ruler guides (spec 4T.12).
+pub const ITEM_RULER_GUIDES: u16 = 4;
+
+/// Which way a ruler guide runs. Publisher's automation type 1 is a line at a horizontal position
+/// (`Vertical` here, listed first in the file); type 2 is a line at a vertical position
+/// (`Horizontal`, listed second). See spec 4T.12.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum GuideAxis {
+    /// A vertical line at `position_emu` from the left edge of the page.
+    Vertical,
+    /// A horizontal line at `position_emu` from the top edge of the page.
+    Horizontal,
+}
+
+/// A ruler guide of a page or master page (non-printing; spec 4T.12). The position is in EMU
+/// from the page's top-left corner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct RulerGuide {
+    pub axis: GuideAxis,
+    pub position_emu: u32,
+}
 const CELL_TEXT_DIRECTION: u16 = 6;
 
 /// Which way the lines of text in a text box or table cell run. Publisher stores only the first
@@ -220,6 +241,8 @@ pub struct MasterPage {
     pub shapes: Vec<Shape>,
     /// The master's background (spec 4Y); `None` when it has none.
     pub background: Option<Background>,
+    /// Ruler guides (spec 4T.12): vertical ones first, each group in ascending position.
+    pub ruler_guides: Vec<RulerGuide>,
 }
 
 /// How page numbers are written (`PbPageNumberFormat`, spec 4T.4).
@@ -514,6 +537,8 @@ pub struct Page {
     pub ignore_master: bool,
     /// The page's own background (spec 4Y); `None` when it has none (the master's shows).
     pub background: Option<Background>,
+    /// Ruler guides (spec 4T.12): vertical ones first, each group in ascending position.
+    pub ruler_guides: Vec<RulerGuide>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -679,6 +704,7 @@ impl Document {
             master: None,
             ignore_master: false,
             background: m.background.clone(),
+            ruler_guides: m.ruler_guides.clone(),
         }))
     }
 
@@ -832,6 +858,7 @@ pub fn assemble(streams: &Streams) -> Result<Document, PubError> {
                     ignore_master: items::find(&items, 7)
                         .is_some_and(|i| i.value != items::Value::Int(0)),
                     background: None,
+                    ruler_guides: ruler_guides(&contents, &items),
                 },
                 items::find_int(&items, 13),
             ));
@@ -862,6 +889,7 @@ pub fn assemble(streams: &Streams) -> Result<Document, PubError> {
             letter: text(14),
             shapes: Vec::new(),
             background: None,
+            ruler_guides: ruler_guides(&contents, &items),
         });
     }
     for (page, r) in pages.iter_mut().zip(&master_refs) {
@@ -1485,7 +1513,15 @@ fn page_size(c: &contents::Contents) -> Option<(u32, u32)> {
 /// {1: position from the top-left (absent = 0)} in the order left, right, top, bottom; the
 /// right and bottom positions are `W - margin` and `H - margin`.
 fn margins(c: &contents::Contents, w: u32, h: u32) -> Option<[u32; 4]> {
-    c.objects.iter().filter(|e| e.kind == KIND_PAGE_SIZE).find_map(|e| {
+    // The ruler guides of pages and masters are kind-76 objects too; leave them out.
+    let ruler: std::collections::HashSet<u32> = c
+        .objects
+        .iter()
+        .filter(|e| e.kind == KIND_PAGE)
+        .filter_map(|e| items::find_int(&c.decode(e).ok()?, ITEM_RULER_GUIDES))
+        .map(|n| n as u32)
+        .collect();
+    c.objects.iter().filter(|e| e.kind == KIND_PAGE_SIZE && !ruler.contains(&e.number)).find_map(|e| {
         let items = c.decode(e).ok()?;
         let items::Value::List(els) = &items::find(&items, 2)?.value else {
             return None;
@@ -1502,6 +1538,34 @@ fn margins(c: &contents::Contents, w: u32, h: u32) -> Option<[u32; 4]> {
         }
         Some([pos[0], w.checked_sub(pos[1])?, pos[2], h.checked_sub(pos[3])?])
     })
+}
+
+/// The ruler guides a page or master page object (decoded as `page_items`) points to with item 4:
+/// a kind-76 object whose item 2 lists the guides, `{1: position EMU (absent = 0), 4: true}`,
+/// item 6 = how many are vertical (they come first), item 7 = how many are horizontal.
+fn ruler_guides(c: &contents::Contents, page_items: &[items::Item]) -> Vec<RulerGuide> {
+    let Some(entry) = items::find_int(page_items, ITEM_RULER_GUIDES).and_then(|n| c.get(n as u32)) else {
+        return Vec::new();
+    };
+    let Ok(items) = c.decode(entry) else {
+        return Vec::new();
+    };
+    let Some(items::Value::List(els)) = items::find(&items, 2).map(|i| &i.value) else {
+        return Vec::new();
+    };
+    let vertical = items::find_int(&items, 6).unwrap_or(0) as usize;
+    els.iter()
+        .enumerate()
+        .filter_map(|(i, el)| {
+            let items::Value::Record(v) = &el.value else {
+                return None;
+            };
+            Some(RulerGuide {
+                axis: if i < vertical { GuideAxis::Vertical } else { GuideAxis::Horizontal },
+                position_emu: items::find_int(v, 1).unwrap_or(0) as u32,
+            })
+        })
+        .collect()
 }
 
 /// Page index that stands for master `master` in the writer's and the editor's shape

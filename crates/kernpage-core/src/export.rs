@@ -350,6 +350,7 @@ fn pub_document(doc: &Document, keep: impl Fn(usize) -> bool, layout_only: bool)
                     .map(|m| pub_master_index(doc, m, i % 2 == 1)),
                 ignore_master: p.ignore_master,
                 background: p.background.as_ref().filter(|_| !layout_only).map(|b| pub_background(b, false)),
+                ruler_guides: Vec::new(), // non-printing
                 shapes: if keep(i) {
                     p.shapes
                         .iter()
@@ -384,6 +385,7 @@ fn pub_document(doc: &Document, keep: impl Fn(usize) -> bool, layout_only: bool)
                 name: m.name.clone(),
                 letter: m.id.to_string(),
                 background: m.background.as_ref().filter(|_| !layout_only).map(|b| pub_background(b, false)),
+                ruler_guides: Vec::new(), // non-printing
                 shapes: if !layout_only {
                     shapes
                         .iter()

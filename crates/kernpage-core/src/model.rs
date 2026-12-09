@@ -586,6 +586,31 @@ fn is_zero(v: &f32) -> bool {
     *v == 0.0
 }
 
+/// Which way a ruler guide runs (spec 4T.12).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GuideAxis {
+    /// A vertical line, dragged from the top ruler; its position is the distance from the page's
+    /// left edge.
+    Vertical,
+    /// A horizontal line, dragged from the left ruler; its position is the distance from the
+    /// page's top edge.
+    Horizontal,
+}
+
+/// A ruler guide: a non-printing line across a page or master page (spec 4T.12).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct RulerGuide {
+    pub axis: GuideAxis,
+    /// Distance in EMU from the page's left (vertical guide) or top (horizontal guide) edge.
+    pub position_emu: i64,
+}
+
+/// Put ruler guides in the order a file keeps them: vertical first, each axis ascending.
+pub fn sort_guides(guides: &mut [RulerGuide]) {
+    guides.sort();
+}
+
 /// What a page or master page is painted with before anything else is drawn (spec 4Y). A page's
 /// own background replaces its master's.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -697,6 +722,9 @@ pub struct Page {
     /// The page's own background (spec 4Y); without one the master's shows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub background: Option<PageBackground>,
+    /// The page's own ruler guides, sorted (vertical first, then by position).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ruler_guides: Vec<RulerGuide>,
 }
 
 /// A master page (spec 4T): shapes drawn behind the shapes of the pages that use it. Edited
@@ -734,6 +762,9 @@ pub struct MasterPage {
     /// The background of every page that uses this master and has none of its own (spec 4Y).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub background: Option<PageBackground>,
+    /// The master's ruler guides, sorted. A two-page master has one set (shown on both halves).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ruler_guides: Vec<RulerGuide>,
 }
 
 impl PartialEq for MasterPage {
@@ -746,6 +777,7 @@ impl PartialEq for MasterPage {
             && self.shapes == other.shapes
             && self.left_shapes == other.left_shapes
             && self.background == other.background
+            && self.ruler_guides == other.ruler_guides
     }
 }
 
@@ -780,6 +812,7 @@ impl MasterPage {
             shapes: Vec::new(),
             left_shapes: Vec::new(),
             background: None,
+            ruler_guides: Vec::new(),
         }
     }
 
@@ -832,6 +865,7 @@ impl PartialEq for Page {
             && self.master == other.master
             && self.ignore_master == other.ignore_master
             && self.background == other.background
+            && self.ruler_guides == other.ruler_guides
     }
 }
 
@@ -847,6 +881,7 @@ impl Page {
             master: None,
             ignore_master: false,
             background: None,
+            ruler_guides: Vec::new(),
         }
     }
 
@@ -1136,6 +1171,7 @@ impl Document {
             master: None,
             ignore_master: false,
             background: m.background.clone(),
+            ruler_guides: m.ruler_guides.clone(),
         }))
     }
 
@@ -1152,6 +1188,24 @@ impl Document {
         match master_surface_parts(index) {
             None => self.pages.get_mut(index).map(|p| p.background = background).is_some(),
             Some((mi, _)) => self.masters.get_mut(mi).map(|m| m.background = background).is_some(),
+        }
+    }
+
+    /// The ruler guides of a page, or of a master page (a pseudo index, see [`master_surface`]).
+    pub fn ruler_guides_of(&self, index: usize) -> Option<&[RulerGuide]> {
+        match master_surface_parts(index) {
+            None => self.pages.get(index).map(|p| &p.ruler_guides[..]),
+            Some((mi, _)) => self.masters.get(mi).map(|m| &m.ruler_guides[..]),
+        }
+    }
+
+    /// Replace the ruler guides of a page or master page (kept sorted); `false` when there is no
+    /// such surface.
+    pub(crate) fn set_ruler_guides_of(&mut self, index: usize, mut guides: Vec<RulerGuide>) -> bool {
+        sort_guides(&mut guides);
+        match master_surface_parts(index) {
+            None => self.pages.get_mut(index).map(|p| p.ruler_guides = guides).is_some(),
+            Some((mi, _)) => self.masters.get_mut(mi).map(|m| m.ruler_guides = guides).is_some(),
         }
     }
 

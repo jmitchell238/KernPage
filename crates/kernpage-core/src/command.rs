@@ -444,6 +444,25 @@ pub enum Command {
         page: usize,
         background: Option<PageBackground>,
     },
+    /// Drag a ruler guide out of a ruler: add a guide to a page, or to a master page when `page`
+    /// is a [`master_surface`] index (spec 4T.12). The position (EMU from the left or top edge)
+    /// must lie on the page.
+    AddRulerGuide {
+        page: usize,
+        axis: GuideAxis,
+        position_emu: i64,
+    },
+    /// Move guide number `index` (in the order of [`Document::ruler_guides_of`]) to a new position.
+    MoveRulerGuide {
+        page: usize,
+        index: usize,
+        position_emu: i64,
+    },
+    /// Remove guide number `index` of a page or master page.
+    RemoveRulerGuide {
+        page: usize,
+        index: usize,
+    },
     /// Make sure the document has a master: a document made in the editor has none until
     /// the Master Page view is first opened. Gives master A to every page without one.
     EnsureMaster,
@@ -686,6 +705,9 @@ impl Command {
             Command::SetTwoPageMaster { .. } => "Two-Page Master",
             Command::ApplyMaster { .. } => "Apply Master Page",
             Command::SetPageBackground { .. } => "Page Background",
+            Command::AddRulerGuide { .. } => "Add Ruler Guide",
+            Command::MoveRulerGuide { .. } => "Move Ruler Guide",
+            Command::RemoveRulerGuide { .. } => "Remove Ruler Guide",
             Command::EnsureMaster => "Master Page",
             Command::ApplyStyle { .. } => "Apply Style",
             Command::AddStyle { .. } | Command::AddStyleFromSelection { .. } => "New Style",
@@ -746,6 +768,10 @@ pub enum CommandError {
     BadPageSize,
     /// Margins that are negative or leave no room on the page.
     BadMargins,
+    /// A ruler guide must lie on the page.
+    BadGuidePosition,
+    /// The page or master has no ruler guide with that number.
+    NoSuchGuide(usize),
     NoSuchMaster(usize),
     /// "You cannot delete the default master page." (Publisher's message.)
     CannotDeleteLastMaster,
@@ -812,6 +838,8 @@ impl fmt::Display for CommandError {
             CommandError::NoSectionBreak(p) => write!(f, "no section starts at page {}", p + 1),
             CommandError::BadPageSize => write!(f, "a page must be between 1 and 49 inches"),
             CommandError::BadMargins => write!(f, "the margins do not fit on the page"),
+            CommandError::BadGuidePosition => write!(f, "a ruler guide must lie on the page"),
+            CommandError::NoSuchGuide(i) => write!(f, "there is no ruler guide {}", i + 1),
             CommandError::NoSuchMaster(m) => write!(f, "there is no master page {}", m + 1),
             CommandError::CannotDeleteLastMaster => {
                 write!(f, "you cannot delete the default master page")
@@ -918,6 +946,12 @@ enum Patch {
         from: Option<PageBackground>,
         to: Option<PageBackground>,
     },
+    /// The ruler guides of a page or master (a surface index) before and after.
+    SetRulerGuides {
+        surface: usize,
+        from: Vec<RulerGuide>,
+        to: Vec<RulerGuide>,
+    },
     /// The whole style list before and after.
     SetStyles {
         from: Vec<Style>,
@@ -943,7 +977,7 @@ impl Patch {
             | Patch::Insert { page, .. }
             | Patch::Remove { page, .. }
             | Patch::Reorder { page, .. } => *page = to,
-            Patch::SetBackground { surface, .. } => *surface = to,
+            Patch::SetBackground { surface, .. } | Patch::SetRulerGuides { surface, .. } => *surface = to,
             _ => {}
         }
     }
@@ -973,6 +1007,7 @@ impl Patch {
             Patch::SetMasters { from, to } => Patch::SetMasters { from: to, to: from },
             Patch::SetPageMasters { from, to } => Patch::SetPageMasters { from: to, to: from },
             Patch::SetBackground { surface, from, to } => Patch::SetBackground { surface, from: to, to: from },
+            Patch::SetRulerGuides { surface, from, to } => Patch::SetRulerGuides { surface, from: to, to: from },
             Patch::SetStyles { from, to } => Patch::SetStyles { from: to, to: from },
             Patch::SetDataSource { from, to } => Patch::SetDataSource { from: to, to: from },
             Patch::SetTableRepeats { from, to } => Patch::SetTableRepeats { from: to, to: from },
@@ -1008,6 +1043,9 @@ impl Patch {
             Patch::SetMasters { to, .. } => doc.masters = to.clone(),
             Patch::SetBackground { surface, to, .. } => {
                 doc.set_background_of(*surface, to.clone());
+            }
+            Patch::SetRulerGuides { surface, to, .. } => {
+                doc.set_ruler_guides_of(*surface, to.clone());
             }
             Patch::SetStyles { to, .. } => doc.styles = to.clone(),
             Patch::SetDataSource { to, .. } => doc.data_source = to.clone(),
@@ -1450,6 +1488,28 @@ impl Editor {
                 from: self.doc.masters.clone(),
                 to,
             });
+        }
+    }
+
+    /// The ruler guides of a page or master surface (an error when there is no such surface).
+    fn guides_of(&self, page: usize) -> Result<Vec<RulerGuide>, CommandError> {
+        self.doc
+            .ruler_guides_of(page)
+            .map(<[RulerGuide]>::to_vec)
+            .ok_or(CommandError::NoSuchPage(page))
+    }
+
+    /// A guide lies from 0 to the page width (vertical) or height (horizontal), edges included.
+    fn check_guide_position(&self, page: usize, axis: GuideAxis, pos: i64) -> Result<(), CommandError> {
+        let surface = self.doc.surface(page).ok_or(CommandError::NoSuchPage(page))?;
+        let limit = match axis {
+            GuideAxis::Vertical => surface.width_emu,
+            GuideAxis::Horizontal => surface.height_emu,
+        };
+        if (0..=limit).contains(&pos) {
+            Ok(())
+        } else {
+            Err(CommandError::BadGuidePosition)
         }
     }
 
@@ -2311,6 +2371,7 @@ impl Editor {
                         ignore_master,
                         // A blank page: no background of its own (the master's shows).
                         background: None,
+                        ruler_guides: Vec::new(),
                         ..src.clone()
                     },
                 });
@@ -2703,6 +2764,34 @@ impl Editor {
                     patches.push(Patch::SetBackground { surface: page, from, to: background });
                 }
             }
+            Command::AddRulerGuide { page, axis, position_emu } => {
+                let from = self.guides_of(page)?;
+                self.check_guide_position(page, axis, position_emu)?;
+                let mut to = from.clone();
+                to.push(RulerGuide { axis, position_emu });
+                sort_guides(&mut to);
+                patches.push(Patch::SetRulerGuides { surface: page, from, to });
+            }
+            Command::MoveRulerGuide { page, index, position_emu } => {
+                let from = self.guides_of(page)?;
+                let axis = from.get(index).ok_or(CommandError::NoSuchGuide(index))?.axis;
+                self.check_guide_position(page, axis, position_emu)?;
+                let mut to = from.clone();
+                to[index].position_emu = position_emu;
+                sort_guides(&mut to);
+                if to != from {
+                    patches.push(Patch::SetRulerGuides { surface: page, from, to });
+                }
+            }
+            Command::RemoveRulerGuide { page, index } => {
+                let from = self.guides_of(page)?;
+                if index >= from.len() {
+                    return Err(CommandError::NoSuchGuide(index));
+                }
+                let mut to = from.clone();
+                to.remove(index);
+                patches.push(Patch::SetRulerGuides { surface: page, from, to });
+            }
             Command::EnsureMaster => {
                 if self.doc.masters.is_empty() {
                     let mut masters = Vec::new();
@@ -2885,6 +2974,7 @@ impl Editor {
                     | Patch::SetSections { .. }
                     | Patch::SetMasters { .. }
                     | Patch::SetBackground { .. }
+                    | Patch::SetRulerGuides { .. }
                     | Patch::SetStyles { .. }
                     | Patch::SetDataSource { .. }
                     | Patch::SetTableRepeats { .. }
