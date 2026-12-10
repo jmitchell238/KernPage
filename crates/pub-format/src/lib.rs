@@ -428,7 +428,40 @@ pub fn page_number_text(doc: &Document, page_index: usize) -> String {
     page_number_in(&doc.sections, page_index)
 }
 
+/// Height of the band at the top and bottom margin that holds a header or footer: 0.3 in.
+pub const HEADER_FOOTER_BAND_EMU: i64 = 274_320;
+
+/// Whether a box from `top` to `bottom` (EMU from the page's top edge) sits in the header band
+/// (at or above the top margin) or the footer band (at or below the bottom margin) of a page
+/// `page_height` tall. The master's header and footer are told apart this way: the file has no
+/// separate marker for them.
+pub fn in_header_footer_band(top: i64, bottom: i64, page_height: i64, margin_top: i64, margin_bottom: i64) -> bool {
+    bottom <= margin_top + HEADER_FOOTER_BAND_EMU
+        || top >= page_height - margin_bottom - HEADER_FOOTER_BAND_EMU
+}
+
+/// Whether page `page_index` (0-based) is the first page of a section that hides the header
+/// and footer there ("Show header and footer on first page" off).
+pub fn hides_header_footer(sections: &[Section], page_index: usize) -> bool {
+    let page = page_index as u32 + 1;
+    sections
+        .iter()
+        .rfind(|s| s.start_page.max(1) <= page)
+        .is_some_and(|s| s.hide_first_page_hf && s.start_page.max(1) == page)
+}
+
 impl Shape {
+    /// A plain text box: no picture, table or drawn shape, and either text or no fill or line.
+    pub fn is_text_box(&self) -> bool {
+        self.picture.is_none()
+            && self.table.is_none()
+            && !matches!(
+                self.geometry,
+                Some(ShapeGeometry::Line | ShapeGeometry::Ellipse | ShapeGeometry::RoundedRectangle)
+            )
+            && (!self.paragraphs.is_empty() || (self.fill.is_none() && self.line.is_none()))
+    }
+
     /// A copy whose page-number field runs show `number` instead of `#` (spec 4T.3);
     /// `None` when the shape has no field.
     pub fn with_page_number(&self, number: &str) -> Option<Shape> {

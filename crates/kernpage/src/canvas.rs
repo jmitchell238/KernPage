@@ -882,7 +882,7 @@ impl App {
                     editing_cell: None,
                     stories: &[],
                 };
-                master_view.draw_master(ui.ctx(), doc.master_shapes(self.page), &page_number);
+                master_view.draw_master(ui.ctx(), &doc.master_shapes_drawn(self.page), &page_number);
             }
             // Preview Results with a repeating table: the page as the filled publication
             // shows it (the table grown to its rows), read-only.

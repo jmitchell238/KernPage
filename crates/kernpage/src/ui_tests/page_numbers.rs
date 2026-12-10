@@ -320,3 +320,40 @@ fn saving_and_reopening_keeps_sections_formats_and_numbers() {
     assert_eq!(shown(&ui2), want);
     assert_eq!(starts(&ui2), [1, 3]);
 }
+
+const FIRST_PAGE_HF: &str = "Show header and footer on first page";
+
+fn hf_checked(ui: &TestUi) -> bool {
+    ui.h.get_by_label(FIRST_PAGE_HF).accesskit_node().toggled() == Some(eframe::egui::accesskit::Toggled::True)
+}
+
+#[test]
+fn the_first_page_header_and_footer_box_changes_the_section_in_one_undo_step() {
+    let mut ui = four_pages();
+    open_from_menu(&mut ui);
+    assert!(hf_checked(&ui), "shown by default");
+    // OK without touching it changes nothing about the flag.
+    click(&mut ui, FIRST_PAGE_HF);
+    assert!(!hf_checked(&ui));
+    click(&mut ui, FIRST_PAGE_HF);
+    assert!(hf_checked(&ui));
+    click(&mut ui, FIRST_PAGE_HF);
+    click(&mut ui, "     OK     ");
+    assert!(ui.app().page_numbers_dialog.is_none());
+    assert!(ui.doc().sections[0].hide_first_page_hf);
+    assert_eq!(ui.undo_steps(), 1);
+    // Reopened, the box shows the saved choice; ticking it shows the header again.
+    open_from_menu(&mut ui);
+    assert!(!hf_checked(&ui));
+    click(&mut ui, FIRST_PAGE_HF);
+    click(&mut ui, "     OK     ");
+    assert!(!ui.doc().sections[0].hide_first_page_hf);
+    assert_eq!(ui.undo_steps(), 2);
+    ui.undo();
+    assert!(ui.doc().sections[0].hide_first_page_hf);
+    // Cancel changes nothing.
+    open_from_menu(&mut ui);
+    click(&mut ui, FIRST_PAGE_HF);
+    click(&mut ui, "  Cancel  ");
+    assert!(ui.doc().sections[0].hide_first_page_hf);
+}

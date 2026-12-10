@@ -372,6 +372,12 @@ pub enum Command {
         format: pub_format::NumberFormat,
         start: Option<u32>,
     },
+    /// Shows (`true`) or hides (`false`) the master page's header and footer on the first page
+    /// of section `section` (0-based).
+    SetSectionFirstPageHeaderFooter {
+        section: usize,
+        show: bool,
+    },
     /// Starts a new page-number section at page `page` (0-based, not the first page).
     StartSection {
         page: usize,
@@ -674,6 +680,7 @@ impl Command {
             Command::DuplicatePage { .. } => "Duplicate Page",
             Command::MovePage { .. } => "Move Page",
             Command::SetSectionNumbering { .. } => "Page Numbers",
+            Command::SetSectionFirstPageHeaderFooter { .. } => "Header and Footer on First Page",
             Command::StartSection { .. } => "Start New Section",
             Command::RemoveSection { .. } => "Remove Section Break",
             Command::SetPageSize { .. } => "Page Size",
@@ -2390,6 +2397,16 @@ impl Editor {
                     return Err(CommandError::BadPageNumberStart(n));
                 }
                 if let Some(to) = sections_with_numbering(&self.doc.sections, section, format, start) {
+                    if to != self.doc.sections {
+                        patches.push(Patch::SetSections { from: self.doc.sections.clone(), to });
+                    }
+                }
+            }
+            Command::SetSectionFirstPageHeaderFooter { section, show } => {
+                if section >= self.doc.section_count() {
+                    return Err(CommandError::NoSuchSection(section));
+                }
+                if let Some(to) = sections_with_first_page_hf(&self.doc.sections, section, !show) {
                     if to != self.doc.sections {
                         patches.push(Patch::SetSections { from: self.doc.sections.clone(), to });
                     }

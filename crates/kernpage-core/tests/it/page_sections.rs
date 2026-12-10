@@ -264,3 +264,85 @@ fn kern_keeps_sections_and_is_1_12_only_for_the_new_formats() {
         );
     }
 }
+
+fn hf(e: &mut Editor, section: usize, show: bool) {
+    e.execute(Command::SetSectionFirstPageHeaderFooter { section, show }).unwrap();
+}
+
+#[test]
+fn first_page_header_footer_is_one_undo_step_and_checks_the_section() {
+    let mut e = editor(4);
+    assert!(e.doc().sections.is_empty());
+    assert!(!pub_format::hides_header_footer(&e.doc().sections, 0));
+    hf(&mut e, 0, false);
+    assert!(e.doc().sections[0].hide_first_page_hf);
+    assert!(pub_format::hides_header_footer(&e.doc().sections, 0));
+    assert!(!pub_format::hides_header_footer(&e.doc().sections, 1));
+    assert!(e.undo());
+    assert!(!pub_format::hides_header_footer(&e.doc().sections, 0));
+    assert!(e.redo());
+    assert!(e.doc().sections[0].hide_first_page_hf);
+    // The same choice again is not an undo step.
+    let before = e.doc().clone();
+    hf(&mut e, 0, false);
+    assert_eq!(e.doc(), &before);
+    // Only the first page of the section it belongs to is affected.
+    e.execute(Command::StartSection { page: 2 }).unwrap();
+    hf(&mut e, 1, false);
+    let hidden: Vec<bool> = (0..4).map(|i| pub_format::hides_header_footer(&e.doc().sections, i)).collect();
+    assert_eq!(hidden, [true, false, true, false]);
+    hf(&mut e, 1, true);
+    assert!(!e.doc().sections[1].hide_first_page_hf);
+    assert_eq!(
+        e.execute(Command::SetSectionFirstPageHeaderFooter { section: 5, show: true }),
+        Err(CommandError::NoSuchSection(5))
+    );
+}
+
+#[test]
+fn kern_keeps_the_first_page_header_footer_choice() {
+    let mut e = editor(2);
+    hf(&mut e, 0, false);
+    let back = read_kern(&write_kern(e.doc()).unwrap()).unwrap();
+    assert_eq!(back.sections, e.doc().sections);
+    assert!(back.sections[0].hide_first_page_hf);
+}
+
+#[kernpage_samples::test]
+fn the_first_page_leaves_out_the_master_header_and_footer_boxes() {
+    let bytes = sample("master-pn-2p.pub");
+    let src = pub_format::read_bytes(&bytes).unwrap();
+    let mut model = from_pub_flowed("t.pub", &src, &pub2pdf::chain_breaks(&src, &pub2pdf::Options::default()));
+    let mut e = Editor::new(model.clone());
+    let page_numbers = |e: &Editor, i: usize| e.doc().master_shapes_drawn(i).len();
+    let all = e.doc().master_shapes(0).len();
+    assert!(all > 0);
+    // In the sample the page number sits in the body area: it is not a header or footer.
+    hf(&mut e, 0, false);
+    assert_eq!(page_numbers(&e, 0), all);
+    // Moved into the top band (0.2 in from the page top, inside the 0.5 in margin) it is.
+    model.masters[0].shapes[0].rect.y = 182_880;
+    let mut e = Editor::new(model);
+    assert_eq!((page_numbers(&e, 0), page_numbers(&e, 1)), (all, all));
+    hf(&mut e, 0, false);
+    // Gone from page 1 only; the master itself is unchanged.
+    assert_eq!(page_numbers(&e, 0), 0);
+    assert_eq!(page_numbers(&e, 1), all);
+    assert_eq!(e.doc().master_shapes(0).len(), all);
+    hf(&mut e, 0, true);
+    assert_eq!(page_numbers(&e, 0), all);
+}
+
+#[kernpage_samples::test]
+fn saving_the_first_page_header_footer_choice_reopens_the_same() {
+    let (source, mut e) = open(&sample("sect-none.pub"));
+    hf(&mut e, 0, false);
+    let (out, plan) = source.build(e.doc()).unwrap();
+    assert!(plan.unsupported.is_empty(), "{:?}", plan.unsupported);
+    assert!(pub_format::read_bytes(&out).unwrap().sections[0].hide_first_page_hf);
+    let (source2, mut e2) = open(&out);
+    assert_eq!(e2.doc().sections, e.doc().sections);
+    hf(&mut e2, 0, true);
+    let (out2, _) = source2.build(e2.doc()).unwrap();
+    assert!(!pub_format::read_bytes(&out2).unwrap().sections[0].hide_first_page_hf);
+}

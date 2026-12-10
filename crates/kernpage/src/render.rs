@@ -235,9 +235,9 @@ impl PageView<'_> {
     /// Draw the master page's shapes (spec 4T.6): behind the page's own shapes, with a
     /// page-number field showing `number`. Text wrap around the master's shapes is not
     /// applied (~).
-    pub fn draw_master(&mut self, ctx: &Context, master: &[Shape], number: &str) {
+    pub fn draw_master(&mut self, ctx: &Context, master: &[&Shape], number: &str) {
         let saved = std::mem::take(&mut self.shapes);
-        for s in master {
+        for s in master.iter().copied() {
             self.draw_shape_numbered(ctx, s, number);
         }
         self.shapes = saved;

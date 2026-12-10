@@ -1075,6 +1075,35 @@ impl Document {
             .map_or(&[], |m| m.half(index % 2 == 1))
     }
 
+    /// The master shapes to draw behind page `index`: [`Self::master_shapes`], without the
+    /// text boxes in the header and footer bands when the page is the first of a section
+    /// that hides the header and footer there.
+    pub fn master_shapes_drawn(&self, index: usize) -> Vec<&Shape> {
+        let all = self.master_shapes(index);
+        let Some(page) = self.pages.get(index) else {
+            return Vec::new();
+        };
+        if !pub_format::hides_header_footer(&self.sections, index) {
+            return all.iter().collect();
+        }
+        let m = page
+            .master
+            .and_then(|m| self.masters.get(m))
+            .map_or(Margins::all(DEFAULT_MARGIN_EMU), |m| m.margins_emu);
+        all.iter()
+            .filter(|s| {
+                !(s.is_text_box()
+                    && pub_format::in_header_footer_band(
+                        s.rect.y,
+                        s.rect.y + s.rect.h,
+                        page.height_emu,
+                        m.top,
+                        m.bottom,
+                    ))
+            })
+            .collect()
+    }
+
     /// The first id letter no master uses: `A`..`Z`, then `a`..`z`, then `0`..`9`.
     pub fn next_master_id(&self) -> Option<char> {
         next_master_id(&self.masters)
@@ -1433,6 +1462,18 @@ pub fn sections_with_numbering(
     let s = out.get_mut(index)?;
     s.format = format;
     s.first_number = start;
+    Some(out)
+}
+
+/// The section list with the first-page header and footer of section `index` hidden or not.
+/// `None` when the section does not exist.
+pub fn sections_with_first_page_hf(sections: &[Section], index: usize, hide: bool) -> Option<Vec<Section>> {
+    let mut out: Vec<Section> = if sections.is_empty() {
+        vec![default_section()]
+    } else {
+        sections.to_vec()
+    };
+    out.get_mut(index)?.hide_first_page_hf = hide;
     Some(out)
 }
 
