@@ -410,6 +410,16 @@ pub enum Command {
         width_emu: i64,
         height_emu: i64,
         margins: Margins,
+        /// The layout type and its sheet parameters to apply in the same step (`None` = leave
+        /// them as they are), as [`Command::SetSheetLayout`].
+        sheet: Option<pub_format::SheetLayout>,
+    },
+    /// Page Setup > Layout type: one page per sheet, several pages per sheet (with the margins
+    /// and gaps on the sheet). A fold or a stored value KernPage does not understand cannot
+    /// be changed here ([`CommandError::BadSheetLayout`]); the fit of a page bigger than the
+    /// paper follows the page size.
+    SetSheetLayout {
+        layout: pub_format::SheetLayout,
     },
     /// Master Page view > Add Master Page (`copy_of` = `None`) or Duplicate (`copy_of` = the
     /// master to copy, shapes included). The new master goes last and gets the next free id
@@ -715,6 +725,7 @@ impl Command {
             Command::SetPageSize { .. } => "Page Size",
             Command::SetMargins { .. } => "Margins",
             Command::SetPageSetup { .. } => "Page Setup",
+            Command::SetSheetLayout { .. } => "Layout Type",
             Command::AddMaster { copy_of: None, .. } => "Add Master Page",
             Command::AddMaster { .. } => "Duplicate Master Page",
             Command::SetMasterInfo { .. } => "Rename Master Page",
@@ -791,6 +802,9 @@ pub enum CommandError {
     BadGuidePosition,
     /// The page or master has no ruler guide with that number.
     NoSuchGuide(usize),
+    /// A layout type that cannot be set: the fold of the publication would change, or the
+    /// fit is not one a page setup can choose.
+    BadSheetLayout,
     NoSuchMaster(usize),
     /// "You cannot delete the default master page." (Publisher's message.)
     CannotDeleteLastMaster,
@@ -859,6 +873,7 @@ impl fmt::Display for CommandError {
             CommandError::BadMargins => write!(f, "the margins do not fit on the page"),
             CommandError::BadGuidePosition => write!(f, "a ruler guide must lie on the page"),
             CommandError::NoSuchGuide(i) => write!(f, "there is no ruler guide {}", i + 1),
+            CommandError::BadSheetLayout => write!(f, "this layout type cannot be set here"),
             CommandError::NoSuchMaster(m) => write!(f, "there is no master page {}", m + 1),
             CommandError::CannotDeleteLastMaster => {
                 write!(f, "you cannot delete the default master page")
@@ -949,6 +964,11 @@ enum Patch {
         from: Vec<Section>,
         to: Vec<Section>,
     },
+    /// The sheet layout (spec 4ZB) before and after.
+    SetSheetLayout {
+        from: pub_format::SheetLayout,
+        to: pub_format::SheetLayout,
+    },
     /// The whole master list before and after (add, duplicate, rename, delete, two-page).
     SetMasters {
         from: Vec<MasterPage>,
@@ -1028,6 +1048,7 @@ impl Patch {
             Patch::InsertStory { index, story } => Patch::RemoveStory { index, story },
             Patch::RemoveStory { index, story } => Patch::InsertStory { index, story },
             Patch::SetSections { from, to } => Patch::SetSections { from: to, to: from },
+            Patch::SetSheetLayout { from, to } => Patch::SetSheetLayout { from: to, to: from },
             Patch::SetMasters { from, to } => Patch::SetMasters { from: to, to: from },
             Patch::SetTwoPageSpread { from, to } => Patch::SetTwoPageSpread { from: to, to: from },
             Patch::SetPageMasters { from, to } => Patch::SetPageMasters { from: to, to: from },
@@ -1091,6 +1112,7 @@ impl Patch {
             Patch::SetPages { to, .. } => doc.pages = to.clone(),
             Patch::SetSections { to, .. } => doc.sections = to.clone(),
             Patch::SetTwoPageSpread { to, .. } => doc.two_page_spread = *to,
+            Patch::SetSheetLayout { to, .. } => doc.sheet_layout = *to,
             Patch::SetStory { from, to } => {
                 if let Some(s) = doc.stories.iter_mut().find(|s| s.id == from.id) {
                     *s = to.clone();
@@ -1548,6 +1570,17 @@ impl Editor {
         } else {
             Err(CommandError::BadGuidePosition)
         }
+    }
+
+    /// A sheet layout a page setup may set: the fold stays as it is, and so does the fit (it
+    /// follows the page size and the paper, not the layout type); only the margins, gaps and
+    /// the pages across and down change.
+    fn check_sheet_layout(&self, l: &pub_format::SheetLayout) -> Result<(), CommandError> {
+        let now = &self.doc.sheet_layout;
+        if l.fold != now.fold || l.fit != now.fit {
+            return Err(CommandError::BadSheetLayout);
+        }
+        Ok(())
     }
 
     fn check_page(&self, page: usize) -> Result<(), CommandError> {
@@ -2635,7 +2668,11 @@ impl Editor {
                 width_emu,
                 height_emu,
                 margins,
+                sheet,
             } => {
+                if let Some(l) = sheet {
+                    self.check_sheet_layout(&l)?;
+                }
                 let ok = EMU_PER_INCH..=49 * EMU_PER_INCH;
                 if !ok.contains(&width_emu) || !ok.contains(&height_emu) {
                     return Err(CommandError::BadPageSize);
@@ -2665,6 +2702,15 @@ impl Editor {
                     });
                 }
                 self.push_masters(&mut patches, masters);
+                if let Some(to) = sheet.filter(|l| *l != self.doc.sheet_layout) {
+                    patches.push(Patch::SetSheetLayout { from: self.doc.sheet_layout, to });
+                }
+            }
+            Command::SetSheetLayout { layout } => {
+                self.check_sheet_layout(&layout)?;
+                if layout != self.doc.sheet_layout {
+                    patches.push(Patch::SetSheetLayout { from: self.doc.sheet_layout, to: layout });
+                }
             }
             Command::AddMaster {
                 copy_of,
@@ -3086,6 +3132,7 @@ impl Editor {
                     | Patch::InsertStory { .. }
                     | Patch::RemoveStory { .. }
                     | Patch::SetSections { .. }
+                    | Patch::SetSheetLayout { .. }
                     | Patch::SetMasters { .. }
                     | Patch::SetTwoPageSpread { .. }
                     | Patch::SetBackground { .. }
@@ -4207,8 +4254,7 @@ mod tests {
         e.execute(Command::SetPageSetup {
             width_emu: 5_029_200,
             height_emu: 7_772_400,
-            margins: m,
-        })
+            margins: m, sheet: None })
         .unwrap();
         let p = &e.doc().pages[0];
         assert_eq!((p.width_emu, p.height_emu), (5_029_200, 7_772_400));
@@ -4224,8 +4270,7 @@ mod tests {
             e.execute(Command::SetPageSetup {
                 width_emu: 1_000_000,
                 height_emu: 1_000_000,
-                margins: Margins::all(600_000),
-            })
+                margins: Margins::all(600_000), sheet: None })
             .unwrap_err(),
             CommandError::BadMargins
         );
@@ -4233,8 +4278,7 @@ mod tests {
             e.execute(Command::SetPageSetup {
                 width_emu: 100,
                 height_emu: 1_000_000,
-                margins: Margins::all(0),
-            })
+                margins: Margins::all(0), sheet: None })
             .unwrap_err(),
             CommandError::BadPageSize
         );

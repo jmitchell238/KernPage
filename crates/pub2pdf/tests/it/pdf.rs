@@ -398,6 +398,7 @@ fn justify_spreads_words_but_not_the_last_line() {
         shapes_without_anchor: 0,
         masters: Vec::new(),
         sections: Vec::new(),
+        sheet_layout: Default::default(),
         styles: Vec::new(),
         data_source: None,
     };
@@ -701,6 +702,7 @@ fn wmf_picture_is_drawn_as_vector_paths() {
         shapes_without_anchor: 0,
         masters: Vec::new(),
         sections: Vec::new(),
+        sheet_layout: Default::default(),
         styles: Vec::new(),
         data_source: None,
     };

@@ -252,8 +252,7 @@ fn page_size_and_margins_follow_into_the_masters() {
         Command::SetPageSetup {
             width_emu: 7_772_400 + 914_400,
             height_emu: 10_058_400,
-            margins: kernpage_core::Margins::all(457_200 * 2),
-        },
+            margins: kernpage_core::Margins::all(457_200 * 2), sheet: None },
     );
     let m = &e.doc().masters[0];
     assert_eq!(m.shapes[0].rect.x, before.x + 457_200);

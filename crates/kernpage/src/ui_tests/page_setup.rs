@@ -576,21 +576,126 @@ fn the_dialog_is_modal_the_canvas_does_not_react_behind_it() {
 }
 
 #[test]
-fn the_layout_type_box_offers_one_page_per_sheet_and_greys_the_rest() {
+fn the_layout_type_box_offers_one_and_several_pages_per_sheet_and_greys_the_rest() {
     let mut ui = ui_with_shape();
     open_page_setup_by_launcher(&mut ui);
     ui.h.get_all_by_role(Role::ComboBox).next().expect("layout type box").click();
     ui.settle();
-    for name in [
-        "Booklet",
-        "Email",
-        "Envelope",
-        "Folded card",
-        "Multiple pages per sheet",
-        "Web page",
-    ] {
+    for name in ["Booklet", "Email", "Envelope", "Folded card", "Web page"] {
         assert!(ui.h.get_by_label(name).accesskit_node().is_disabled(), "{name} is greyed");
     }
+    assert!(!ui.h.get_by_label("Multiple pages per sheet").accesskit_node().is_disabled());
+}
+
+fn choose_several_per_sheet(ui: &mut TestUi) {
+    ui.h.get_all_by_role(Role::ComboBox).next().expect("layout type box").click();
+    ui.settle();
+    ui.h.get_by_label("Multiple pages per sheet").click();
+    ui.settle();
+}
+
+#[test]
+fn choosing_several_pages_per_sheet_enables_the_options_and_ok_sets_them_in_one_step() {
+    let mut ui = ui_with_shape();
+    open_page_setup_by_launcher(&mut ui);
+    // One page per sheet: the margin and gap boxes are greyed.
+    assert!(ui.h.state().page_dialog.as_ref().unwrap().choice == crate::page_dialog::LayoutChoice::OnePerSheet);
+    choose_several_per_sheet(&mut ui);
+    {
+        let d = ui.app().page_dialog.as_ref().unwrap();
+        assert_eq!(d.choice, crate::page_dialog::LayoutChoice::MultiplePerSheet);
+        assert_eq!(d.side_margin.text, "0\"", "a Letter page has no stock spacing");
+    }
+    // After the six page boxes and the two paper boxes: side margin, top margin, horizontal gap, vertical gap.
+    type_into(&mut ui, 8, "0.5");
+    type_into(&mut ui, 10, "0.25");
+    ok(&mut ui);
+    assert!(ui.app().page_dialog.is_none());
+    let l = ui.doc().sheet_layout;
+    assert_eq!(l.fit, pub_format::SheetFit::Same, "the fit follows the page size, not the layout");
+    assert_eq!((l.margin_left, l.margin_top, l.gap_x, l.gap_y), (457_200, 0, 228_600, 0));
+    assert_eq!(ui.app().editor.as_ref().unwrap().undo_label(), Some("Page Setup"));
+    ui.app().editor.as_mut().unwrap().undo();
+    assert_eq!(ui.doc().sheet_layout, pub_format::SheetLayout::default());
+}
+
+#[test]
+fn a_small_stock_page_starts_with_its_usual_spacing_and_the_preview_counts_the_pages() {
+    let mut ui = TestUi::with_doc(letter_doc(vec![rect_shape(0.1, 0.1, 0.5, 0.5)]));
+    open_page_setup_by_launcher(&mut ui);
+    type_into(&mut ui, 0, "3.5");
+    type_into(&mut ui, 1, "2");
+    choose_several_per_sheet(&mut ui);
+    let (c, r) = ui.app().page_dialog.as_ref().unwrap().grid();
+    assert!(c * r >= 8, "a 3.5 x 2 in page tiles at least 8 to a Letter sheet: {c} x {r}");
+    ui.h.get_by_label(&format!("{c} columns of {r}"));
+}
+
+#[test]
+fn cancel_leaves_the_layout_alone() {
+    let mut ui = ui_with_shape();
+    open_page_setup_by_launcher(&mut ui);
+    choose_several_per_sheet(&mut ui);
+    cancel(&mut ui);
+    assert_eq!(ui.doc().sheet_layout, pub_format::SheetLayout::default());
+}
+
+#[test]
+fn a_negative_gap_keeps_the_dialog_open_with_a_message() {
+    let mut ui = ui_with_shape();
+    open_page_setup_by_launcher(&mut ui);
+    choose_several_per_sheet(&mut ui);
+    type_into(&mut ui, 10, "-1");
+    ok(&mut ui);
+    assert!(ui.app().page_dialog.is_some());
+    ui.h.get_by_label_contains("cannot be negative");
+}
+
+#[test]
+fn a_folded_publication_shows_its_layout_and_cannot_be_switched() {
+    let fold = pub_format::SheetLayout { fold: Some(pub_format::Fold::Side), ..Default::default() };
+    let mut doc = letter_doc(vec![rect_shape(1.0, 1.0, 2.0, 1.0)]);
+    doc.sheet_layout = fold;
+    let mut ui = TestUi::with_doc(doc);
+    open_page_setup_by_launcher(&mut ui);
+    assert_eq!(ui.h.state().page_dialog.as_ref().unwrap().choice_label(), "Booklet or side-fold card");
+    ui.h.get_all_by_role(Role::ComboBox).next().unwrap().click();
+    ui.settle();
+    // The two choices are not offered; OK leaves the file's layout as it is.
+    assert!(ui.h.query_by_label("Multiple pages per sheet").is_none());
+    ui.key(NONE, Key::Escape);
+    ui.key(NONE, Key::Escape);
+    assert!(ui.app().page_dialog.is_none());
+    // OK on an untouched dialog leaves the file's layout as it is.
+    open_page_setup_by_launcher(&mut ui);
+    ok(&mut ui);
+    assert_eq!(ui.doc().sheet_layout, fold);
+}
+
+#[test]
+fn the_preview_draws_the_stored_grid_of_the_business_cards_page() {
+    // Business cards as Publisher stores them: 2 x 5 pages on Letter, left 42.52 pt, top 28.35 pt,
+    // gap 28.35 pt across; the fitting rule alone would give 2 x 4.
+    let mut doc = letter_doc(vec![]);
+    for p in &mut doc.pages {
+        p.width_emu = 3_060_000;
+        p.height_emu = 1_980_000;
+    }
+    doc.sheet_layout = pub_format::SheetLayout {
+        fit: pub_format::SheetFit::Smaller,
+        margin_left: 540_000,
+        margin_top: 360_000,
+        gap_x: 360_000,
+        columns: 2,
+        rows: 5,
+        ..Default::default()
+    };
+    let mut ui = TestUi::with_doc(doc);
+    open_page_setup_by_launcher(&mut ui);
+    ui.settle();
+    assert_eq!(ui.app().page_dialog.as_ref().unwrap().grid(), (2, 5));
+    ui.h.get_by_label("2 columns of 5");
+    assert_eq!(crate::page_dialog::SHEET_PREVIEW_CELLS.with(|c| c.get()), 10);
 }
 
 // ---- Layout Guides dialog ------------------------------------------------------------------------

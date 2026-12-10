@@ -210,6 +210,8 @@ pub struct Document {
     pub masters: Vec<MasterPage>,
     /// Page-number sections (spec 4T.4); empty = one Arabic section starting at 1.
     pub sections: Vec<Section>,
+    /// How pages sit on sheets: folds, tiling, multiple pages per sheet (spec 4ZB).
+    pub sheet_layout: SheetLayout,
     /// The style sheet (`STSH` 0, 1, 2); empty when the file has none. A paragraph's
     /// [`Paragraph::style`] indexes this list.
     pub styles: Vec<StyleDef>,
@@ -1119,6 +1121,7 @@ pub fn assemble(streams: &Streams) -> Result<Document, PubError> {
         shapes_without_anchor: escher.anchorless,
         masters,
         sections: sections(&contents)?,
+        sheet_layout: sheet_layout(&contents)?,
         styles: quill.styles,
         data_source: data_source(&contents)?,
         two_page_spread: two_page_spread(&contents)?,
@@ -1151,6 +1154,7 @@ fn attach_columns(
         shapes_without_anchor: 0,
         masters: Vec::new(),
         sections: Vec::new(),
+        sheet_layout: SheetLayout::default(),
         styles: Vec::new(),
         data_source: None,
         two_page_spread: false,
@@ -1703,6 +1707,122 @@ fn sections(c: &contents::Contents) -> Result<Vec<Section>, PubError> {
             })
         })
         .collect())
+}
+
+/// The fold of a folded publication (item 17 of the settings object, spec 4ZB).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Fold {
+    /// Item 17 = 1: half-letter or half-A4 sheet folded once (booklet, side-fold card).
+    Side,
+    /// Item 17 = 4: quarter-page sheet folded twice (quarter-fold card).
+    Quarter,
+    /// Any other stored value (kept, not understood).
+    Other(u32),
+}
+
+/// How the pages relate to the printer paper (item 13 of the printer-list object, spec 4ZB).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SheetFit {
+    /// Item absent: the page is as big as the paper.
+    Same,
+    /// Item 13 = 1: the page is bigger than the paper (banner, poster).
+    Larger,
+    /// Item 13 = 3: the page is smaller than the paper (cards, labels, fold cards).
+    Smaller,
+    /// Any other stored value.
+    Other(u32),
+}
+
+/// The sheet layout of a publication (spec 4ZB). Lengths in EMU.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SheetLayout {
+    /// Facing pages with a fold (items 6 and 11 of the settings object; 4 pages at least).
+    pub fold: Option<Fold>,
+    pub fit: SheetFit,
+    /// Item 14: left and top margin of the first page on the sheet (zero is not stored).
+    pub margin_left: u32,
+    pub margin_top: u32,
+    /// Item 15: horizontal and vertical gap between pages on the sheet.
+    pub gap_x: u32,
+    pub gap_y: u32,
+    /// Pages across and down on one sheet, from the sheet record of the page-setup object
+    /// (0 when the file has none; 1 by 1 and more mean several pages per sheet only above 1 in
+    /// all).
+    pub columns: u32,
+    pub rows: u32,
+}
+
+impl Default for SheetLayout {
+    fn default() -> Self {
+        SheetLayout { fold: None, fit: SheetFit::Same, margin_left: 0, margin_top: 0, gap_x: 0, gap_y: 0, columns: 0, rows: 0 }
+    }
+}
+
+impl SheetLayout {
+    /// Whether the file puts more than one page on a sheet (what Publisher's automation calls
+    /// several pages per sheet).
+    pub fn several_per_sheet(&self) -> bool {
+        self.columns * self.rows > 1
+    }
+}
+
+const KIND_PRINTERS: u16 = 75;
+const KIND_PAGE_SETUP: u16 = 138;
+
+fn sheet_layout(c: &contents::Contents) -> Result<SheetLayout, PubError> {
+    let mut out = SheetLayout::default();
+    if let Some(settings) = c.objects.iter().find(|e| e.kind == KIND_SETTINGS) {
+        let d = c.decode(settings)?;
+        if items::find(&d, 6).is_some() && items::find(&d, 11).is_some() {
+            out.fold = Some(match items::find_int(&d, 17) {
+                Some(1) | None => Fold::Side,
+                Some(4) => Fold::Quarter,
+                Some(v) => Fold::Other(v as u32),
+            });
+        }
+    }
+    if let Some(printers) = c.objects.iter().find(|e| e.kind == KIND_PRINTERS) {
+        let d = c.decode(printers)?;
+        out.fit = match items::find_int(&d, 13) {
+            None => SheetFit::Same,
+            Some(1) => SheetFit::Larger,
+            Some(3) => SheetFit::Smaller,
+            Some(v) => SheetFit::Other(v as u32),
+        };
+        let pair = |id| match items::find(&d, id).map(|i| &i.value) {
+            Some(items::Value::Record(f)) => (
+                items::find_int(f, 1).unwrap_or(0) as u32,
+                items::find_int(f, 2).unwrap_or(0) as u32,
+            ),
+            _ => (0, 0),
+        };
+        (out.margin_left, out.margin_top) = pair(14);
+        (out.gap_x, out.gap_y) = pair(15);
+    }
+    // The sheet record of the page-setup object is what Publisher's automation reads.
+    if let Some(setup) = c.objects.iter().find(|e| e.kind == KIND_PAGE_SETUP) {
+        let d = c.decode(setup)?;
+        let rec = (|| match &items::find(&d, 4)?.value {
+            items::Value::Record(r) => match &items::find(r, 20)?.value {
+                items::Value::List(l) => match &l.first()?.value {
+                    items::Value::Record(e) => match &items::find(e, 8)?.value {
+                        items::Value::Record(s) => Some(s.clone()),
+                        _ => None,
+                    },
+                    _ => None,
+                },
+                _ => None,
+            },
+            _ => None,
+        })();
+        if let Some(s) = rec {
+            let v = |id| items::find_int(&s, id).unwrap_or(0) as u32;
+            (out.columns, out.rows) = (v(2), v(3));
+            (out.gap_x, out.gap_y) = (v(6), v(7));
+            (out.margin_left, out.margin_top) = (v(10), v(11));
+        }
+    }
+    Ok(out)
 }
 
 /// A UTF-16 string item (NUL-terminated) of a record.

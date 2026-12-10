@@ -18,6 +18,7 @@ mod valign;
 mod picture;
 mod quill;
 mod sections;
+mod sheet;
 mod shape;
 mod style;
 mod table;
@@ -34,6 +35,7 @@ pub use masters::{
 };
 pub use pages::{add_page, delete_page, move_page};
 pub use sections::{set_two_page_spread, write_sections, SectionOut};
+pub use sheet::{write_sheet_layout, SheetOut};
 pub use pagesetup::{set_margins, set_page_size};
 pub use group::{group_shapes, ungroup, ungroup_with};
 pub use picture::{

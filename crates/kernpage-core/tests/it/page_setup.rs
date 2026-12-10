@@ -404,8 +404,7 @@ fn page_setup_dialog_result_saves_and_reopens_new_publication() {
     ed.execute(Command::SetPageSetup {
         width_emu: in_to_emu(5.5),
         height_emu: in_to_emu(8.5),
-        margins: m,
-    })
+        margins: m, sheet: None })
     .unwrap();
     assert_eq!(ed.undo_label(), Some("Page Setup"));
     let mut source = SaveSource::for_new(ed.doc()).unwrap();
@@ -428,8 +427,7 @@ fn page_setup_dialog_result_saves_into_an_opened_file() {
     ed.execute(Command::SetPageSetup {
         width_emu: in_to_emu(5.5),
         height_emu: in_to_emu(8.5),
-        margins: Margins::all(in_to_emu(0.25)),
-    })
+        margins: Margins::all(in_to_emu(0.25)), sheet: None })
     .unwrap();
     let back = reopen(&save(&mut source, ed.doc()));
     assert_eq!(
@@ -513,6 +511,7 @@ fn write_publisher_check_files() {
             top: in_to_emu(1.0),
             bottom: in_to_emu(0.25),
         },
+        sheet: None,
     };
     let mut ed = Editor::new(new_doc(in_to_emu(8.5), in_to_emu(11.0)));
     ed.execute(Command::AddShape {

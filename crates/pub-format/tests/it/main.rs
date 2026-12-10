@@ -13,3 +13,4 @@ mod dropcap;
 mod background;
 mod page_numbers;
 mod guides;
+mod layout;

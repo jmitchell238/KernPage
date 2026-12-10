@@ -160,6 +160,30 @@ fn best_grid(paper: (f64, f64), page: (f64, f64), sp: Spacing) -> ((f64, f64), u
     }
 }
 
+/// The sheet orientation that holds more pages, and its columns and rows (what the
+/// multiple-pages layouts use).
+pub fn sheet_grid(paper: (f64, f64), page: (f64, f64), sp: Spacing) -> ((f64, f64), usize, usize) {
+    best_grid(paper, page, sp)
+}
+
+/// The pages across and down for a sheet layout. Publisher takes them from its stock table of
+/// card, label and envelope sizes, and no single fitting rule reproduces its numbers (business
+/// cards: 2 x 5 stored, 2 x 4 from the fitting rule), so the stored columns and rows win while
+/// `unchanged` (page size and spacing as in the file); otherwise they are computed.
+pub fn layout_grid(
+    stored: (u32, u32),
+    unchanged: bool,
+    paper: (f64, f64),
+    page: (f64, f64),
+    sp: Spacing,
+) -> (usize, usize) {
+    if unchanged && stored.0 * stored.1 > 1 {
+        return (stored.0 as usize, stored.1 as usize);
+    }
+    let (_, c, r) = best_grid(paper, page, sp);
+    (c, r)
+}
+
 /// How many pages fit on one sheet in the multiple-copies / multiple-pages layouts.
 pub fn pages_per_sheet(page: (f64, f64), paper: (f64, f64), sp: Spacing) -> usize {
     let (_, c, r) = best_grid(paper, page, sp);
