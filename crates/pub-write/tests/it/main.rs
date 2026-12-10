@@ -10,6 +10,7 @@ mod masters;
 mod order;
 mod page_setup;
 mod pages;
+mod duplicate_full;
 mod picture;
 mod roundtrip;
 mod script;

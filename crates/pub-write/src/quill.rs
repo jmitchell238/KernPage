@@ -1655,9 +1655,9 @@ struct TokEdit {
 enum TcdEdit {
     #[default]
     None,
-    /// A new `TCD ` chunk with these cell ends, after the last `TCD ` (else after `FONT`).
-    /// `instance` must be above every existing `TCD ` instance.
-    Add { instance: u16, ends: Vec<u32> },
+    /// New `TCD ` chunks (instance, cell ends), after the last `TCD ` (else after `FONT`).
+    /// The instances ascend and are above every existing `TCD ` instance.
+    Add(Vec<(u16, Vec<u32>)>),
     /// Remove this instance; higher instances move down by one.
     Remove(u16),
 }
@@ -1705,12 +1705,12 @@ fn rebuild_with(
             .map(|(i, _)| i)
     };
     let tcd_anchor = match &edit.tcd {
-        TcdEdit::Add { instance, .. } => {
-            if dir
-                .chunks
-                .iter()
-                .any(|c| &c.tag == b"TCD " && c.instance >= *instance)
-            {
+        TcdEdit::Add(list) => {
+            if list.iter().any(|(instance, _)| {
+                dir.chunks
+                    .iter()
+                    .any(|c| &c.tag == b"TCD " && c.instance >= *instance)
+            }) {
                 return Err(bad("a TCD chunk with this instance exists"));
             }
             Some(
@@ -1786,7 +1786,8 @@ fn rebuild_with(
             gap: if &c.tag == b"TOKN" { tokn_gap_of(data(q, c)?) } else { 0 },
         });
         if tcd_anchor == Some(i) {
-            if let TcdEdit::Add { instance, ends } = &edit.tcd {
+            if let TcdEdit::Add(list) = &edit.tcd {
+              for (instance, ends) in list {
                 let mut e = [0u8; 24];
                 e[0] = 0x18;
                 e[2..6].copy_from_slice(b"TCD ");
@@ -1810,6 +1811,7 @@ fn rebuild_with(
                     trailer: Vec::new(),
                     gap: 0,
                 });
+              }
             }
         }
         if let Some(packed) = fdp {
@@ -2802,11 +2804,10 @@ fn add_story_impl(
         &[(*b"SYID", syid), (*b"MCLD", new_mcld)],
         &DirEdit {
             tcd: match tcd_ends {
-                Some(ends) => TcdEdit::Add {
-                    instance: u16::try_from(count)
-                        .map_err(|_| bad("too many stories for a TCD instance"))?,
+                Some(ends) => TcdEdit::Add(vec![(
+                    u16::try_from(count).map_err(|_| bad("too many stories for a TCD instance"))?,
                     ends,
-                },
+                )]),
                 None => TcdEdit::None,
             },
             drop: Vec::new(),
@@ -2817,13 +2818,22 @@ fn add_story_impl(
     Ok((out, story))
 }
 
-const MCLD_FLAG_AT: usize = 113;
+/// Offset of the page flag inside an `MCLD` frame (113 in a one-frame record).
+const MCLD_FRAME_FLAG_AT: usize = 97;
+
+/// The `MCLD` record-id high-water mark; the records [`duplicate_stories`] adds take the ids
+/// above it, in order. A story's ordinal in registry 284 equals its record id (spec 4ZD).
+pub(crate) fn mcld_high_water(q: &[u8]) -> Result<u32> {
+    let dir = read_directory(q)?;
+    let mcld_c = find(&dir, b"MCLD", 0).ok_or_else(|| bad("no MCLD chunk"))?;
+    u32_at(data(q, mcld_c)?, 0)
+}
 
 /// Append a copy of each story in `src` (story indexes, in the order given) to the end of
 /// the Quill stream (spec 4P.5): the text, the character and paragraph runs (full
 /// formatting) and the MCLD frame record are copied; SYID gets new story numbers
 /// (`high-water mark + 1`, then +2 each, skipping one like Publisher). Returns the stream and the new story numbers.
-/// Stories with more than one frame (linked text boxes) are refused.
+/// A story with several frames (linked text boxes) is copied with all of them.
 pub(crate) fn duplicate_stories(q: &[u8], src: &[usize]) -> Result<(Vec<u8>, Vec<u32>)> {
     let dir = read_directory(q)?;
     let text_c = find(&dir, b"TEXT", 0).ok_or_else(|| bad("no TEXT chunk"))?;
@@ -2866,26 +2876,28 @@ pub(crate) fn duplicate_stories(q: &[u8], src: &[usize]) -> Result<(Vec<u8>, Vec
         top = top.max(u32_at(&syid, 8 + 4 * i)?);
     }
 
-    // MCLD record boundaries.
+    // MCLD record boundaries. The header is the record-id high-water mark, the record count
+    // and one id per record; the mark is above the count once Publisher burnt ids (it does
+    // when it links text boxes).
     let mcld = data(q, mcld_c)?;
-    let m = u32_at(mcld, 0)? as usize;
-    if m != count || u32_at(mcld, 4)? as usize != m {
-        return Err(bad("MCLD does not hold one record per story"));
-    }
-    let mut recs: Vec<(usize, usize, u32)> = Vec::with_capacity(m);
+    let (mcld_high, mcld_ids) = mcld_header(mcld, count)?;
+    let m = mcld_ids.len();
+    let mut recs: Vec<(usize, usize, Vec<usize>)> = Vec::with_capacity(m);
     let mut pos = 8 + 4 * m;
     for _ in 0..m {
         let start = pos;
         pos += u32_at(mcld, pos)? as usize;
         let frames = u32_at(mcld, pos)?;
         pos += 4;
+        let mut at = Vec::new();
         for _ in 0..frames {
+            at.push(pos);
             pos += u32_at(mcld, pos)? as usize;
         }
         if pos > mcld.len() {
             return Err(bad("truncated MCLD"));
         }
-        recs.push((start, pos, frames));
+        recs.push((start, pos, at));
     }
     let mut new_mcld = mcld.to_vec();
     let mut mcld_tail = Vec::new();
@@ -2893,6 +2905,8 @@ pub(crate) fn duplicate_stories(q: &[u8], src: &[usize]) -> Result<(Vec<u8>, Vec
     // A copy of a story with page-number fields has the same table (its cps count from the
     // story's start).
     let mut tokn_copies: Vec<(u16, Option<Vec<u8>>)> = Vec::new();
+    // A table story's cell ends (`TCD ` chunk, instance = the story's index) go with its copy.
+    let mut tcd_copies: Vec<(u16, Vec<u32>)> = Vec::new();
     let mut numbers = Vec::with_capacity(src.len());
     let mut cur = old_end;
     for (k, &i) in src.iter().enumerate() {
@@ -2902,9 +2916,11 @@ pub(crate) fn duplicate_stories(q: &[u8], src: &[usize]) -> Result<(Vec<u8>, Vec
             let inst = u16::try_from(count + k).map_err(|_| bad("too many stories"))?;
             tokn_copies.push((inst, Some(data(q, t)?.to_vec())));
         }
-        let (start, end, frames) = recs[i];
-        if frames != 1 {
-            return Err(bad(format!("story {i} has {frames} frames (linked text boxes)")));
+        let (start, end, frame_at) = &recs[i];
+        let (start, end) = (*start, *end);
+        if let Some(t) = find(&dir, b"TCD ", u16::try_from(i).map_err(|_| bad("story index too large"))?) {
+            let ends = tcd_ends(data(q, t)?).ok_or_else(|| bad("malformed TCD chunk"))?;
+            tcd_copies.push((u16::try_from(count + k).map_err(|_| bad("too many stories"))?, ends));
         }
         text_bytes.extend_from_slice(&q[s..e]);
         strs.splice(
@@ -2937,22 +2953,25 @@ pub(crate) fn duplicate_stories(q: &[u8], src: &[usize]) -> Result<(Vec<u8>, Vec
         syid.extend_from_slice(&top.to_le_bytes());
         new_mcld.splice(
             8 + 4 * (m + k)..8 + 4 * (m + k),
-            ((m + k + 1) as u32).to_le_bytes(),
+            (mcld_high + 1 + k as u32).to_le_bytes(),
         );
         let at = mcld_tail.len();
         mcld_tail.extend_from_slice(&mcld[start..end]);
-        // Byte 113 of a frame record is 10 on page 1's stories and 2 on page 2's; Publisher
-        // writes 10 on every copy (spec 4P.5, checked on a page-2 duplicate: leaving the 2
-        // makes Publisher 2021 hang on Open).
-        if end - start > MCLD_FLAG_AT && mcld_tail[at + MCLD_FLAG_AT] == 2 {
-            mcld_tail[at + MCLD_FLAG_AT] = 10;
+        // Byte 97 of a frame (113 of a one-frame record) is 10 on page 1's frames and 2 on
+        // later pages'; Publisher writes 10 on every copy (spec 4P.5, checked on a page-2
+        // duplicate: leaving the 2 makes Publisher 2021 hang on Open).
+        for &f in frame_at {
+            let flag = at + (f - start) + MCLD_FRAME_FLAG_AT;
+            if f + MCLD_FRAME_FLAG_AT < end && mcld_tail[flag] == 2 {
+                mcld_tail[flag] = 10;
+            }
         }
     }
     put_u32(&mut strs, 0, (count + src.len()) as u32);
     put_u32(&mut syid, 0, top);
     put_u32(&mut syid, 4, (n + src.len()) as u32);
     new_mcld.extend_from_slice(&mcld_tail);
-    put_u32(&mut new_mcld, 0, (m + src.len()) as u32);
+    put_u32(&mut new_mcld, 0, mcld_high + src.len() as u32);
     put_u32(&mut new_mcld, 4, (m + src.len()) as u32);
     let out = rebuild_with(
         q,
@@ -2969,6 +2988,7 @@ pub(crate) fn duplicate_stories(q: &[u8], src: &[usize]) -> Result<(Vec<u8>, Vec
                 remove: None,
                 set: tokn_copies,
             },
+            tcd: if tcd_copies.is_empty() { TcdEdit::None } else { TcdEdit::Add(tcd_copies) },
             ..DirEdit::default()
         },
     )?;
@@ -3172,7 +3192,7 @@ mod duplicate_tests {
                     pos += u32_at(&mcld2, pos).unwrap() as usize;
                 }
             }
-            assert_eq!(mcld2[pos + MCLD_FLAG_AT], 10, "copy {i}");
+            assert_eq!(mcld2[pos + 113], 10, "copy {i}");
         }
     }
 }

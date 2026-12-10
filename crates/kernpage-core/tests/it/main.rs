@@ -4,6 +4,7 @@ mod convert;
 mod data;
 mod data_verify;
 mod dropcap;
+mod duplicate_full;
 mod export;
 mod kern_fixtures;
 mod linked_save;

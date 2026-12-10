@@ -336,19 +336,28 @@ fn duplicate_keeps_full_formatting_and_text_edits_stay_separate() {
 }
 
 #[kernpage_samples::test]
-fn duplicate_refuses_groups_tables_and_linked_boxes() {
-    for name in ["group", "table", "table2", "linked"] {
+fn duplicate_copies_groups_and_tables_and_refuses_chains_that_run_on() {
+    for name in ["group", "table", "table2"] {
         let Some(b) = kernpage_samples::read_opt(&format!("gen/{name}.pub")) else {
             continue;
         };
         let doc = pub_format::read_bytes(&b).unwrap();
         for p in 0..doc.pages.len() {
+            let out = duplicate_page(&b, p).unwrap();
+            let d2 = pub_format::read_bytes(&out).unwrap();
+            assert_eq!(d2.pages.len(), doc.pages.len() + 1, "{name} page {p}");
+            assert_eq!(d2.pages[p].shapes.len(), d2.pages[p + 1].shapes.len(), "{name} page {p}");
+            assert_eq!(page_summary(&out, p), page_summary(&out, p + 1), "{name} page {p}");
+            // A second duplicate (of the copy) works too.
+            duplicate_page(&out, p + 1).unwrap();
+        }
+    }
+    // linked.pub's chain runs over all its pages: no page holds all of it.
+    if let Some(b) = kernpage_samples::read_opt("gen/linked.pub") {
+        let doc = pub_format::read_bytes(&b).unwrap();
+        for p in 0..doc.pages.len() {
             let r = duplicate_page(&b, p);
-            assert!(
-                matches!(r, Err(WriteError::Unsupported(_))),
-                "{name} page {p}: {:?}",
-                r.map(|v| v.len())
-            );
+            assert!(matches!(r, Err(WriteError::Unsupported(_))), "linked page {p}: {:?}", r.map(|v| v.len()));
         }
     }
     assert!(matches!(
