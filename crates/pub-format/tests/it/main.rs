@@ -12,3 +12,4 @@ mod valign;
 mod dropcap;
 mod background;
 mod page_numbers;
+mod guides;

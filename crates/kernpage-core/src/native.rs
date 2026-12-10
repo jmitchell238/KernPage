@@ -77,7 +77,12 @@ pub const FEATURE_PAGE_BACKGROUND: &str = "page-background";
 pub const FORMAT_VERSION_PAGE_SECTIONS: &str = "1.12";
 /// The optional feature named in the manifest of a file with those page-number formats.
 pub const FEATURE_PAGE_SECTIONS: &str = "page-sections";
-const MINOR: u32 = 12;
+/// The version written when a page or master page has ruler guides (spec KERN-FORMAT.md, "Version
+/// 1.13").
+pub const FORMAT_VERSION_RULER_GUIDES: &str = "1.13";
+/// The optional feature named in the manifest of a file with ruler guides.
+pub const FEATURE_RULER_GUIDES: &str = "ruler-guides";
+const MINOR: u32 = 13;
 pub const MIMETYPE: &str = "application/vnd.kernpage.document+zip";
 const DOCUMENT_ENTRY: &str = "document.json";
 const IMAGE_DIR: &str = "assets/images/";
@@ -226,6 +231,11 @@ pub fn uses_poster_text(doc: &Document) -> bool {
 /// Whether any page or master page of the document has a background.
 pub fn uses_page_background(doc: &Document) -> bool {
     doc.pages.iter().any(|p| p.background.is_some()) || doc.masters.iter().any(|m| m.background.is_some())
+}
+
+/// Whether any page or master page of the document has a ruler guide.
+pub fn uses_ruler_guides(doc: &Document) -> bool {
+    doc.pages.iter().any(|p| !p.ruler_guides.is_empty()) || doc.masters.iter().any(|m| !m.ruler_guides.is_empty())
 }
 
 /// Whether a page-number section uses a format that 1.11 readers do not know (1st, One,
@@ -406,9 +416,16 @@ pub fn write_kern_with_id(doc: &Document, document_id: &str) -> Result<Vec<u8>> 
     if page_sections {
         features.push(FEATURE_PAGE_SECTIONS.to_owned());
     }
+    // Ruler guides: 1.13, optional feature `ruler-guides`; an older reader shows no guides.
+    let ruler_guides = uses_ruler_guides(doc);
+    if ruler_guides {
+        features.push(FEATURE_RULER_GUIDES.to_owned());
+    }
     let manifest = serde_json::to_vec(&ManifestOut {
         format: "KERN",
-        format_version: if page_sections {
+        format_version: if ruler_guides {
+            FORMAT_VERSION_RULER_GUIDES
+        } else if page_sections {
             FORMAT_VERSION_PAGE_SECTIONS
         } else if page_background {
             FORMAT_VERSION_PAGE_BACKGROUND

@@ -8,6 +8,7 @@ mod counter;
 mod datasource;
 mod duplicate;
 mod group;
+mod guides;
 mod masters;
 mod md4;
 mod pagesetup;
@@ -27,6 +28,7 @@ pub use background::{set_background, set_background_named};
 pub use blank::{new_publication, new_publication_with, NewPublication, Options as BlankOptions};
 pub use counter::bump_save_counter;
 pub use duplicate::duplicate_page;
+pub use guides::set_ruler_guides;
 pub use masters::{
     add_master, delete_master, rename_master, set_master_margins, set_page_masters, PageMaster,
 };

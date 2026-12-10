@@ -15,7 +15,8 @@ use kernpage_core::geometry::{
     zoom_whole_page, Handle,
 };
 use kernpage_core::{
-    Command, Paragraph, Rect, Rgb, Shape, ShapeId, ShapeKind, Stroke as DocStroke,
+    Command, GuideAxis, Paragraph, Rect, Rgb, RulerGuide, Shape, ShapeId, ShapeKind,
+    Stroke as DocStroke,
 };
 
 const RULER: f32 = 18.0;
@@ -39,6 +40,16 @@ fn ruler_edge() -> Color32 {
     if crate::theme::is_dark() { Color32::from_rgb(0x58, 0x5C, 0x63) } else { Color32::from_rgb(0xB3, 0xB8, 0xC1) }
 }
 const GUIDE: Color32 = Color32::from_rgb(0x6F, 0x8B, 0xC4);
+/// Ruler guides: a solid green line, lighter for a master page's guides shown on a page.
+const RULER_GUIDE: Color32 = Color32::from_rgb(0x12, 0x9A, 0x6B);
+const RULER_GUIDE_MASTER: Color32 = Color32::from_rgb(0x7B, 0xC9, 0xAC);
+/// The colour of a page's own ruler guides (for tests).
+#[cfg(test)]
+pub fn ruler_guide_colour() -> Color32 {
+    RULER_GUIDE
+}
+/// How close (screen pixels) the pointer must be to grab a ruler guide.
+const GUIDE_GRAB_PX: f64 = 4.0;
 const HANDLE_PX: f32 = 7.0;
 const MIN_SIZE_IN: f64 = 0.1;
 
@@ -200,6 +211,51 @@ fn cell_count(s: &Shape) -> Option<usize> {
     }
 }
 
+/// The cursor over a guide: it moves across its line, so a horizontal line gets row-resize.
+fn guide_cursor(axis: GuideAxis) -> CursorIcon {
+    match axis {
+        GuideAxis::Horizontal => CursorIcon::ResizeRow,
+        GuideAxis::Vertical => CursorIcon::ResizeColumn,
+    }
+}
+
+/// The guide (index in `guides`) under the page point (`x`, `y`) EMU, nearest first.
+fn guide_hit(guides: &[RulerGuide], x: i64, y: i64, tol: i64, pw: i64, ph: i64) -> Option<usize> {
+    guides
+        .iter()
+        .enumerate()
+        .filter_map(|(i, g)| {
+            let (along, across, limit) = match g.axis {
+                GuideAxis::Horizontal => (y, x, pw),
+                GuideAxis::Vertical => (x, y, ph),
+            };
+            let d = (along - g.position_emu).abs();
+            ((0..=limit).contains(&across) && d <= tol).then_some((d, i))
+        })
+        .min()
+        .map(|(_, i)| i)
+}
+
+/// A one-pixel line in `colour` across the page, on whole physical pixels so it stays sharp at
+/// any zoom: `at` is the screen coordinate of the line (x for a vertical line, y otherwise).
+fn paint_guide(painter: &Painter, ppp: f32, page: egui::Rect, axis: GuideAxis, at: f32, colour: Color32) -> f32 {
+    let centre = |v: f32| ((v * ppp).floor() + 0.5) / ppp;
+    let edge = |v: f32| (v * ppp).round() / ppp;
+    let st = Stroke::new(1.0 / ppp, colour);
+    match axis {
+        GuideAxis::Horizontal => {
+            let y = centre(at);
+            painter.line_segment([Pos2::new(edge(page.min.x), y), Pos2::new(edge(page.max.x), y)], st);
+            y
+        }
+        GuideAxis::Vertical => {
+            let x = centre(at);
+            painter.line_segment([Pos2::new(x, edge(page.min.y)), Pos2::new(x, edge(page.max.y))], st);
+            x
+        }
+    }
+}
+
 fn handle_cursor(h: Handle) -> CursorIcon {
     match h {
         Handle::NorthWest | Handle::SouthEast => CursorIcon::ResizeNwSe,
@@ -295,6 +351,9 @@ pub struct Probe {
     pub handle_fill: Option<Color32>,
     /// The colour the page itself was filled with (never themed).
     pub page_fill: Color32,
+    /// Ruler guides painted in the last frame: axis, whether from the master page, and the
+    /// screen coordinate of the line (x for a vertical guide, y for a horizontal one), colour.
+    pub guides: Vec<(GuideAxis, bool, f32, Color32)>,
 }
 
 impl App {
@@ -394,6 +453,19 @@ impl App {
         #[cfg(test)]
         let mut content_clip = egui::Rect::NOTHING;
 
+        // Ruler guides: the surface's own (editable) and, on a page, its master's (shown only).
+        let guides_on = self.show.guides;
+        let own_guides: Vec<RulerGuide> = ed.doc().ruler_guides_of(self.page).map(<[_]>::to_vec).unwrap_or_default();
+        let master_guides: Vec<RulerGuide> = ed
+            .doc()
+            .pages
+            .get(self.page)
+            .filter(|p| !p.ignore_master)
+            .and_then(|p| p.master)
+            .and_then(|m| ed.doc().masters.get(m))
+            .map(|m| m.ruler_guides.clone())
+            .unwrap_or_default();
+
         let output = area.show(&mut child, |ui| {
             let avail = ui.available_size();
             let content = Vec2::new(
@@ -412,6 +484,7 @@ impl App {
             };
             let tol = px_to_emu(6.0, zoom);
             let min_size = in_to_emu(MIN_SIZE_IN);
+            let guide_tol = px_to_emu(GUIDE_GRAB_PX, zoom);
 
             // --- Pointer handling -------------------------------------------------
             let doc = ed.doc();
@@ -428,10 +501,14 @@ impl App {
                     icon = CursorIcon::Crosshair;
                 } else if let Some(h) = sel_rect(selection).and_then(|r| hit_handle(r, x, y, tol)) {
                     icon = handle_cursor(h);
+                } else if let Some(i) = guide_hit(&own_guides, x, y, guide_tol, pw, ph).filter(|_| guides_on) {
+                    icon = guide_cursor(own_guides[i].axis);
                 } else if hit_test(pg, x, y, tol).is_some() {
                     icon = CursorIcon::Move;
                 }
-                if self.drag.is_none() || matches!(self.drag, Some(Drag::Move { .. })) {
+                if self.guide_drag.is_none()
+                    && (self.drag.is_none() || matches!(self.drag, Some(Drag::Move { .. })))
+                {
                     ui.ctx().set_cursor_icon(icon);
                 }
             }
@@ -491,6 +568,12 @@ impl App {
                             orig: rect,
                             press: pos,
                         });
+                    } else if let Some(i) =
+                        guide_hit(&own_guides, x, y, guide_tol, pw, ph).filter(|_| guides_on)
+                    {
+                        // A ruler guide wins over any shape body and over a rubber band (a
+                        // selected shape's handles still win).
+                        self.guide_drag = Some(crate::app::GuideDrag { axis: own_guides[i].axis, index: Some(i) });
                     } else if let Some(id) = hit_test(pg, x, y, tol) {
                         if toggle_mod {
                             let mut ids = sel_all.clone();
@@ -1319,6 +1402,7 @@ impl App {
                 marks: marks_seen,
                 handle_fill,
                 page_fill: PAGE_FILL,
+                guides: Vec::new(),
             };
         }
         self.cursor_emu = hover.map(|p| {
@@ -1367,6 +1451,108 @@ impl App {
                 zoom,
                 hover.map(|p| p.y),
             );
+        }
+
+        if guides_on {
+            let ppp = ui.ctx().pixels_per_point();
+            let page_rect = egui::Rect::from_min_size(origin_out, page_px);
+            let along = |p: Pos2, axis: GuideAxis| match axis {
+                GuideAxis::Horizontal => px_to_emu(f64::from(p.y - origin_out.y), zoom),
+                GuideAxis::Vertical => px_to_emu(f64::from(p.x - origin_out.x), zoom),
+            };
+            let limit = |axis: GuideAxis| match axis {
+                GuideAxis::Horizontal => ph,
+                GuideAxis::Vertical => pw,
+            };
+            // Pull a new guide out of a ruler: the top ruler makes a horizontal line, the left
+            // ruler a vertical one.
+            if self.show.rulers && self.guide_drag.is_none() {
+                let h_rect = egui::Rect::from_min_max(
+                    Pos2::new(full.min.x + RULER, full.min.y),
+                    Pos2::new(full.max.x, full.min.y + RULER),
+                );
+                let v_rect = egui::Rect::from_min_max(
+                    Pos2::new(full.min.x, full.min.y + RULER),
+                    Pos2::new(full.min.x + RULER, full.max.y),
+                );
+                for (rect, axis, id) in [
+                    (h_rect, GuideAxis::Horizontal, "ruler_h_guides"),
+                    (v_rect, GuideAxis::Vertical, "ruler_v_guides"),
+                ] {
+                    let r = ui.interact(rect, ui.id().with(id), Sense::drag());
+                    if r.drag_started_by(PointerButton::Primary) {
+                        self.guide_drag = Some(crate::app::GuideDrag { axis, index: None });
+                    }
+                }
+            }
+            if self.guide_drag.is_some() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                self.guide_drag = None;
+            }
+            // The guide being dragged and where it is now: on the page, or None when the
+            // pointer is back over a ruler or off the page (the guide would go).
+            let mut live: Option<(crate::app::GuideDrag, Option<i64>)> = None;
+            if let Some(gd) = self.guide_drag {
+                let (down, cur) = ui.input(|i| (i.pointer.primary_down(), i.pointer.latest_pos()));
+                let pos = cur
+                    .filter(|p| canvas_rect.contains(*p))
+                    .map(|p| along(p, gd.axis))
+                    .filter(|v| (0..=limit(gd.axis)).contains(v));
+                live = Some((gd, pos));
+                if down {
+                    ui.ctx().set_cursor_icon(guide_cursor(gd.axis));
+                } else {
+                    // Released: one undo step (the guide stays drawn here for this frame).
+                    self.guide_drag = None;
+                    let page = self.page;
+                    match (gd.index, pos) {
+                        (None, Some(position_emu)) => requests.push(Request::Run(
+                            Command::AddRulerGuide { page, axis: gd.axis, position_emu },
+                        )),
+                        (Some(index), Some(position_emu)) => {
+                            if own_guides.get(index).is_some_and(|g| g.position_emu != position_emu) {
+                                requests.push(Request::Run(Command::MoveRulerGuide { page, index, position_emu }));
+                            }
+                        }
+                        (Some(index), None) => {
+                            requests.push(Request::Run(Command::RemoveRulerGuide { page, index }));
+                        }
+                        (None, None) => {}
+                    }
+                }
+            }
+            let gp = ui.painter_at(canvas_rect);
+            #[allow(unused_mut, unused_variables)]
+            let mut seen: Vec<(GuideAxis, bool, f32, Color32)> = Vec::new();
+            let mut draw = |axis: GuideAxis, pos: i64, master: bool| {
+                let at = match axis {
+                    GuideAxis::Horizontal => origin_out.y + emu_to_px(pos, zoom) as f32,
+                    GuideAxis::Vertical => origin_out.x + emu_to_px(pos, zoom) as f32,
+                };
+                let colour = if master { RULER_GUIDE_MASTER } else { RULER_GUIDE };
+                let _drawn_at = paint_guide(&gp, ppp, page_rect, axis, at, colour);
+                #[cfg(test)]
+                seen.push((axis, master, _drawn_at, colour));
+            };
+            for g in &master_guides {
+                draw(g.axis, g.position_emu, true);
+            }
+            for (i, g) in own_guides.iter().enumerate() {
+                match live {
+                    Some((gd, pos)) if gd.index == Some(i) => {
+                        if let Some(p) = pos {
+                            draw(g.axis, p, false);
+                        }
+                    }
+                    _ => draw(g.axis, g.position_emu, false),
+                }
+            }
+            if let Some((gd, Some(p))) = live.filter(|(gd, _)| gd.index.is_none()) {
+                draw(gd.axis, p, false);
+            }
+            #[cfg(test)]
+            {
+                self.probe.guides = seen;
+            }
         }
 
         for r in requests {
@@ -1651,6 +1837,7 @@ impl Default for Probe {
             marks: Vec::new(),
             handle_fill: None,
             page_fill: Color32::TRANSPARENT,
+            guides: Vec::new(),
         }
     }
 }

@@ -338,6 +338,7 @@ fn justify_spreads_words_but_not_the_last_line() {
             master: None,
             ignore_master: false,
             background: None,
+            ruler_guides: Vec::new(),
             shapes: vec![Shape {
                 object_number: 2,
                 kind: 1,
@@ -683,6 +684,7 @@ fn wmf_picture_is_drawn_as_vector_paths() {
             master: None,
             ignore_master: false,
             background: None,
+            ruler_guides: Vec::new(),
             shapes: vec![shape],
         }],
         text: String::new(),

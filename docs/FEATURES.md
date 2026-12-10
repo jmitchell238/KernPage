@@ -223,7 +223,7 @@ Status is judged from the code and the ROADMAP. A row is ✅ only when all of it
 | PG-MIRROR | Mirror guides for facing pages | Mirror guides for facing pages | 🔬 | 🔬 | ⬜ | 🔬 | pw-fxk |
 | PG-GRID | Column and row guides with gutters | Column and row guides with gutters | 🔬 | 🔬 | ⬜ | 🔬 | pw-10a |
 | PG-BASELINE | Baseline grid | Baseline grid | 🔬 | 🔬 | ⬜ | 🔬 | pw-m5f |
-| PG-RULER-GUIDES | Draggable ruler guides | Draggable ruler guides | 🔬 | 🔬 | ⬜ | 🔬 | pw-1e2 |
+| PG-RULER-GUIDES | Draggable ruler guides | Draggable ruler guides *Note 2026-12-09: Guides on pages and master pages are read, saved and edited (undoable). Drag from the top ruler for a horizontal guide or from the left ruler for a vertical one; drag a guide to move it; drag it back onto its ruler or off the page to remove it. Guides show in green on the page (master guides lighter, only movable in the Master Page view) and follow View > Guides; they are never printed. Not done or unverified: our saved file was not opened in Publisher 2021 yet; no snapping of objects to guides; no way to type a guide's exact position.* | ✅ | ✅ | ✅ | 🟡 | pw-1e2 |
 | PG-LABEL-SHEETS | Label sheet definitions | Label sheet definitions (size, margins, gaps) | 🔬 | 🔬 | ⬜ | 🔬 | pw-4o0 |
 | PG-SHEET-LAYOUT | Multiple pages per sheet with gaps and margins | Multiple pages per sheet with gaps and margins | 🔬 | 🔬 | ⬜ | 🔬 | pw-egc |
 | PG-SIZE-BACKGROUND | Page sizes that carry a background image | Page sizes that carry a background image | 🔬 | 🔬 | ⬜ | 🔬 | pw-euf |

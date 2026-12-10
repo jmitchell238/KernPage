@@ -30,6 +30,22 @@ fn picture_format(f: pf::PictureFormat) -> PictureFormat {
     }
 }
 
+/// Ruler guides of the reader as the editor's (spec 4T.12).
+fn guides(g: &[pf::RulerGuide]) -> Vec<RulerGuide> {
+    let mut v: Vec<RulerGuide> = g
+        .iter()
+        .map(|g| RulerGuide {
+            axis: match g.axis {
+                pf::GuideAxis::Vertical => GuideAxis::Vertical,
+                pf::GuideAxis::Horizontal => GuideAxis::Horizontal,
+            },
+            position_emu: i64::from(g.position_emu),
+        })
+        .collect();
+    sort_guides(&mut v);
+    v
+}
+
 /// A page or master background of the reader as the editor's (spec 4Y).
 fn background(b: &pf::Background, scheme: Option<&pf::ColorScheme>) -> PageBackground {
     match b {
@@ -326,6 +342,7 @@ pub fn from_pub_flowed(name: &str, doc: &pf::Document, breaks: &[Vec<StoryPos>])
             master: p.master,
             ignore_master: p.ignore_master,
             background: p.background.as_ref().map(|b| background(b, sch)),
+            ruler_guides: guides(&p.ruler_guides),
         })
         .collect::<Vec<_>>();
     let mut flowed = breaks.iter();
@@ -426,6 +443,7 @@ pub fn from_pub_flowed(name: &str, doc: &pf::Document, breaks: &[Vec<StoryPos>])
             shapes,
             left_shapes: Vec::new(),
             background: m.background.as_ref().map(|b| background(b, sch)),
+            ruler_guides: guides(&m.ruler_guides),
         });
     }
     for (mm, sm) in out.masters.iter_mut().zip(&doc.masters) {

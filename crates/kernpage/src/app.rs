@@ -204,6 +204,14 @@ pub enum Drag {
     },
 }
 
+/// A ruler guide being dragged: a new one pulled out of a ruler (`index` None) or an existing
+/// guide of the page being moved. The position is worked out each frame from the pointer.
+#[derive(Clone, Copy)]
+pub struct GuideDrag {
+    pub axis: kernpage_core::GuideAxis,
+    pub index: Option<usize>,
+}
+
 pub struct EditState {
     pub page: usize,
     pub id: ShapeId,
@@ -526,6 +534,8 @@ pub struct App {
     pub align_to_margins: bool,
     pub tool: Tool,
     pub drag: Option<Drag>,
+    /// A ruler guide being created or moved (see `canvas::guide_drag`).
+    pub guide_drag: Option<GuideDrag>,
     pub edit: Option<EditState>,
     /// Table cells selected as a block with Shift+click (Layout > Merge Cells works on them).
     pub cell_sel: Option<crate::table_ui::CellSel>,
@@ -667,6 +677,7 @@ impl App {
             align_to_margins: false,
             tool: Tool::Select,
             drag: None,
+            guide_drag: None,
             edit: None,
             cell_sel: None,
             clipboard: Vec::new(),

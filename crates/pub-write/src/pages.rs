@@ -119,8 +119,9 @@ pub fn add_page(input: &[u8], index_after: Option<usize>) -> Result<Vec<u8>> {
     let mut have_6 = false;
     for (id, h, p, e) in items_of(&cts.blocks, toff)? {
         match id {
-            // 10 is the background (spec 4Y): the new page has none of its own.
-            1 | 2 | 8 | 10 => {}
+            // 4 is the ruler guides (spec 4T.12) and 10 the background (spec 4Y): the new page has
+            // none of its own.
+            1 | 2 | 4 | 8 | 10 => {}
             6 => {
                 if e - p != 8 {
                     return fail("page item 6 is not 8 bytes");

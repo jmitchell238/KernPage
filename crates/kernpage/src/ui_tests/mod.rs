@@ -40,3 +40,4 @@ mod text_valign;
 mod theme;
 mod page_background;
 mod page_numbers;
+mod ruler_guides;
