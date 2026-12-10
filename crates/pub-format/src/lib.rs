@@ -9,6 +9,7 @@ use escher::unrotated_frame;
 pub mod items;
 pub mod list;
 mod quill;
+pub mod props;
 pub mod styles;
 
 use serde::{Deserialize, Serialize};
@@ -16,6 +17,7 @@ use std::io::{Cursor, Read, Seek};
 use std::path::Path;
 
 pub use color::{Color, ColorScheme};
+pub use props::{CustomProperty, DocProperties};
 pub use error::PubError;
 pub use escher::{
     AnchorLocation, ChildInfo, Picture, PictureFormat, ShapeGeometry, ADJUST_SCALE, DEFAULT_ADJUST1,
@@ -219,6 +221,8 @@ pub struct Document {
     pub data_source: Option<DataSourceInfo>,
     /// The two-page spread view is on (spec 4ZA: item 11 of the settings object, a flag).
     pub two_page_spread: bool,
+    /// The document properties (spec 4ZB); empty when the file has none or [`assemble`] built it.
+    pub properties: DocProperties,
 }
 
 /// The data source a publication is connected to: where its rows live and the names of its
@@ -846,7 +850,20 @@ pub fn read_bytes(bytes: &[u8]) -> Result<Document, PubError> {
         quill: stream(&mut cf, "/Quill/QuillSub/CONTENTS")?,
         delay: optional_stream(&mut cf, "/Escher/EscherDelayStm")?,
     };
-    assemble(&streams)
+    let mut doc = assemble(&streams)?;
+    doc.properties = DocProperties::from_streams(
+        optional_stream_opt(&mut cf, props::SUMMARY_STREAM).as_deref(),
+        optional_stream_opt(&mut cf, props::DOC_SUMMARY_STREAM).as_deref(),
+    );
+    Ok(doc)
+}
+
+fn optional_stream_opt<F: Read + Seek>(cf: &mut cfb::CompoundFile<F>, path: &str) -> Option<Vec<u8>> {
+    if cf.is_stream(path) {
+        stream(cf, path).ok()
+    } else {
+        None
+    }
 }
 
 /// Build a [`Document`] from already-extracted streams.
@@ -1125,6 +1142,7 @@ pub fn assemble(streams: &Streams) -> Result<Document, PubError> {
         styles: quill.styles,
         data_source: data_source(&contents)?,
         two_page_spread: two_page_spread(&contents)?,
+        properties: DocProperties::default(),
     })
 }
 
@@ -1158,6 +1176,7 @@ fn attach_columns(
         styles: Vec::new(),
         data_source: None,
         two_page_spread: false,
+        properties: DocProperties::default(),
     };
     let (mut mapped, mut unmapped) = (0, 0);
     for chain in doc.chains() {
