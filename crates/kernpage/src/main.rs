@@ -50,6 +50,7 @@ mod table_ui;
 mod theme;
 mod thumbs;
 mod update_notice;
+mod username;
 mod widgets;
 
 #[cfg(test)]

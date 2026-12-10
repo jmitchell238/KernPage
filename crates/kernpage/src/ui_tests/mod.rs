@@ -35,6 +35,7 @@ mod styles;
 mod support;
 mod tables;
 mod update_notice;
+mod username;
 mod text_edit;
 mod text_valign;
 mod theme;

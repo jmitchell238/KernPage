@@ -622,6 +622,8 @@ pub struct App {
     pub options_buf: Option<(bool, String)>,
     /// File > Options: 0 = Save, 1 = Appearance.
     pub options_cat: usize,
+    /// The user's name (File > Options > Personalize): the author of each new publication.
+    pub user_name: String,
     /// The quiet "Update available" notice (see `update_notice`).
     pub update: crate::update_notice::UpdateNotice,
     /// Test-only: what the last frame's canvas painted (see `crate::ui_tests`).
@@ -737,6 +739,7 @@ impl App {
             dialogs: Box::new(crate::filedialog::Native),
             options_buf: None,
             options_cat: 0,
+            user_name: String::new(),
             // No check in screenshot runs or tests; a real start asks the launcher in the background.
             update: if cfg!(test) || opts.screenshot.is_some() || opts.demo {
                 crate::update_notice::UpdateNotice::idle()
@@ -747,6 +750,9 @@ impl App {
             probe: Default::default(),
         };
         app.appearance = appearance;
+        if !(opts.screenshot.is_some() || opts.demo) {
+            app.user_name = crate::username::initial(&crate::username::settings_file());
+        }
         app.apply_theme(&cc.egui_ctx);
         // Recover a crashed session's publication first, before any file from the command line.
         if let Some(dir) = app.ar.dir().cloned() {
@@ -1207,13 +1213,33 @@ impl App {
             Pending::Close => self.close_document_now(),
             Pending::Open => self.open_dialog_now(),
             Pending::OpenPath(p) => self.open_path(&p),
-            Pending::New(doc) => self.new_document(*doc, None, None),
+            Pending::New(doc) => {
+                let doc = self.with_author(*doc);
+                self.new_document(doc, None, None);
+            }
             Pending::NewForPrint(doc) => {
-                self.new_document(*doc, None, None);
+                let doc = self.with_author(*doc);
+                self.new_document(doc, None, None);
                 self.backstage = true;
                 self.section = Section::Print;
             }
         }
+    }
+
+    /// A brand-new publication starts with the user's name as its author.
+    fn with_author(&self, mut doc: Document) -> Document {
+        if doc.properties.author.is_empty() {
+            doc.properties.author = self.user_name.trim().to_owned();
+        }
+        doc
+    }
+
+    /// Change the user's name (Options > Personalize) and save it.
+    pub fn set_user_name(&mut self, name: String) {
+        if self.ar.active() {
+            crate::username::save_to(&crate::username::settings_file(), &name);
+        }
+        self.user_name = name;
     }
 
     pub fn save(&mut self, then: Option<Pending>) {
