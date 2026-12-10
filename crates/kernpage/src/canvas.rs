@@ -971,7 +971,7 @@ impl App {
                     if let Some(bg) = doc.shown_background(*pi) {
                         other_view.draw_background(ui.ctx(), bg, (other.width_emu, other.height_emu));
                     }
-                    other_view.draw_master(ui.ctx(), doc.master_shapes(*pi), &number);
+                    other_view.draw_master(ui.ctx(), &doc.master_shapes_drawn(*pi), &number);
                     for s in &other.shapes {
                         other_view.draw_shape_numbered(ui.ctx(), s, &number);
                     }
