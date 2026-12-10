@@ -568,6 +568,7 @@ pub struct App {
     pub background_dialog: Option<crate::background_dialog::BackgroundDialog>,
     pub char_spacing_dialog: Option<crate::char_spacing_dialog::CharSpacingDialog>,
     pub page_numbers_dialog: Option<crate::page_numbers_dialog::PageNumbersDialog>,
+    pub properties_dialog: Option<crate::properties_dialog::PropertiesDialog>,
     /// The Master Page view is open (`page` then holds the pseudo page index of the master
     /// being edited, see `kernpage_core::master_surface`).
     pub master_view: Option<crate::masters::MasterView>,
@@ -707,6 +708,7 @@ impl App {
             background_dialog: None,
             char_spacing_dialog: None,
             page_numbers_dialog: None,
+            properties_dialog: None,
             master_view: None,
             spread_hits: Vec::new(),
             master_dialog: None,
@@ -851,6 +853,7 @@ impl App {
             Some("drop-cap") => app.open_drop_cap_dialog(),
             Some("page-background") => app.open_background_dialog(),
             Some("page-numbers") => app.open_page_numbers_dialog(),
+            Some("properties") => app.open_properties_dialog(),
             Some("spread-delete") => app.open_spread_dialog(crate::spread_dialog::SpreadAct::Delete, app.page),
             Some("spread-move") => app.open_spread_dialog(crate::spread_dialog::SpreadAct::Move, app.page),
             Some("spread-master") => app.open_spread_dialog(crate::spread_dialog::SpreadAct::Master, app.page),
@@ -2845,6 +2848,7 @@ It is not a PNG or JPEG picture it can read."));
             || self.background_dialog.is_some()
             || self.char_spacing_dialog.is_some()
             || self.page_numbers_dialog.is_some()
+            || self.properties_dialog.is_some()
             || self.master_dialog.is_some()
             || self.style_dialog.is_some()
             || self.manage_dialog.is_some()
@@ -3664,6 +3668,7 @@ impl eframe::App for App {
         self.background_dialog_ui(&ctx);
         self.char_spacing_dialog_ui(&ctx);
         self.page_numbers_dialog_ui(&ctx);
+        self.properties_dialog_ui(&ctx);
         self.master_dialog_ui(&ctx);
         self.manage_dialog_ui(&ctx);
         self.style_dialog_ui(&ctx);

@@ -87,7 +87,12 @@ pub const FEATURE_RULER_GUIDES: &str = "ruler-guides";
 pub const FORMAT_VERSION_SHEET_LAYOUT: &str = "1.14";
 /// The optional feature named in the manifest of a file with a sheet layout.
 pub const FEATURE_SHEET_LAYOUT: &str = "sheet-layout";
-const MINOR: u32 = 14;
+/// The version written when the document has summary properties (title, author, ...); KERN-FORMAT.md,
+/// "Version 1.15".
+pub const FORMAT_VERSION_PROPERTIES: &str = "1.15";
+/// The optional feature named in the manifest of a file with summary properties.
+pub const FEATURE_PROPERTIES: &str = "properties";
+const MINOR: u32 = 15;
 pub const MIMETYPE: &str = "application/vnd.kernpage.document+zip";
 const DOCUMENT_ENTRY: &str = "document.json";
 const IMAGE_DIR: &str = "assets/images/";
@@ -432,9 +437,15 @@ pub fn write_kern_with_id(doc: &Document, document_id: &str) -> Result<Vec<u8>> 
     if sheet_layout {
         features.push(FEATURE_SHEET_LAYOUT.to_owned());
     }
+    let properties = !doc.properties.is_blank();
+    if properties {
+        features.push(FEATURE_PROPERTIES.to_owned());
+    }
     let manifest = serde_json::to_vec(&ManifestOut {
         format: "KERN",
-        format_version: if sheet_layout {
+        format_version: if properties {
+            FORMAT_VERSION_PROPERTIES
+        } else if sheet_layout {
             FORMAT_VERSION_SHEET_LAYOUT
         } else if ruler_guides {
             FORMAT_VERSION_RULER_GUIDES

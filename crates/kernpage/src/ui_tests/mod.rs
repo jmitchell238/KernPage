@@ -40,6 +40,7 @@ mod text_valign;
 mod theme;
 mod page_background;
 mod page_numbers;
+mod properties;
 mod ruler_guides;
 mod spread_sides;
 mod spread_view;

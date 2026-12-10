@@ -594,6 +594,33 @@ fn is_zero(v: &f32) -> bool {
     *v == 0.0
 }
 
+/// The summary properties of a publication (spec 4ZC): what File > Info > Properties edits.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DocProperties {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub title: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub subject: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub author: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub manager: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub company: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub category: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub keywords: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub comments: String,
+}
+
+impl DocProperties {
+    pub fn is_blank(&self) -> bool {
+        *self == DocProperties::default()
+    }
+}
+
 /// Which way a ruler guide runs (spec 4T.12).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1001,6 +1028,9 @@ pub struct Document {
     /// `.kern` file).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub two_page_spread: bool,
+    /// Title, author and the other summary properties (spec 4ZC; saved in both file formats).
+    #[serde(default, skip_serializing_if = "DocProperties::is_blank")]
+    pub properties: DocProperties,
     #[serde(default)]
     next_id: ShapeId,
 }
@@ -1021,6 +1051,7 @@ impl PartialEq for Document {
             && self.data_source == other.data_source
             && self.table_repeats == other.table_repeats
             && self.two_page_spread == other.two_page_spread
+            && self.properties == other.properties
     }
 }
 
@@ -1039,6 +1070,7 @@ impl Document {
             table_repeats: Vec::new(),
             scheme_colors: None,
             two_page_spread: false,
+            properties: DocProperties::default(),
             next_id: 1,
         };
         // Give every shape that has no id a fresh one.

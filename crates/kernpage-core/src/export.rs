@@ -412,6 +412,13 @@ fn pub_document(doc: &Document, keep: impl Fn(usize) -> bool, layout_only: bool)
         styles: Vec::new(),
         data_source: None,
         two_page_spread: doc.two_page_spread,
+        properties: pf::DocProperties {
+            title: doc.properties.title.clone(),
+            subject: doc.properties.subject.clone(),
+            author: doc.properties.author.clone(),
+            keywords: doc.properties.keywords.clone(),
+            ..pf::DocProperties::default()
+        },
     }
 }
 

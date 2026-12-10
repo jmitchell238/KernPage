@@ -14,3 +14,4 @@ mod background;
 mod page_numbers;
 mod guides;
 mod layout;
+mod properties;

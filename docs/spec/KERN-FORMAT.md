@@ -1,7 +1,7 @@
 # The KernPage file format (.kern)
 
 `.kern` is KernPage's own document format. It is open: anyone may read or write it. This page
-describes version 1.14 (1.0 plus the master page fields, the text style fields, the data fields the repeating table fields the poster text fields and the capitals and 270 degree text fields and the merged cell field and the vertical alignment field and the drop cap field and the character spacing fields and the page background fields and the page-number section formats and the ruler guide fields below). The reference implementation is `crates/kernpage-core/src/native.rs`.
+describes version 1.15 (1.0 plus the master page fields, the text style fields, the data fields the repeating table fields the poster text fields and the capitals and 270 degree text fields and the merged cell field and the vertical alignment field and the drop cap field and the character spacing fields and the page background fields and the page-number section formats and the ruler guide fields and the sheet layout field and the document properties field below). The reference implementation is `crates/kernpage-core/src/native.rs`.
 
 ## What a .kern file is
 
@@ -84,6 +84,7 @@ The document is one JSON object. The top-level fields are:
 - Page-number section formats (new in 1.12, optional feature `page-sections`): see `sections` above. Version 1.12 is written only when a section's `format` is `Ordinal`, `CardinalText`, `OrdinalText` or `Other`; an older reader cannot read such a section list, so it should refuse to show page numbers rather than guess. Sections themselves (Arabic and the four Roman and letter formats) have been in the file since 1.1.
 - Ruler guides (new in 1.13, optional feature `ruler-guides`): a page and a master page may have `ruler_guides`, a list (missing = none) of `{"axis": "vertical" | "horizontal", "position_emu": n}`. A vertical guide is a line at `position_emu` from the left edge of the page, a horizontal one at `position_emu` from the top edge; positions run from 0 to the page width (vertical) or height (horizontal). The list is sorted: vertical guides first, each axis by position. Guides do not print. A reader that does not know the feature shows no guides. A two-page master has one list for both halves.
 - Sheet layout (new in 1.14, optional feature `sheet-layout`): the document member `sheet_layout` holds `{fold, fit, margin_left, margin_top, gap_x, gap_y, columns, rows}` (lengths in EMU; `fold` is `null`, `"Side"`, `"Quarter"` or `{"Other": n}`; `fit` is `"Same"`, `"Larger"`, `"Smaller"` or `{"Other": n}`; `columns` x `rows` above 1 means several pages per sheet). It is written only when it differs from one page per sheet; version 1.14 is written exactly then. An older reader prints one page per sheet.
+- Document properties (new in 1.15, optional feature `properties`): the document may have `properties`, an object (missing = none) of text fields `title`, `subject`, `author`, `manager`, `company`, `category`, `keywords` and `comments`; an empty or missing field is empty. Written as version 1.15 when any field is set. An older reader ignores the object. (1.14 belongs to another feature.)
 - `next_id`: the next unused shape number.
 
 Conventions used throughout:

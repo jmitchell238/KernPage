@@ -17,6 +17,7 @@ pub mod recent;
 pub mod repeat;
 pub mod save;
 pub mod schedules;
+pub mod statistics;
 pub mod story;
 pub mod styles;
 pub mod sysfonts;

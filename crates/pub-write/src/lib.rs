@@ -16,6 +16,7 @@ mod pages;
 mod margins;
 mod valign;
 mod picture;
+mod properties;
 mod quill;
 mod sections;
 mod sheet;
@@ -33,6 +34,7 @@ pub use guides::set_ruler_guides;
 pub use masters::{
     add_master, delete_master, rename_master, set_master_margins, set_page_masters, PageMaster,
 };
+pub use properties::set_properties;
 pub use pages::{add_page, delete_page, move_page};
 pub use sections::{set_two_page_spread, write_sections, SectionOut};
 pub use sheet::{write_sheet_layout, SheetOut};

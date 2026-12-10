@@ -517,6 +517,24 @@ pub fn render(doc: &Document, opts: &Options) -> Vec<u8> {
 
     let mut pdf = Pdf::new();
     pdf.catalog(catalog_id).pages(tree_id);
+    // Title, author, subject and keywords of the publication's properties (spec 4ZC).
+    let p = &doc.properties;
+    if [&p.title, &p.author, &p.subject, &p.keywords].iter().any(|s| !s.is_empty()) {
+        let info_id = res.alloc();
+        let mut info = pdf.document_info(info_id);
+        if !p.title.is_empty() {
+            info.title(pdf_writer::TextStr(&p.title));
+        }
+        if !p.author.is_empty() {
+            info.author(pdf_writer::TextStr(&p.author));
+        }
+        if !p.subject.is_empty() {
+            info.subject(pdf_writer::TextStr(&p.subject));
+        }
+        if !p.keywords.is_empty() {
+            info.keywords(pdf_writer::TextStr(&p.keywords));
+        }
+    }
     pdf.pages(tree_id)
         .kids(page_ids.iter().map(|p| p.0))
         .count(page_ids.len() as i32);

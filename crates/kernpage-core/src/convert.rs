@@ -422,6 +422,16 @@ pub fn from_pub_flowed(name: &str, doc: &pf::Document, breaks: &[Vec<StoryPos>])
     out.sections = doc.sections.clone();
     out.two_page_spread = doc.two_page_spread;
     out.sheet_layout = doc.sheet_layout;
+    out.properties = DocProperties {
+        title: doc.properties.title.clone(),
+        subject: doc.properties.subject.clone(),
+        author: doc.properties.author.clone(),
+        manager: doc.properties.manager.clone(),
+        company: doc.properties.company.clone(),
+        category: doc.properties.category.clone(),
+        keywords: doc.properties.keywords.clone(),
+        comments: doc.properties.comments.clone(),
+    };
     out.styles = crate::styles::from_pub(&doc.styles, sch);
     // Master shapes (spec 4T): converted like page shapes, with ids of their own.
     for (mi, m) in doc.masters.iter().enumerate() {

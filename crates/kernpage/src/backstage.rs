@@ -1122,6 +1122,7 @@ impl App {
                 rows.push(("Last Saved", recent::date_text(t)));
             }
         }
+        let summary = ed_summary(self);
         ui.horizontal_top(|ui| {
             ui.allocate_ui(Vec2::new(700.0, 400.0), |ui| {
                 ui.vertical(|ui| {
@@ -1161,7 +1162,16 @@ impl App {
                         ui.label(RichText::new(v).color(crate::theme::text()));
                         ui.end_row();
                     }
+                    for (k, v) in &summary {
+                        ui.label(RichText::new(*k).color(crate::theme::text()));
+                        ui.label(RichText::new(v).color(crate::theme::text()));
+                        ui.end_row();
+                    }
                 });
+                ui.add_space(8.0);
+                if flat_button(ui, "All Properties...", true).clicked() {
+                    self.open_properties_dialog();
+                }
             });
         });
     }
@@ -1395,4 +1405,15 @@ pub mod spin_probe {
     pub fn get() -> (Option<Rect>, Option<Rect>) {
         ARROWS.with(Cell::get)
     }
+}
+
+/// The Title and Author rows of the Info page: only the ones that are set.
+fn ed_summary(app: &App) -> Vec<(&'static str, String)> {
+    let Some(ed) = app.editor.as_ref() else { return Vec::new() };
+    let p = &ed.doc().properties;
+    [("Title", &p.title), ("Author", &p.author)]
+        .into_iter()
+        .filter(|(_, v)| !v.is_empty())
+        .map(|(k, v)| (k, v.clone()))
+        .collect()
 }
