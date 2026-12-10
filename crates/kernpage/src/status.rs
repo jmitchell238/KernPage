@@ -226,17 +226,28 @@ impl App {
                         if self.zoom_mode == ZoomMode::Custom {
                             self.zoom = clamp_zoom(z);
                         }
-                        Btn::status(Icon::TwoPage)
-                            .disabled()
-                            .fg(fg(false))
-                            .tip("Two-Page Spread: coming soon")
-                            .show(ui);
-                        Btn::status(Icon::SinglePage)
-                            .selected(true)
-                            .enabled(enabled)
-                            .fg(fg(enabled))
+                        let spread = self.spread_setting();
+                        let can = enabled && self.master_view.is_none();
+                        if Btn::status(Icon::TwoPage)
+                            .selected(spread)
+                            .enabled(can)
+                            .fg(fg(can))
+                            .tip("Two-Page Spread")
+                            .show(ui)
+                            .clicked()
+                        {
+                            self.set_spread_view(true);
+                        }
+                        if Btn::status(Icon::SinglePage)
+                            .selected(!spread)
+                            .enabled(can)
+                            .fg(fg(can))
                             .tip("Single Page")
-                            .show(ui);
+                            .show(ui)
+                            .clicked()
+                        {
+                            self.set_spread_view(false);
+                        }
                     });
                 });
             });

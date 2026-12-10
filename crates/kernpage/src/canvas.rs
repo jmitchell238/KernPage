@@ -345,6 +345,8 @@ pub struct Probe {
     /// cursor marker was drawn on each (screen x / y), if it was.
     pub ruler_h: Option<(egui::Rect, Option<f32>)>,
     pub ruler_v: Option<(egui::Rect, Option<f32>)>,
+    /// Two-page spread view: the screen rectangle of each page drawn (empty in single view).
+    pub pages: Vec<(usize, egui::Rect)>,
     /// The overflow / link boxes painted beside the selected frame.
     pub marks: Vec<(crate::linkmarks::Mark, egui::Rect)>,
     /// The fill of the selection handles as painted (None: no handles drawn).
@@ -361,6 +363,13 @@ impl App {
         let full = ui.available_rect_before_wrap();
         let ruler = if self.show.rulers { RULER } else { 0.0 };
         let canvas_rect = egui::Rect::from_min_max(full.min + Vec2::splat(ruler), full.max);
+        // Two-page spread view: pressing on the other page makes it the current page.
+        let spread = self.spread_view();
+        if spread {
+            self.spread_press_switch(ui);
+        } else {
+            self.spread_hits.clear();
+        }
         let Some(ed) = self.editor.as_ref() else {
             return;
         };
@@ -381,20 +390,34 @@ impl App {
                 self.zoom = zoom_whole_page(
                     f64::from(canvas_rect.width()) - 2.0 * f64::from(pad),
                     f64::from(canvas_rect.height()) - 2.0 * f64::from(pad),
-                    pw,
+                    if spread { 2 * pw } else { pw },
                     ph,
                 );
             }
             ZoomMode::PageWidth => {
                 self.zoom = zoom_page_width(
                     f64::from(canvas_rect.width()) - 2.0 * f64::from(pad) - 14.0,
-                    pw,
+                    if spread { 2 * pw } else { pw },
                 );
             }
             ZoomMode::Custom => {}
         }
         let zoom = self.zoom;
-        let page_px = Vec2::new(emu_to_px(pw, zoom) as f32, emu_to_px(ph, zoom) as f32);
+        let one_px = 1.0 / ui.ctx().pixels_per_point();
+        let mut page_px = Vec2::new(emu_to_px(pw, zoom) as f32, emu_to_px(ph, zoom) as f32);
+        if spread {
+            // Whole physical pixels, so every page border is one sharp line.
+            page_px = Vec2::new(
+                crate::spreadview::snap(page_px.x, one_px).max(2.0 * one_px),
+                crate::spreadview::snap(page_px.y, one_px).max(2.0 * one_px),
+            );
+        }
+        // The width the pages take together (both slots, whether or not a page is in them).
+        let span_px = if spread { crate::spreadview::span_w(page_px.x, one_px) } else { page_px.x };
+        let mut hits_out: Vec<(egui::Rect, usize)> = Vec::new();
+        #[cfg(test)]
+        let mut pages_seen: Vec<(usize, egui::Rect)> = Vec::new();
+        let mut shade_h = (0.0f32, 0.0f32);
 
         let mut child = ui.new_child(UiBuilder::new().max_rect(canvas_rect));
         child.set_clip_rect(canvas_rect.intersect(ui.clip_rect()));
@@ -469,11 +492,27 @@ impl App {
         let output = area.show(&mut child, |ui| {
             let avail = ui.available_size();
             let content = Vec2::new(
-                avail.x.max(page_px.x + 2.0 * pad),
+                avail.x.max(span_px + 2.0 * pad),
                 avail.y.max(page_px.y + 2.0 * pad),
             );
             let (resp, painter) = ui.allocate_painter(content, Sense::click_and_drag());
-            let origin = resp.rect.min + (content - page_px) / 2.0;
+            let mut origin = resp.rect.min + (content - Vec2::new(span_px, page_px.y)) / 2.0;
+            // The spread's top-left corner (the current page's, for a single page).
+            let spread_min = if spread {
+                Pos2::new(
+                    crate::spreadview::snap(origin.x, one_px),
+                    crate::spreadview::snap(origin.y, one_px),
+                )
+            } else {
+                origin
+            };
+            if spread {
+                origin = spread_min
+                    + Vec2::new(
+                        crate::spreadview::slot_x(page_px.x, crate::spreadview::is_right(self.page), one_px),
+                        0.0,
+                    );
+            }
             origin_out = origin;
             let page_rect = egui::Rect::from_min_size(origin, page_px);
             let to_emu = |p: Pos2| {
@@ -888,16 +927,78 @@ impl App {
 
             // --- Painting -----------------------------------------------------------
             // A soft drop shadow under the page.
-            painter.add(
-                egui::Shadow {
-                    offset: [0, 3],
-                    blur: 14,
-                    spread: 0,
-                    color: Color32::from_black_alpha(if crate::theme::is_dark() { 120 } else { 55 }),
+            let shown_pages: Vec<(usize, egui::Rect)> = if spread {
+                crate::spreadview::page_rects(doc, self.page, spread_min, page_px, one_px)
+            } else {
+                vec![(self.page, page_rect)]
+            };
+            for (_, r) in &shown_pages {
+                painter.add(
+                    egui::Shadow {
+                        offset: [0, 3],
+                        blur: 14,
+                        spread: 0,
+                        color: Color32::from_black_alpha(if crate::theme::is_dark() { 120 } else { 55 }),
+                    }
+                    .as_shape(*r, egui::CornerRadius::ZERO),
+                );
+            }
+            for (_, r) in &shown_pages {
+                painter.rect_filled(*r, 0.0, PAGE_FILL);
+            }
+            if spread {
+                hits_out = shown_pages.iter().map(|(p, r)| (*r, *p)).collect();
+                shade_h = (
+                    shown_pages.iter().map(|(_, r)| r.min.x).fold(f32::MAX, f32::min),
+                    shown_pages.iter().map(|(_, r)| r.max.x).fold(f32::MIN, f32::max),
+                );
+                // The page that is not being edited: background, master and shapes, read-only.
+                for (pi, r) in shown_pages.iter().filter(|(p, _)| *p != self.page) {
+                    let Some(other) = doc.surface(*pi) else { continue };
+                    let number = doc.page_number_text(*pi);
+                    let clip = painter.with_clip_rect(*r);
+                    let mut other_view = PageView {
+                        painter: &clip,
+                        fonts: &self.fonts,
+                        pics: &mut self.pics,
+                        origin: r.min,
+                        zoom,
+                        boundaries: show.boundaries,
+                        shapes: &other.shapes,
+                        editing_cell: None,
+                        stories: &ed.doc().stories,
+                    };
+                    if let Some(bg) = doc.shown_background(*pi) {
+                        other_view.draw_background(ui.ctx(), bg, (other.width_emu, other.height_emu));
+                    }
+                    other_view.draw_master(ui.ctx(), doc.master_shapes(*pi), &number);
+                    for s in &other.shapes {
+                        other_view.draw_shape_numbered(ui.ctx(), s, &number);
+                    }
+                    if show.guides {
+                        let m = other.margins_emu;
+                        let px = |v: i64| emu_to_px(v, zoom) as f32;
+                        let g = egui::Rect::from_min_max(
+                            r.min + Vec2::new(px(m.left), px(m.top)),
+                            r.max - Vec2::new(px(m.right), px(m.bottom)),
+                        );
+                        if g.width() > 0.0 && g.height() > 0.0 {
+                            for seg in egui::Shape::dashed_line(
+                                &[g.left_top(), g.right_top(), g.right_bottom(), g.left_bottom(), g.left_top()],
+                                Stroke::new(1.0, GUIDE),
+                                2.0,
+                                3.0,
+                            ) {
+                                painter.add(seg);
+                            }
+                        }
+                    }
                 }
-                .as_shape(page_rect, egui::CornerRadius::ZERO),
-            );
-            painter.rect_filled(page_rect, 0.0, PAGE_FILL);
+                #[cfg(test)]
+                {
+                    pages_seen = shown_pages.clone();
+                }
+            }
             let content_painter: Painter = if show.scratch {
                 painter.clone()
             } else {
@@ -1189,6 +1290,18 @@ impl App {
                 }
             }
 
+            // One sharp border per page of a spread (the shared edge is one line).
+            if spread {
+                for (_, r) in &shown_pages {
+                    painter.rect_stroke(
+                        r.shrink(0.5 * one_px),
+                        0.0,
+                        Stroke::new(one_px, crate::theme::line()),
+                        StrokeKind::Middle,
+                    );
+                }
+            }
+
             // In-place text editor (a text box, or one cell of a table).
             if let Some(edit) = &mut self.edit {
                 if let Some(s) = pg.shape(edit.id) {
@@ -1384,6 +1497,7 @@ impl App {
             }
         });
         let _ = output;
+        self.spread_hits = hits_out;
 
         // Cursor position for the status bar.
         let hover = ui
@@ -1399,6 +1513,7 @@ impl App {
                 content_clip,
                 ruler_h: None,
                 ruler_v: None,
+                pages: pages_seen,
                 marks: marks_seen,
                 handle_fill,
                 page_fill: PAGE_FILL,
@@ -1432,7 +1547,7 @@ impl App {
                 h_rect,
                 true,
                 origin_out.x,
-                page_px.x,
+                if spread { shade_h } else { (origin_out.x, origin_out.x + page_px.x) },
                 zoom,
                 hover.map(|p| p.x),
             );
@@ -1447,7 +1562,7 @@ impl App {
                 v_rect,
                 false,
                 origin_out.y,
-                page_px.y,
+                (origin_out.y, origin_out.y + page_px.y),
                 zoom,
                 hover.map(|p| p.y),
             );
@@ -1648,7 +1763,8 @@ fn draw_ruler(
     rect: egui::Rect,
     horizontal: bool,
     origin: f32,
-    page_len: f32,
+    // Where the lighter part of the ruler (over the page or the pages) starts and ends.
+    shade: (f32, f32),
     zoom: f64,
     cursor: Option<f32>,
 ) {
@@ -1661,15 +1777,9 @@ fn draw_ruler(
     };
     // The part of the ruler over the page is lighter.
     let page_part = if horizontal {
-        egui::Rect::from_min_max(
-            Pos2::new(origin, rect.min.y),
-            Pos2::new(origin + page_len, rect.max.y),
-        )
+        egui::Rect::from_min_max(Pos2::new(shade.0, rect.min.y), Pos2::new(shade.1, rect.max.y))
     } else {
-        egui::Rect::from_min_max(
-            Pos2::new(rect.min.x, origin),
-            Pos2::new(rect.max.x, origin + page_len),
-        )
+        egui::Rect::from_min_max(Pos2::new(rect.min.x, shade.0), Pos2::new(rect.max.x, shade.1))
     };
     p.rect_filled(
         page_part.intersect(rect),
@@ -1834,6 +1944,7 @@ impl Default for Probe {
             content_clip: egui::Rect::NOTHING,
             ruler_h: None,
             ruler_v: None,
+            pages: Vec::new(),
             marks: Vec::new(),
             handle_fill: None,
             page_fill: Color32::TRANSPARENT,

@@ -994,6 +994,10 @@ pub struct Document {
     /// from the scheme is saved with its value.
     #[serde(skip)]
     pub scheme_colors: Option<[Rgb; 8]>,
+    /// The two-page spread view is on (saved in the file's settings object, spec 4ZA, and in a
+    /// `.kern` file).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub two_page_spread: bool,
     #[serde(default)]
     next_id: ShapeId,
 }
@@ -1008,6 +1012,7 @@ impl PartialEq for Document {
             && self.styles == other.styles
             && self.data_source == other.data_source
             && self.table_repeats == other.table_repeats
+            && self.two_page_spread == other.two_page_spread
     }
 }
 
@@ -1024,6 +1029,7 @@ impl Document {
             data_source: None,
             table_repeats: Vec::new(),
             scheme_colors: None,
+            two_page_spread: false,
             next_id: 1,
         };
         // Give every shape that has no id a fresh one.

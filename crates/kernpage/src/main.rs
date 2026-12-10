@@ -27,6 +27,7 @@ mod margins_dialog;
 mod dropcap_dialog;
 mod page_numbers_dialog;
 mod spread_dialog;
+mod spreadview;
 mod masters;
 mod nav;
 mod output;

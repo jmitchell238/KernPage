@@ -438,6 +438,10 @@ pub enum Command {
         master: usize,
         two_page: bool,
     },
+    /// The two-page spread view on or off (a setting of the document, saved with it).
+    SetTwoPageSpread {
+        on: bool,
+    },
     /// Apply Master Page: the pages (0-based) use `master`; `None` makes them ignore their
     /// master (Page Design > Master Pages > None).
     ApplyMaster {
@@ -716,6 +720,7 @@ impl Command {
             Command::SetMasterInfo { .. } => "Rename Master Page",
             Command::DeleteMaster { .. } => "Delete Master Page",
             Command::SetTwoPageMaster { .. } => "Two-Page Master",
+            Command::SetTwoPageSpread { .. } => "Two-Page Spread",
             Command::ApplyMaster { .. } => "Apply Master Page",
             Command::SetIgnoreMaster { .. } => "Hide Master Page Objects",
             Command::SetPageBackground { .. } => "Page Background",
@@ -949,6 +954,11 @@ enum Patch {
         from: Vec<MasterPage>,
         to: Vec<MasterPage>,
     },
+    /// The two-page spread view before and after.
+    SetTwoPageSpread {
+        from: bool,
+        to: bool,
+    },
     /// Which master each page uses and whether it ignores it, before and after.
     SetPageMasters {
         from: Vec<(Option<usize>, bool)>,
@@ -1019,6 +1029,7 @@ impl Patch {
             Patch::RemoveStory { index, story } => Patch::InsertStory { index, story },
             Patch::SetSections { from, to } => Patch::SetSections { from: to, to: from },
             Patch::SetMasters { from, to } => Patch::SetMasters { from: to, to: from },
+            Patch::SetTwoPageSpread { from, to } => Patch::SetTwoPageSpread { from: to, to: from },
             Patch::SetPageMasters { from, to } => Patch::SetPageMasters { from: to, to: from },
             Patch::SetBackground { surface, from, to } => Patch::SetBackground { surface, from: to, to: from },
             Patch::SetRulerGuides { surface, from, to } => Patch::SetRulerGuides { surface, from: to, to: from },
@@ -1079,6 +1090,7 @@ impl Patch {
             }
             Patch::SetPages { to, .. } => doc.pages = to.clone(),
             Patch::SetSections { to, .. } => doc.sections = to.clone(),
+            Patch::SetTwoPageSpread { to, .. } => doc.two_page_spread = *to,
             Patch::SetStory { from, to } => {
                 if let Some(s) = doc.stories.iter_mut().find(|s| s.id == from.id) {
                     *s = to.clone();
@@ -2767,6 +2779,11 @@ impl Editor {
                 });
                 self.push_page_masters(&mut patches, pages);
             }
+            Command::SetTwoPageSpread { on } => {
+                if on != self.doc.two_page_spread {
+                    patches.push(Patch::SetTwoPageSpread { from: self.doc.two_page_spread, to: on });
+                }
+            }
             Command::SetTwoPageMaster { master, two_page } => {
                 let mut masters = self.doc.masters.clone();
                 let m = masters.get_mut(master).ok_or(CommandError::NoSuchMaster(master))?;
@@ -3070,6 +3087,7 @@ impl Editor {
                     | Patch::RemoveStory { .. }
                     | Patch::SetSections { .. }
                     | Patch::SetMasters { .. }
+                    | Patch::SetTwoPageSpread { .. }
                     | Patch::SetBackground { .. }
                     | Patch::SetRulerGuides { .. }
                     | Patch::SetStyles { .. }
