@@ -979,6 +979,9 @@ pub struct Document {
     /// Page-number sections of an opened file (spec 4T.4).
     #[serde(default)]
     pub sections: Vec<Section>,
+    /// How the pages sit on sheets (spec 4ZB): fold, tiling, several pages per sheet.
+    #[serde(default, skip_serializing_if = "is_default_sheet_layout")]
+    pub sheet_layout: pub_format::SheetLayout,
     /// The named text styles (the 36 built-in ones until changed). Written to a `.kern` file
     /// only when they differ from the defaults.
     #[serde(default = "crate::styles::default_styles", skip_serializing_if = "crate::styles::is_default")]
@@ -1002,6 +1005,10 @@ pub struct Document {
     next_id: ShapeId,
 }
 
+fn is_default_sheet_layout(l: &pub_format::SheetLayout) -> bool {
+    *l == pub_format::SheetLayout::default()
+}
+
 impl PartialEq for Document {
     /// The id counter is bookkeeping, not content.
     fn eq(&self, other: &Self) -> bool {
@@ -1009,6 +1016,7 @@ impl PartialEq for Document {
             && self.pages == other.pages
             && self.stories == other.stories
             && self.masters == other.masters
+            && self.sheet_layout == other.sheet_layout
             && self.styles == other.styles
             && self.data_source == other.data_source
             && self.table_repeats == other.table_repeats
@@ -1025,6 +1033,7 @@ impl Document {
             stories: Vec::new(),
             masters: Vec::new(),
             sections: Vec::new(),
+            sheet_layout: pub_format::SheetLayout::default(),
             styles: crate::styles::default_styles(),
             data_source: None,
             table_repeats: Vec::new(),

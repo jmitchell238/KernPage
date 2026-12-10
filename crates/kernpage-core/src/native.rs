@@ -82,7 +82,12 @@ pub const FEATURE_PAGE_SECTIONS: &str = "page-sections";
 pub const FORMAT_VERSION_RULER_GUIDES: &str = "1.13";
 /// The optional feature named in the manifest of a file with ruler guides.
 pub const FEATURE_RULER_GUIDES: &str = "ruler-guides";
-const MINOR: u32 = 13;
+/// The version written when a document has a layout other than one page per sheet (spec
+/// KERN-FORMAT.md, "Version 1.14").
+pub const FORMAT_VERSION_SHEET_LAYOUT: &str = "1.14";
+/// The optional feature named in the manifest of a file with a sheet layout.
+pub const FEATURE_SHEET_LAYOUT: &str = "sheet-layout";
+const MINOR: u32 = 14;
 pub const MIMETYPE: &str = "application/vnd.kernpage.document+zip";
 const DOCUMENT_ENTRY: &str = "document.json";
 const IMAGE_DIR: &str = "assets/images/";
@@ -421,9 +426,17 @@ pub fn write_kern_with_id(doc: &Document, document_id: &str) -> Result<Vec<u8>> 
     if ruler_guides {
         features.push(FEATURE_RULER_GUIDES.to_owned());
     }
+    // Sheet layout (several pages per sheet, folds): 1.14, optional feature `sheet-layout`; an
+    // older reader prints one page per sheet.
+    let sheet_layout = doc.sheet_layout != pub_format::SheetLayout::default();
+    if sheet_layout {
+        features.push(FEATURE_SHEET_LAYOUT.to_owned());
+    }
     let manifest = serde_json::to_vec(&ManifestOut {
         format: "KERN",
-        format_version: if ruler_guides {
+        format_version: if sheet_layout {
+            FORMAT_VERSION_SHEET_LAYOUT
+        } else if ruler_guides {
             FORMAT_VERSION_RULER_GUIDES
         } else if page_sections {
             FORMAT_VERSION_PAGE_SECTIONS

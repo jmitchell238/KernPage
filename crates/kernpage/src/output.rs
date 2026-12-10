@@ -247,7 +247,43 @@ impl App {
         self.print
             .layout
             .filter(|l| imposition::available_layouts(page, paper).contains(l))
-            .unwrap_or_else(|| imposition::default_layout(page, paper))
+            .unwrap_or_else(|| self.layout_from_document(page, paper))
+    }
+
+    /// The layout a document asks for when the user has not chosen one: a folded publication
+    /// prints as a booklet, several pages per sheet as pages per sheet, else the default for
+    /// the page size.
+    fn layout_from_document(&self, page: (f64, f64), paper: (f64, f64)) -> PrintLayout {
+        let sheet = self.editor.as_ref().map(|e| e.doc().sheet_layout).unwrap_or_default();
+        let available = imposition::available_layouts(page, paper);
+        if sheet.fold == Some(pub_format::Fold::Side) && available.contains(&PrintLayout::Booklet) {
+            PrintLayout::Booklet
+        } else if self.document_spacing().is_some() && available.contains(&PrintLayout::PagesPerSheet) {
+            PrintLayout::PagesPerSheet
+        } else {
+            imposition::default_layout(page, paper)
+        }
+    }
+
+    /// The margins and gaps on the sheet the document stores (several pages per sheet), if any.
+    fn document_spacing(&self) -> Option<imposition::Spacing> {
+        let l = self.editor.as_ref()?.doc().sheet_layout;
+        if l.fold.is_some() || (l.margin_left, l.margin_top, l.gap_x, l.gap_y) == (0, 0, 0, 0) {
+            return None;
+        }
+        let pt = |emu: u32| f64::from(emu) / 12_700.0;
+        Some(imposition::Spacing {
+            margin_x: pt(l.margin_left),
+            margin_y: pt(l.margin_top),
+            gap_x: pt(l.gap_x),
+            gap_y: pt(l.gap_y),
+        })
+    }
+
+    /// The margins and gaps the sheets are laid out with: the document's own, else the stock
+    /// values of the page size.
+    pub fn print_spacing(&self, page: (f64, f64), paper: (f64, f64)) -> imposition::Spacing {
+        self.document_spacing().unwrap_or_else(|| imposition::default_spacing(page, paper))
     }
 
     /// The two-sided choices this printer offers: the automatic ones only with duplex support.
@@ -284,7 +320,7 @@ impl App {
             layout: self.print_layout(),
             paper,
             page,
-            spacing: imposition::default_spacing(page, paper),
+            spacing: self.print_spacing(page, paper),
             pages: &pages,
             copies: self.print.copies.clamp(1, 999),
             collate: self.print.collate,

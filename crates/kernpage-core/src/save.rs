@@ -550,6 +550,9 @@ pub struct SavePlan {
     pub sections: Vec<pub_write::SectionOut>,
     /// The two-page spread view when it differs from the file's (spec 4ZA).
     pub two_page_spread: Option<bool>,
+    /// The sheet layout (spec 4ZB) when it differs from the file's: margins and gaps of several
+    /// pages per sheet, written after the page operations.
+    pub sheet: Option<pub_write::SheetOut>,
     /// The style sheet, when styles were added, deleted, renamed or changed; written first.
     pub styles: Option<StyleSheetChange>,
     /// The data source: `Some(None)` removes it, `Some(Some(_))` connects or changes it
@@ -591,6 +594,7 @@ impl SavePlan {
             && self.page_setup.is_none()
             && self.sections.is_empty()
             && self.two_page_spread.is_none()
+            && self.sheet.is_none()
             && self.deleted_masters.is_empty()
             && self.renamed_masters.is_empty()
             && self.new_masters.is_empty()
@@ -1724,6 +1728,31 @@ impl SaveSource {
         if doc.two_page_spread != base.two_page_spread {
             plan.two_page_spread = Some(doc.two_page_spread);
         }
+        if doc.sheet_layout != base.sheet_layout {
+            use pub_format::SheetFit;
+            let l = &doc.sheet_layout;
+            let fit = match l.fit {
+                SheetFit::Same => Some(0),
+                SheetFit::Larger => Some(1),
+                SheetFit::Smaller => Some(3),
+                SheetFit::Other(_) => None,
+            };
+            match fit {
+                // In a folded file item 14 holds the sheet's page size, not a margin: not written.
+                Some(fit) if l.fold == base.sheet_layout.fold && l.fold.is_none() => {
+                    plan.sheet = Some(pub_write::SheetOut {
+                        fit,
+                        margin_left: l.margin_left,
+                        margin_top: l.margin_top,
+                        gap_x: l.gap_x,
+                        gap_y: l.gap_y,
+                        columns: l.columns,
+                        rows: l.rows,
+                    });
+                }
+                _ => unsupported.add("the layout type of a folded publication"),
+            }
+        }
         plan.unsupported = unsupported.into_list();
         plan.sheet_now = Vec::new();
         plan
@@ -2843,6 +2872,9 @@ impl SaveSource {
         if let Some(on) = plan.two_page_spread {
             bytes = pub_write::set_two_page_spread(&bytes, on)?;
         }
+        if let Some(sheet) = &plan.sheet {
+            bytes = pub_write::write_sheet_layout(&bytes, sheet)?;
+        }
         // Master pages (spec 4T.8, 4T.9): deleted, renamed, added; then the master every page
         // uses (read back from the file as it is now, so only real differences are written).
         for &index in &plan.deleted_masters {
@@ -3375,6 +3407,9 @@ impl SaveSource {
         }
         if let Some(on) = plan.two_page_spread {
             self.baseline.two_page_spread = on;
+        }
+        if plan.sheet.is_some() {
+            self.baseline.sheet_layout = doc.sheet_layout;
         }
         // Page operations: the baseline and the links follow the file's new page list
         // (links still hold the original page indexes here).

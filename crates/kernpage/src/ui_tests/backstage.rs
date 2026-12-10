@@ -1540,6 +1540,40 @@ fn the_preview_arrows_step_through_the_sheet_sides_of_a_layout() {
     assert!(has_label(&ui, "Sheet 3 of 6"));
 }
 
+/// A document of `n` pages of `w` x `h` inches with the given sheet layout.
+fn laid_out_doc(w: f64, h: f64, n: usize, sheet: pub_format::SheetLayout) -> TestUi {
+    use kernpage_core::geometry::in_to_emu;
+    let pages = (0..n).map(|_| kernpage_core::Page::blank(in_to_emu(w), in_to_emu(h))).collect();
+    let mut doc = kernpage_core::Document::new("Layouts", pages);
+    doc.sheet_layout = sheet;
+    TestUi::with_doc(doc)
+}
+
+#[test]
+fn a_folded_publication_prints_as_a_booklet_by_default() {
+    let fold = pub_format::SheetLayout { fold: Some(pub_format::Fold::Side), ..Default::default() };
+    let mut ui = laid_out_doc(5.5, 8.5, 4, fold);
+    file_entry(&mut ui, "Print");
+    assert_eq!(ui.app().print_layout(), kernpage_core::PrintLayout::Booklet);
+}
+
+#[test]
+fn several_pages_per_sheet_print_with_the_documents_margins_and_gaps() {
+    // 3.5 x 2 in pages: with no stored spacing 2 x 5 fit a Letter sheet; a 1 in side margin and a
+    // 1 in gap across leave room for one column only.
+    let tight = pub_format::SheetLayout {
+        fit: pub_format::SheetFit::Smaller,
+        margin_left: 914_400,
+        gap_x: 914_400,
+        ..Default::default()
+    };
+    let mut ui = laid_out_doc(3.5, 2.0, 2, tight);
+    file_entry(&mut ui, "Print");
+    assert_eq!(ui.app().print_layout(), kernpage_core::PrintLayout::PagesPerSheet);
+    let sp = ui.app().print_spacing((252.0, 144.0), (612.0, 792.0));
+    assert_eq!((sp.margin_x, sp.gap_x), (72.0, 72.0));
+}
+
 #[test]
 fn an_eight_page_half_letter_booklet_previews_in_folding_order() {
     let mut ui = sized_doc(5.5, 8.5, 8);

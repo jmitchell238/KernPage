@@ -6,7 +6,9 @@ use crate::app::App;
 use crate::widgets::ACCENT_COLOR;
 use eframe::egui::{self, Color32, Key, Rect, Sense, Stroke, StrokeKind, Ui, Vec2};
 use kernpage_core::pagesetup::{inches_text, parse_length, size_text};
+use kernpage_core::imposition;
 use kernpage_core::{Command, Margins};
+use pub_format::{Fold, SheetFit, SheetLayout};
 
 const EMU_PER_INCH: i64 = kernpage_core::model::EMU_PER_INCH;
 const ERROR: Color32 = Color32::from_rgb(0xC0, 0x30, 0x30);
@@ -28,7 +30,23 @@ pub enum FieldId {
     Left,
     Bottom,
     Right,
+    /// Layout type options (several pages per sheet).
+    SideMargin,
+    TopMargin,
+    GapX,
+    GapY,
 }
+
+/// The layout type the combo box shows.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LayoutChoice {
+    OnePerSheet,
+    MultiplePerSheet,
+    /// The file's own layout (a fold, a page bigger than the paper): shown, not changeable.
+    Fixed,
+}
+
+const EMU_PER_POINT: f64 = 12_700.0;
 
 /// One length box: what is typed, and the exact value it started with (so an untouched
 /// box never rounds the file's value to three decimals).
@@ -92,6 +110,16 @@ pub struct PageSetupDialog {
     pub right: Field,
     /// Select the first box on the first frame.
     pub fresh: bool,
+    /// The layout the document had when the dialog opened, and the one chosen now.
+    pub sheet: SheetLayout,
+    pub choice: LayoutChoice,
+    initial_choice: LayoutChoice,
+    pub side_margin: Field,
+    pub top_margin: Field,
+    pub gap_x: Field,
+    pub gap_y: Field,
+    /// The sheet of paper the pages print on (points).
+    pub paper: (f64, f64),
 }
 
 impl PageSetupDialog {
@@ -105,11 +133,168 @@ impl PageSetupDialog {
             bottom: Field::new(m.bottom),
             right: Field::new(m.right),
             fresh: true,
+            sheet: SheetLayout::default(),
+            choice: LayoutChoice::OnePerSheet,
+            initial_choice: LayoutChoice::OnePerSheet,
+            side_margin: Field::new(0),
+            top_margin: Field::new(0),
+            gap_x: Field::new(0),
+            gap_y: Field::new(0),
+            paper: imposition::LETTER,
+        }
+    }
+
+    /// Start from the document's sheet layout and the paper it prints on.
+    pub fn with_sheet(mut self, sheet: SheetLayout, paper: (f64, f64)) -> Self {
+        self.sheet = sheet;
+        self.paper = paper;
+        self.choice = match (sheet.fold, sheet.fit) {
+            (None, SheetFit::Same) => LayoutChoice::OnePerSheet,
+            (None, SheetFit::Larger | SheetFit::Other(_)) | (Some(_), _) => LayoutChoice::Fixed,
+            (None, _) if sheet.several_per_sheet() => LayoutChoice::MultiplePerSheet,
+            (None, _) => LayoutChoice::OnePerSheet,
+        };
+        self.initial_choice = self.choice;
+        self.side_margin = Field::new(i64::from(sheet.margin_left));
+        self.top_margin = Field::new(i64::from(sheet.margin_top));
+        self.gap_x = Field::new(i64::from(sheet.gap_x));
+        self.gap_y = Field::new(i64::from(sheet.gap_y));
+        self
+    }
+
+    /// The page size in points as typed now (the file's when a box is invalid).
+    fn page_points(&self) -> (f64, f64) {
+        let (size, _) = self.preview();
+        (size.0 as f64 / EMU_PER_POINT, size.1 as f64 / EMU_PER_POINT)
+    }
+
+    /// The spacing the options describe, in points (what a box that cannot be read counts as 0).
+    fn spacing(&self) -> imposition::Spacing {
+        let g = |f: &Field| f.value().unwrap_or(0).max(0) as f64 / EMU_PER_POINT;
+        imposition::Spacing {
+            margin_x: g(&self.side_margin),
+            margin_y: g(&self.top_margin),
+            gap_x: g(&self.gap_x),
+            gap_y: g(&self.gap_y),
+        }
+    }
+
+    /// Pick a layout type. Several pages per sheet starts from the margins and gaps of the
+    /// stock page sizes when the boxes are still empty.
+    pub fn choose(&mut self, choice: LayoutChoice) {
+        if choice == LayoutChoice::MultiplePerSheet && self.choice != choice {
+            let all_zero = [&self.side_margin, &self.top_margin, &self.gap_x, &self.gap_y]
+                .iter()
+                .all(|f| f.value() == Ok(0));
+            if all_zero {
+                let sp = imposition::default_spacing(self.page_points(), self.paper);
+                let e = |pt: f64| Field::new((pt * EMU_PER_POINT).round() as i64);
+                self.side_margin = e(sp.margin_x);
+                self.top_margin = e(sp.margin_y);
+                self.gap_x = e(sp.gap_x);
+                self.gap_y = e(sp.gap_y);
+            }
+        }
+        self.choice = choice;
+    }
+
+    /// The layout type's boxes that hold something unusable.
+    fn sheet_errors(&self) -> Errors {
+        let mut errs = Errors::default();
+        if self.choice != LayoutChoice::MultiplePerSheet {
+            return errs;
+        }
+        for (f, id) in [
+            (&self.side_margin, FieldId::SideMargin),
+            (&self.top_margin, FieldId::TopMargin),
+            (&self.gap_x, FieldId::GapX),
+            (&self.gap_y, FieldId::GapY),
+        ] {
+            match f.value() {
+                Err(m) => errs.0.push((id, m)),
+                Ok(v) if v < 0 => errs.0.push((id, "This cannot be negative.".to_owned())),
+                Ok(v) if v > 49 * EMU_PER_INCH => {
+                    errs.0.push((id, "This must be 49\" or less.".to_owned()))
+                }
+                Ok(_) => {}
+            }
+        }
+        errs
+    }
+
+    /// The sheet layout the choice and boxes describe.
+    pub fn layout(&self) -> SheetLayout {
+        let unchanged = self.choice == self.initial_choice
+            && [&self.side_margin, &self.top_margin, &self.gap_x, &self.gap_y]
+                .iter()
+                .all(|f| f.text == f.initial);
+        match self.choice {
+            _ if unchanged => self.sheet,
+            LayoutChoice::Fixed => self.sheet,
+            LayoutChoice::OnePerSheet => SheetLayout {
+                margin_left: 0,
+                margin_top: 0,
+                gap_x: 0,
+                gap_y: 0,
+                columns: 0,
+                rows: 0,
+                ..self.sheet
+            },
+            LayoutChoice::MultiplePerSheet => {
+                let g = |f: &Field| f.value().unwrap_or(0).max(0) as u32;
+                let (columns, rows) = self.grid();
+                SheetLayout {
+                    margin_left: g(&self.side_margin),
+                    margin_top: g(&self.top_margin),
+                    gap_x: g(&self.gap_x),
+                    gap_y: g(&self.gap_y),
+                    columns: columns as u32,
+                    rows: rows as u32,
+                    ..self.sheet
+                }
+            }
+        }
+    }
+
+    /// Columns and rows of pages on one sheet: 1 by 1 unless several pages per sheet is chosen.
+    pub fn grid(&self) -> (usize, usize) {
+        if self.choice != LayoutChoice::MultiplePerSheet {
+            return (1, 1);
+        }
+        let unchanged = [&self.width, &self.height, &self.side_margin, &self.top_margin, &self.gap_x, &self.gap_y]
+            .iter()
+            .all(|f| f.text == f.initial);
+        let (c, r) = imposition::layout_grid(
+            (self.sheet.columns, self.sheet.rows),
+            unchanged,
+            self.paper,
+            self.page_points(),
+            self.spacing(),
+        );
+        (c.max(1), r.max(1))
+    }
+
+    /// What the combo box shows for the current choice.
+    pub fn choice_label(&self) -> &'static str {
+        match self.choice {
+            LayoutChoice::OnePerSheet => "One page per sheet",
+            LayoutChoice::MultiplePerSheet => "Multiple pages per sheet",
+            LayoutChoice::Fixed => match (self.sheet.fold, self.sheet.fit) {
+                (Some(Fold::Side), _) => "Booklet or side-fold card",
+                (Some(Fold::Quarter), _) => "Quarter-fold card",
+                (Some(Fold::Other(_)), _) => "Folded publication",
+                (None, SheetFit::Larger) => "Banner or poster (several sheets)",
+                _ => "Other layout",
+            },
         }
     }
 
     pub fn field(&mut self, f: FieldId) -> &mut Field {
         match f {
+            FieldId::SideMargin => &mut self.side_margin,
+            FieldId::TopMargin => &mut self.top_margin,
+            FieldId::GapX => &mut self.gap_x,
+            FieldId::GapY => &mut self.gap_y,
             FieldId::Width => &mut self.width,
             FieldId::Height => &mut self.height,
             FieldId::Top => &mut self.top,
@@ -121,7 +306,7 @@ impl PageSetupDialog {
 
     /// Check every box. Ok = the size and margins to apply.
     pub fn validate(&self) -> Result<((i64, i64), Margins), Errors> {
-        let mut errs = Errors::default();
+        let mut errs = if self.kind == DialogKind::PageSetup { self.sheet_errors() } else { Errors::default() };
         let mut get = |f: &Field, id: FieldId| match f.value() {
             Ok(v) => Some(v),
             Err(m) => {
@@ -187,6 +372,7 @@ impl PageSetupDialog {
                 width_emu: w,
                 height_emu: h,
                 margins,
+                sheet: Some(self.layout()).filter(|l| *l != self.sheet),
             },
             DialogKind::CustomMargins => Command::SetMargins { margins },
         })
@@ -209,8 +395,13 @@ impl PageSetupDialog {
 
 /// A length box with the spin arrows: label, text box, up/down. Returns the text response.
 pub(crate) fn spin(ui: &mut Ui, label: &str, f: &mut Field, err: Option<&str>) -> egui::Response {
+    spin_w(ui, 64.0, label, f, err)
+}
+
+/// [`spin`] with a label column of the given width.
+pub(crate) fn spin_w(ui: &mut Ui, label_width: f32, label: &str, f: &mut Field, err: Option<&str>) -> egui::Response {
     ui.horizontal(|ui| {
-        ui.add_sized([64.0, 20.0], egui::Label::new(label));
+        ui.add_sized([label_width, 20.0], egui::Label::new(label));
         let resp = ui.add(
             egui::TextEdit::singleline(&mut f.text)
                 .desired_width(80.0)
@@ -288,6 +479,37 @@ fn preview(ui: &mut Ui, size: (i64, i64), m: Margins) {
     }
 }
 
+/// The sheet of paper with one rectangle per page, as the pages lie on it (several pages per
+/// sheet), scaled into the same 160 x 160 box.
+fn sheet_preview(ui: &mut Ui, paper: (f64, f64), page: (f64, f64), sp: imposition::Spacing) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(160.0, 160.0), Sense::hover());
+    let ((sw, sh), cols, rows) = imposition::sheet_grid(paper, page, sp);
+    let scale = (140.0 / sw as f32).min(140.0 / sh as f32);
+    let sheet = Rect::from_center_size(rect.center(), Vec2::new(sw as f32 * scale, sh as f32 * scale));
+    let p = ui.painter();
+    p.rect_filled(sheet.translate(Vec2::new(3.0, 3.0)), 0.0, Color32::from_black_alpha(40));
+    p.rect_filled(sheet, 0.0, Color32::WHITE);
+    p.rect_stroke(sheet, 0.0, Stroke::new(1.0, Color32::from_gray(90)), StrokeKind::Inside);
+    if cols == 0 || rows == 0 {
+        return;
+    }
+    // The grid is centred on the sheet (imposition rules).
+    let gw = cols as f64 * page.0 + (cols - 1) as f64 * sp.gap_x;
+    let gh = rows as f64 * page.1 + (rows - 1) as f64 * sp.gap_y;
+    let (x0, y0) = ((sw - gw) / 2.0, (sh - gh) / 2.0);
+    for r in 0..rows {
+        for c in 0..cols {
+            let x = x0 + c as f64 * (page.0 + sp.gap_x);
+            let y = y0 + r as f64 * (page.1 + sp.gap_y);
+            let cell = Rect::from_min_size(
+                sheet.min + Vec2::new(x as f32 * scale, y as f32 * scale),
+                Vec2::new(page.0 as f32 * scale, page.1 as f32 * scale),
+            );
+            p.rect_stroke(cell, 0.0, Stroke::new(1.0, ACCENT_COLOR), StrokeKind::Inside);
+        }
+    }
+}
+
 fn disabled_row(ui: &mut Ui, label: &str, value: &str) {
     ui.horizontal(|ui| {
         ui.add_enabled_ui(false, |ui| {
@@ -295,6 +517,12 @@ fn disabled_row(ui: &mut Ui, label: &str, value: &str) {
             ui.add(egui::TextEdit::singleline(&mut value.to_owned()).desired_width(60.0));
         });
     });
+}
+
+/// "8.5 x 11\"" for a sheet in points (portrait order).
+fn size_text_points(p: (f64, f64)) -> String {
+    let (w, h) = (p.0.min(p.1), p.0.max(p.1));
+    size_text((w * EMU_PER_POINT).round() as i64, (h * EMU_PER_POINT).round() as i64)
 }
 
 fn heading(ui: &mut Ui, text: &str) {
@@ -310,11 +538,11 @@ impl App {
         else {
             return;
         };
-        self.page_dialog = Some(PageSetupDialog::new(
-            kind,
-            (p.width_emu, p.height_emu),
-            p.margins_emu,
-        ));
+        let sheet = self.editor.as_ref().map_or(SheetLayout::default(), |e| e.doc().sheet_layout);
+        let paper = self.print_paper();
+        self.page_dialog = Some(
+            PageSetupDialog::new(kind, (p.width_emu, p.height_emu), p.margins_emu).with_sheet(sheet, paper),
+        );
     }
 
     pub(crate) fn page_dialog_ui(&mut self, ctx: &egui::Context) {
@@ -413,22 +641,42 @@ impl App {
                         ui.group(|ui| {
                             ui.set_width(210.0);
                             heading(ui, "Layout type");
+                            let fixed = d.choice == LayoutChoice::Fixed;
+                            let label = d.choice_label();
+                            let mut pick = None;
                             egui::ComboBox::from_id_salt("layout_type")
-                                .selected_text("One page per sheet")
+                                .selected_text(label)
                                 .width(180.0)
                                 .show_ui(ui, |ui| {
-                                    let _ = ui.selectable_label(true, "One page per sheet");
-                                    for t in [
-                                        "Booklet",
-                                        "Email",
-                                        "Envelope",
-                                        "Folded card",
-                                        "Multiple pages per sheet",
-                                        "Web page",
-                                    ] {
-                                        ui.add_enabled(false, egui::Button::selectable(false, t));
+                                    if fixed {
+                                        let _ = ui.selectable_label(true, label);
+                                    } else {
+                                        for (c, t) in [
+                                            (LayoutChoice::OnePerSheet, "One page per sheet"),
+                                            (LayoutChoice::MultiplePerSheet, "Multiple pages per sheet"),
+                                        ] {
+                                            if ui.selectable_label(d.choice == c, t).clicked() {
+                                                pick = Some(c);
+                                            }
+                                        }
+                                    }
+                                    for t in ["Booklet", "Email", "Envelope", "Folded card", "Web page"] {
+                                        ui.add_enabled(false, egui::Button::selectable(false, t))
+                                            .on_disabled_hover_text(
+                                                "Not available yet: choosing this layout needs page changes that cannot be saved yet",
+                                            );
                                     }
                                 });
+                            if let Some(c) = pick {
+                                d.choose(c);
+                            }
+                            if fixed {
+                                ui.label(
+                                    egui::RichText::new("This layout comes with the file and cannot be changed here.")
+                                        .size(11.0)
+                                        .color(crate::theme::text()),
+                                );
+                            }
                         });
                         ui.group(|ui| {
                             ui.set_width(210.0);
@@ -436,17 +684,25 @@ impl App {
                             ui.add_enabled_ui(false, |ui| {
                                 ui.label("Target paper size:");
                                 egui::ComboBox::from_id_salt("paper")
-                                    .selected_text("Custom")
+                                    .selected_text(size_text_points(d.paper))
                                     .width(180.0)
                                     .show_ui(ui, |_| {});
                             });
-                            let (w, h) = (d.width.text.clone(), d.height.text.clone());
-                            disabled_row(ui, "Paper width:", &w);
-                            disabled_row(ui, "Paper height:", &h);
-                            disabled_row(ui, "Side margin:", "0\"");
-                            disabled_row(ui, "Top margin:", "0\"");
-                            disabled_row(ui, "Horizontal gap:", "0\"");
-                            disabled_row(ui, "Vertical gap:", "0\"");
+                            let multi = d.choice == LayoutChoice::MultiplePerSheet;
+                            let (pw, ph) = (d.paper.0.min(d.paper.1), d.paper.0.max(d.paper.1));
+                            disabled_row(ui, "Paper width:", &inch_text((pw * EMU_PER_POINT).round() as i64));
+                            disabled_row(ui, "Paper height:", &inch_text((ph * EMU_PER_POINT).round() as i64));
+                            ui.add_enabled_ui(multi, |ui| {
+                                for (label, id) in [
+                                    ("Side margin:", FieldId::SideMargin),
+                                    ("Top margin:", FieldId::TopMargin),
+                                    ("Horizontal gap:", FieldId::GapX),
+                                    ("Vertical gap:", FieldId::GapY),
+                                ] {
+                                    spin_w(ui, 100.0, label, d.field(id), errors.of(id));
+                                    error_line(ui, errors.of(id));
+                                }
+                            });
                         });
                     });
                 }
@@ -456,12 +712,17 @@ impl App {
                         ui.set_width(170.0);
                         heading(ui, "Preview");
                         let (size, m) = d.preview();
-                        preview(ui, size, m);
+                        if d.choice == LayoutChoice::MultiplePerSheet {
+                            sheet_preview(ui, d.paper, d.page_points(), d.spacing());
+                        } else {
+                            preview(ui, size, m);
+                        }
                         if kind == DialogKind::PageSetup {
                             let t = size_text(size.0, size.1);
                             ui.label(egui::RichText::new(format!("Page size: {t}")).size(11.5));
-                            ui.label(egui::RichText::new(format!("Paper size: {t}")).size(11.5));
-                            ui.label(egui::RichText::new("1 columns of 1").size(11.5));
+                            ui.label(egui::RichText::new(format!("Paper size: {}", size_text_points(d.paper))).size(11.5));
+                            let (c, r) = d.grid();
+                            ui.label(egui::RichText::new(format!("{c} columns of {r}")).size(11.5));
                         }
                     });
                 });
@@ -530,6 +791,7 @@ mod tests {
             width_emu,
             height_emu,
             margins,
+            ..
         } = d.command().unwrap()
         else {
             panic!()
