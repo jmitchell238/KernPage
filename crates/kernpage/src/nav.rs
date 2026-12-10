@@ -10,6 +10,9 @@ use eframe::egui::{self, Color32, Sense, Stroke, StrokeKind, Ui, Vec2};
 use kernpage_core::geometry::emu_to_px;
 
 pub(crate) const THUMB_W: f32 = 104.0;
+/// Thumbnail width in the two-page spread view, and the gap between the two of a spread.
+pub(crate) const THUMB_W_SPREAD: f32 = 70.0;
+const SPREAD_GAP: f32 = 12.0;
 
 /// Test seam: the thumbnails and the close button drawn in the last frame.
 #[cfg(test)]
@@ -50,6 +53,8 @@ enum PageAct {
     StartSection,
     RemoveSection,
     Master(crate::masters::PaneMasterChoice),
+    /// A dialog for the two pages of the spread the thumbnail belongs to.
+    Spread(crate::spread_dialog::SpreadAct),
 }
 
 impl App {
@@ -61,8 +66,9 @@ impl App {
         let mut act: Option<(usize, PageAct)> = None;
         let in_master_view = self.master_view.is_some();
         let mut master_act: Option<crate::masters::MasterAct> = None;
+        let spread_pane = !in_master_view && self.spread_setting();
         egui::Panel::left("page_nav")
-            .exact_size(THUMB_W + 34.0)
+            .exact_size(if spread_pane { 2.0 * THUMB_W_SPREAD + SPREAD_GAP + 34.0 } else { THUMB_W + 34.0 })
             .frame(
                 egui::Frame::new()
                     .fill(crate::theme::card())
@@ -112,19 +118,15 @@ impl App {
                         // Room for the selection highlight (drawn 5 px outside the thumbnail)
                         // so the first page's top edge is not clipped by the scroll area.
                         ui.add_space(6.0);
-                        for (i, page) in doc.pages.iter().enumerate() {
-                            // A label above the first page of every section after the first.
-                            if let Some(k) = doc.sections.iter().skip(1).position(|s| s.start_page as usize == i + 1) {
-                                ui.label(
-                                    egui::RichText::new(format!("Section {}", k + 2))
-                                        .color(crate::theme::accent_text())
-                                        .size(11.5)
-                                        .strong(),
-                                );
-                                ui.add_space(4.0);
-                            }
+                        let spread_mode = doc.two_page_spread;
+                        let w = if spread_mode { THUMB_W_SPREAD } else { THUMB_W };
+                        // One thumbnail with its page number; the right-click menu is the
+                        // same in both views (it offers the spread dialogs for a page that
+                        // has a partner).
+                        let mut draw_thumb = |ui: &mut Ui, i: usize| {
+                            let page = &doc.pages[i];
                             let aspect = page.height_emu as f32 / page.width_emu.max(1) as f32;
-                            let size = Vec2::new(THUMB_W, THUMB_W * aspect);
+                            let size = Vec2::new(w, w * aspect);
                             let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
                             let current = i == self.page;
                             #[cfg(test)]
@@ -163,6 +165,14 @@ impl App {
                                 if ui.add_enabled(n > 1, egui::Button::new("Delete Page")).clicked() {
                                     act = Some((i, PageAct::Delete));
                                 }
+                                // Two pages face each other in a spread: choose both, left or right.
+                                let in_spread = doc.spread_pages(i, kernpage_core::PageSide::Both).len() == 2;
+                                if ui
+                                    .add_enabled(in_spread, egui::Button::new("Delete Pages of Spread..."))
+                                    .clicked()
+                                {
+                                    act = Some((i, PageAct::Spread(crate::spread_dialog::SpreadAct::Delete)));
+                                }
                                 ui.menu_button("Master Pages", |ui| {
                                     let (items, ignore) = crate::masters::menu_items_of(doc, i);
                                     for (m, (label, current)) in items.iter().enumerate() {
@@ -182,6 +192,13 @@ impl App {
                                     }
                                     if ui.button("Apply Master Page...").clicked() {
                                         act = Some((i, PageAct::Master(crate::masters::PaneMasterChoice::Dialog)));
+                                        ui.close();
+                                    }
+                                    if ui
+                                        .add_enabled(in_spread, egui::Button::new("Master Objects of Spread..."))
+                                        .clicked()
+                                    {
+                                        act = Some((i, PageAct::Spread(crate::spread_dialog::SpreadAct::Master)));
                                         ui.close();
                                     }
                                 });
@@ -205,10 +222,61 @@ impl App {
                                 if ui.add_enabled(i + 1 < n, egui::Button::new("Move Page Down")).clicked() {
                                     act = Some((i, PageAct::Down));
                                 }
+                                if ui
+                                    .add_enabled(in_spread && n > 2, egui::Button::new("Move Pages of Spread..."))
+                                    .clicked()
+                                {
+                                    act = Some((i, PageAct::Spread(crate::spread_dialog::SpreadAct::Move)));
+                                }
                                 if act.is_some() {
                                     ui.close();
                                 }
                             });
+                        };
+                        // A label above the first page of every section after the first.
+                        let section_label = |ui: &mut Ui, pages: &[usize]| {
+                            for &i in pages {
+                                if let Some(k) = doc.sections.iter().skip(1).position(|s| s.start_page as usize == i + 1) {
+                                    ui.label(
+                                        egui::RichText::new(format!("Section {}", k + 2))
+                                            .color(crate::theme::accent_text())
+                                            .size(11.5)
+                                            .strong(),
+                                    );
+                                    ui.add_space(4.0);
+                                    break;
+                                }
+                            }
+                        };
+                        if spread_mode {
+                            // The pages that face each other sit side by side: page 1 alone on
+                            // the right, then 2 and 3, 4 and 5, ...
+                            let n = doc.pages.len();
+                            let mut first = 0;
+                            while first < n {
+                                let (left, right) = if first == 0 {
+                                    (None, Some(0))
+                                } else {
+                                    (Some(first), (first + 1 < n).then_some(first + 1))
+                                };
+                                let row: Vec<usize> = left.into_iter().chain(right).collect();
+                                section_label(ui, &row);
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = SPREAD_GAP;
+                                    if left.is_none() {
+                                        ui.add_space(w + SPREAD_GAP);
+                                    }
+                                    for &i in &row {
+                                        ui.vertical(|ui| draw_thumb(ui, i));
+                                    }
+                                });
+                                first = row.last().map_or(n, |l| l + 1);
+                            }
+                        } else {
+                            for i in 0..doc.pages.len() {
+                                section_label(ui, &[i]);
+                                draw_thumb(ui, i);
+                            }
                         }
                         if add_page_card(ui) {
                             add_page = true;
@@ -228,6 +296,7 @@ impl App {
                 PageAct::StartSection => self.start_section_at(i),
                 PageAct::RemoveSection => self.remove_section_at(i),
                 PageAct::Master(choice) => self.pane_master_choice(i, choice),
+                PageAct::Spread(a) => self.open_spread_dialog(a, i),
             }
         }
         if let Some(a) = master_act {

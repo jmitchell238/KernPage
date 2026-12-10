@@ -170,3 +170,25 @@ pub fn write_sections(input: &[u8], sections: &[SectionOut]) -> Result<Vec<u8>> 
     let contents = cts.finish()?;
     super::group::install(input, &contents, &streams.escher)
 }
+
+const ITEM_TWO_PAGE_SPREAD: u16 = 11;
+
+/// Turn the two-page spread view on or off: item 11 of the settings object (kind 68) is a
+/// flag that is there when the view is on and absent when it is off (spec 4ZA).
+pub fn set_two_page_spread(input: &[u8], on: bool) -> Result<Vec<u8>> {
+    let streams = Streams::from_cfb(input)?;
+    let mut cts = Cts::parse(&streams.contents)?;
+    let Some(settings) = cts.slot_of_kind(KIND_SETTINGS) else {
+        return fail("the file has no settings object");
+    };
+    edit_object(&mut cts, settings, |body| {
+        if on {
+            put_item(body, super::pagesetup::flag(ITEM_TWO_PAGE_SPREAD));
+        } else {
+            body.retain(|i| i.id != ITEM_TWO_PAGE_SPREAD);
+        }
+        Ok(())
+    })?;
+    let contents = cts.finish()?;
+    super::group::install(input, &contents, &streams.escher)
+}

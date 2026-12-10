@@ -1106,11 +1106,26 @@ impl App {
     fn view_tab(&mut self, ui: &mut Ui) {
         self.views_group(ui);
         group(ui, "Layout", false, |ui| {
-            Btn::large(Icon::SinglePage, "Single\nPage")
-                .selected(true)
-                .tip("Single Page")
-                .show(ui);
-            soon(ui, Icon::TwoPage, "Two-Page\nSpread", true);
+            let on = self.spread_setting();
+            let can = self.editor.is_some() && self.master_view.is_none();
+            if Btn::large(Icon::SinglePage, "Single\nPage")
+                .selected(!on)
+                .enabled(can)
+                .tip("Single Page \u{2014} Shows one page at a time.")
+                .show(ui)
+                .clicked()
+            {
+                self.set_spread_view(false);
+            }
+            if Btn::large(Icon::TwoPage, "Two-Page\nSpread")
+                .selected(on)
+                .enabled(can)
+                .tip("Two-Page Spread \u{2014} Shows the two pages that face each other side by side (page 1 stands alone on the right). The choice is saved with the publication.")
+                .show(ui)
+                .clicked()
+            {
+                self.set_spread_view(true);
+            }
         });
         group(ui, "Show", false, |ui| {
             let mut dummy = [false; 3];

@@ -41,3 +41,5 @@ mod theme;
 mod page_background;
 mod page_numbers;
 mod ruler_guides;
+mod spread_sides;
+mod spread_view;

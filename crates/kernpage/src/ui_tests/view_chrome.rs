@@ -498,16 +498,17 @@ fn whole_page_and_page_width_follow_the_window_size() {
 }
 
 #[test]
-fn the_view_buttons_single_page_is_selected_and_two_page_spread_is_greyed() {
+fn the_view_buttons_single_page_is_selected_and_two_page_spread_switches_the_view() {
     let mut ui = one_page();
     let single = ui.ribbon("Single Page");
     assert!(single.enabled && single.selected);
-    let two = ui.ribbon("Two-Page Spread: coming soon");
-    assert!(!two.enabled, "greyed");
-    let mode = ui.app().zoom_mode;
-    ui.click_ribbon("Two-Page Spread: coming soon");
-    assert_eq!(ui.app().zoom_mode, mode, "does nothing");
-    assert!(!ui.can_undo());
+    let two = ui.ribbon("Two-Page Spread");
+    assert!(two.enabled && !two.selected);
+    ui.click_ribbon("Two-Page Spread");
+    assert!(ui.doc().two_page_spread);
+    assert!(ui.ribbon("Two-Page Spread").selected && !ui.ribbon("Single Page").selected);
+    ui.click_ribbon("Single Page");
+    assert!(!ui.doc().two_page_spread);
     assert!(ui.ribbon("Single Page").selected);
 }
 

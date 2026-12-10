@@ -443,10 +443,10 @@ fn the_question_mark_beside_the_ribbon_opens_the_same_about_page() {
 fn the_view_tab_has_working_and_greyed_controls_as_planned() {
     let mut ui = ui_with_shapes();
     ui.click_tab("View");
-    for n in ["Normal", "Master Page", "Single Page", "100%", "Whole Page", "Page Width"] {
+    for n in ["Normal", "Master Page", "Single Page", "Two-Page Spread", "100%", "Whole Page", "Page Width"] {
         assert!(ui.body(n).enabled, "{n} is live");
     }
-    for n in ["Two-Page Spread", "Selected Objects", "Arrange All", "Cascade", "Switch Windows"] {
+    for n in ["Selected Objects", "Arrange All", "Cascade", "Switch Windows"] {
         assert!(!ui.body(n).enabled, "{n} is greyed");
     }
     assert!(ui.body("Normal").selected && ui.body("Single Page").selected, "Normal and Single Page are current");

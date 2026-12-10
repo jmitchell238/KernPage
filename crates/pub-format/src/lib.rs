@@ -175,6 +175,7 @@ const ITEM_CHAIN_POS: u16 = 40;
 /// Frame size tolerance when matching `MCLD` to `Contents`, EMU (1 pt).
 const EMU_TOLERANCE: i64 = 12_700;
 const MAX_PARENT_HOPS: usize = 32;
+const ITEM_TWO_PAGE_SPREAD: u16 = 11;
 /// Most picture bytes (all shapes together, after decompression) one publication may hold.
 const MAX_TOTAL_PICTURE_BYTES: usize = 512 << 20;
 
@@ -214,6 +215,8 @@ pub struct Document {
     pub styles: Vec<StyleDef>,
     /// The connected data source (research 2026-11-28 section 3); `None` when the file has none.
     pub data_source: Option<DataSourceInfo>,
+    /// The two-page spread view is on (spec 4ZA: item 11 of the settings object, a flag).
+    pub two_page_spread: bool,
 }
 
 /// The data source a publication is connected to: where its rows live and the names of its
@@ -1118,6 +1121,7 @@ pub fn assemble(streams: &Streams) -> Result<Document, PubError> {
         sections: sections(&contents)?,
         styles: quill.styles,
         data_source: data_source(&contents)?,
+        two_page_spread: two_page_spread(&contents)?,
     })
 }
 
@@ -1149,6 +1153,7 @@ fn attach_columns(
         sections: Vec::new(),
         styles: Vec::new(),
         data_source: None,
+        two_page_spread: false,
     };
     let (mut mapped, mut unmapped) = (0, 0);
     for chain in doc.chains() {
@@ -1656,6 +1661,15 @@ fn master_of(c: &contents::Contents, mut parent: Option<u32>, masters: &[MasterP
         parent = c.get(n)?.parent;
     }
     None
+}
+
+/// Whether the file is saved with the two-page spread view on: a flag, item 11 of the settings
+/// object (kind 68), present only when on (spec 4ZA).
+fn two_page_spread(c: &contents::Contents) -> Result<bool, PubError> {
+    let Some(settings) = c.objects.iter().find(|e| e.kind == KIND_SETTINGS) else {
+        return Ok(false);
+    };
+    Ok(items::find(&c.decode(settings)?, ITEM_TWO_PAGE_SPREAD).is_some_and(|i| i.class == 1))
 }
 
 /// The page-number sections (spec 4T.4): the kind-117 object named by item 47 of the

@@ -333,6 +333,7 @@ fn justify_spreads_words_but_not_the_last_line() {
     };
     let doc = |alignment| Document {
         story_ids: Vec::new(),
+        two_page_spread: false,
         pages: vec![Page {
             object_number: 1,
             master: None,
@@ -679,6 +680,7 @@ fn wmf_picture_is_drawn_as_vector_paths() {
     };
     let doc = Document {
         story_ids: Vec::new(),
+        two_page_spread: false,
         pages: vec![Page {
             object_number: 1,
             master: None,
