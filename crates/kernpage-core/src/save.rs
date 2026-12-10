@@ -553,6 +553,8 @@ pub struct SavePlan {
     /// The sheet layout (spec 4ZB) when it differs from the file's: margins and gaps of several
     /// pages per sheet, written after the page operations.
     pub sheet: Option<pub_write::SheetOut>,
+    /// New summary properties (spec 4ZC), the whole set.
+    pub properties: Option<DocProperties>,
     /// The style sheet, when styles were added, deleted, renamed or changed; written first.
     pub styles: Option<StyleSheetChange>,
     /// The data source: `Some(None)` removes it, `Some(Some(_))` connects or changes it
@@ -595,6 +597,7 @@ impl SavePlan {
             && self.sections.is_empty()
             && self.two_page_spread.is_none()
             && self.sheet.is_none()
+            && self.properties.is_none()
             && self.deleted_masters.is_empty()
             && self.renamed_masters.is_empty()
             && self.new_masters.is_empty()
@@ -1753,6 +1756,9 @@ impl SaveSource {
                 _ => unsupported.add("the layout type of a folded publication"),
             }
         }
+        if doc.properties != base.properties {
+            plan.properties = Some(doc.properties.clone());
+        }
         plan.unsupported = unsupported.into_list();
         plan.sheet_now = Vec::new();
         plan
@@ -2875,6 +2881,22 @@ impl SaveSource {
         if let Some(sheet) = &plan.sheet {
             bytes = pub_write::write_sheet_layout(&bytes, sheet)?;
         }
+        if let Some(p) = &plan.properties {
+            bytes = pub_write::set_properties(
+                &bytes,
+                &pf::DocProperties {
+                    title: p.title.clone(),
+                    subject: p.subject.clone(),
+                    author: p.author.clone(),
+                    manager: p.manager.clone(),
+                    company: p.company.clone(),
+                    category: p.category.clone(),
+                    keywords: p.keywords.clone(),
+                    comments: p.comments.clone(),
+                    ..pf::DocProperties::default()
+                },
+            )?;
+        }
         // Master pages (spec 4T.8, 4T.9): deleted, renamed, added; then the master every page
         // uses (read back from the file as it is now, so only real differences are written).
         for &index in &plan.deleted_masters {
@@ -3410,6 +3432,9 @@ impl SaveSource {
         }
         if plan.sheet.is_some() {
             self.baseline.sheet_layout = doc.sheet_layout;
+        }
+        if let Some(p) = &plan.properties {
+            self.baseline.properties = p.clone();
         }
         // Page operations: the baseline and the links follow the file's new page list
         // (links still hold the original page indexes here).

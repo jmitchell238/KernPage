@@ -32,3 +32,4 @@ mod background;
 mod sections;
 mod guides;
 mod sheet;
+mod properties;

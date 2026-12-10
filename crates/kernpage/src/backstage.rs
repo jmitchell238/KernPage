@@ -599,7 +599,7 @@ impl App {
             // The category list: Save and Appearance.
             ui.vertical(|ui| {
                 ui.set_width(150.0);
-                for (i, name) in ["Save", "Appearance"].into_iter().enumerate() {
+                for (i, name) in ["Save", "Appearance", "Personalize"].into_iter().enumerate() {
                     let (r, resp) = ui.allocate_exact_size(Vec2::new(150.0, 28.0), Sense::click());
                     #[cfg(test)]
                     seen(format!("optcat:{name}"), r, true, self.options_cat == i);
@@ -624,6 +624,10 @@ impl App {
             ui.vertical(|ui| {
                 if self.options_cat == 1 {
                     cancel = self.appearance_section(ui);
+                    return;
+                }
+                if self.options_cat == 2 {
+                    cancel = self.personalize_section(ui);
                     return;
                 }
                 ui.label(RichText::new("Customize how documents are saved.").size(15.0).color(crate::theme::text()));
@@ -712,6 +716,34 @@ impl App {
         } else {
             self.options_buf = Some((enabled, text));
         }
+    }
+
+    /// File > Options > Personalize: the user's name, the author of each new publication, saved at
+    /// once. Returns true when Done was pressed.
+    fn personalize_section(&mut self, ui: &mut Ui) -> bool {
+        ui.label(RichText::new("Personalize your copy of KernPage.").size(15.0).color(crate::theme::text()));
+        ui.add_space(10.0);
+        section_title(ui, "User name");
+        let mut name = self.user_name.clone();
+        ui.horizontal(|ui| {
+            ui.label("User name:");
+            egui::Frame::new()
+                .stroke(Stroke::new(1.0, crate::theme::frame()))
+                .inner_margin(egui::Margin::symmetric(3, 1))
+                .show(ui, |ui| {
+                    ui.add(egui::TextEdit::singleline(&mut name).frame(egui::Frame::NONE).desired_width(240.0));
+                });
+        });
+        ui.add_space(4.0);
+        ui.label(
+            RichText::new("New publications start with this name as their author.")
+                .color(crate::theme::disabled()),
+        );
+        if name != self.user_name {
+            self.set_user_name(name);
+        }
+        ui.add_space(24.0);
+        flat_button(ui, "Done", true).clicked()
     }
 
     /// File > Options > Appearance: theme and accent, applied (and saved) at once.
@@ -1122,6 +1154,7 @@ impl App {
                 rows.push(("Last Saved", recent::date_text(t)));
             }
         }
+        let summary = ed_summary(self);
         ui.horizontal_top(|ui| {
             ui.allocate_ui(Vec2::new(700.0, 400.0), |ui| {
                 ui.vertical(|ui| {
@@ -1161,7 +1194,16 @@ impl App {
                         ui.label(RichText::new(v).color(crate::theme::text()));
                         ui.end_row();
                     }
+                    for (k, v) in &summary {
+                        ui.label(RichText::new(*k).color(crate::theme::text()));
+                        ui.label(RichText::new(v).color(crate::theme::text()));
+                        ui.end_row();
+                    }
                 });
+                ui.add_space(8.0);
+                if flat_button(ui, "All Properties...", true).clicked() {
+                    self.open_properties_dialog();
+                }
             });
         });
     }
@@ -1395,4 +1437,15 @@ pub mod spin_probe {
     pub fn get() -> (Option<Rect>, Option<Rect>) {
         ARROWS.with(Cell::get)
     }
+}
+
+/// The Title and Author rows of the Info page: only the ones that are set.
+fn ed_summary(app: &App) -> Vec<(&'static str, String)> {
+    let Some(ed) = app.editor.as_ref() else { return Vec::new() };
+    let p = &ed.doc().properties;
+    [("Title", &p.title), ("Author", &p.author)]
+        .into_iter()
+        .filter(|(_, v)| !v.is_empty())
+        .map(|(k, v)| (k, v.clone()))
+        .collect()
 }

@@ -568,6 +568,7 @@ pub struct App {
     pub background_dialog: Option<crate::background_dialog::BackgroundDialog>,
     pub char_spacing_dialog: Option<crate::char_spacing_dialog::CharSpacingDialog>,
     pub page_numbers_dialog: Option<crate::page_numbers_dialog::PageNumbersDialog>,
+    pub properties_dialog: Option<crate::properties_dialog::PropertiesDialog>,
     /// The Master Page view is open (`page` then holds the pseudo page index of the master
     /// being edited, see `kernpage_core::master_surface`).
     pub master_view: Option<crate::masters::MasterView>,
@@ -621,6 +622,8 @@ pub struct App {
     pub options_buf: Option<(bool, String)>,
     /// File > Options: 0 = Save, 1 = Appearance.
     pub options_cat: usize,
+    /// The user's name (File > Options > Personalize): the author of each new publication.
+    pub user_name: String,
     /// The quiet "Update available" notice (see `update_notice`).
     pub update: crate::update_notice::UpdateNotice,
     /// Test-only: what the last frame's canvas painted (see `crate::ui_tests`).
@@ -707,6 +710,7 @@ impl App {
             background_dialog: None,
             char_spacing_dialog: None,
             page_numbers_dialog: None,
+            properties_dialog: None,
             master_view: None,
             spread_hits: Vec::new(),
             master_dialog: None,
@@ -735,6 +739,7 @@ impl App {
             dialogs: Box::new(crate::filedialog::Native),
             options_buf: None,
             options_cat: 0,
+            user_name: String::new(),
             // No check in screenshot runs or tests; a real start asks the launcher in the background.
             update: if cfg!(test) || opts.screenshot.is_some() || opts.demo {
                 crate::update_notice::UpdateNotice::idle()
@@ -745,6 +750,9 @@ impl App {
             probe: Default::default(),
         };
         app.appearance = appearance;
+        if !(opts.screenshot.is_some() || opts.demo) {
+            app.user_name = crate::username::initial(&crate::username::settings_file());
+        }
         app.apply_theme(&cc.egui_ctx);
         // Recover a crashed session's publication first, before any file from the command line.
         if let Some(dir) = app.ar.dir().cloned() {
@@ -851,6 +859,7 @@ impl App {
             Some("drop-cap") => app.open_drop_cap_dialog(),
             Some("page-background") => app.open_background_dialog(),
             Some("page-numbers") => app.open_page_numbers_dialog(),
+            Some("properties") => app.open_properties_dialog(),
             Some("spread-delete") => app.open_spread_dialog(crate::spread_dialog::SpreadAct::Delete, app.page),
             Some("spread-move") => app.open_spread_dialog(crate::spread_dialog::SpreadAct::Move, app.page),
             Some("spread-master") => app.open_spread_dialog(crate::spread_dialog::SpreadAct::Master, app.page),
@@ -1204,13 +1213,33 @@ impl App {
             Pending::Close => self.close_document_now(),
             Pending::Open => self.open_dialog_now(),
             Pending::OpenPath(p) => self.open_path(&p),
-            Pending::New(doc) => self.new_document(*doc, None, None),
+            Pending::New(doc) => {
+                let doc = self.with_author(*doc);
+                self.new_document(doc, None, None);
+            }
             Pending::NewForPrint(doc) => {
-                self.new_document(*doc, None, None);
+                let doc = self.with_author(*doc);
+                self.new_document(doc, None, None);
                 self.backstage = true;
                 self.section = Section::Print;
             }
         }
+    }
+
+    /// A brand-new publication starts with the user's name as its author.
+    fn with_author(&self, mut doc: Document) -> Document {
+        if doc.properties.author.is_empty() {
+            doc.properties.author = self.user_name.trim().to_owned();
+        }
+        doc
+    }
+
+    /// Change the user's name (Options > Personalize) and save it.
+    pub fn set_user_name(&mut self, name: String) {
+        if self.ar.active() {
+            crate::username::save_to(&crate::username::settings_file(), &name);
+        }
+        self.user_name = name;
     }
 
     pub fn save(&mut self, then: Option<Pending>) {
@@ -2845,6 +2874,7 @@ It is not a PNG or JPEG picture it can read."));
             || self.background_dialog.is_some()
             || self.char_spacing_dialog.is_some()
             || self.page_numbers_dialog.is_some()
+            || self.properties_dialog.is_some()
             || self.master_dialog.is_some()
             || self.style_dialog.is_some()
             || self.manage_dialog.is_some()
@@ -3664,6 +3694,7 @@ impl eframe::App for App {
         self.background_dialog_ui(&ctx);
         self.char_spacing_dialog_ui(&ctx);
         self.page_numbers_dialog_ui(&ctx);
+        self.properties_dialog_ui(&ctx);
         self.master_dialog_ui(&ctx);
         self.manage_dialog_ui(&ctx);
         self.style_dialog_ui(&ctx);
