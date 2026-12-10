@@ -672,6 +672,32 @@ fn a_folded_publication_shows_its_layout_and_cannot_be_switched() {
     assert_eq!(ui.doc().sheet_layout, fold);
 }
 
+#[test]
+fn the_preview_draws_the_stored_grid_of_the_business_cards_page() {
+    // Business cards as Publisher stores them: 2 x 5 pages on Letter, left 42.52 pt, top 28.35 pt,
+    // gap 28.35 pt across; the fitting rule alone would give 2 x 4.
+    let mut doc = letter_doc(vec![]);
+    for p in &mut doc.pages {
+        p.width_emu = 3_060_000;
+        p.height_emu = 1_980_000;
+    }
+    doc.sheet_layout = pub_format::SheetLayout {
+        fit: pub_format::SheetFit::Smaller,
+        margin_left: 540_000,
+        margin_top: 360_000,
+        gap_x: 360_000,
+        columns: 2,
+        rows: 5,
+        ..Default::default()
+    };
+    let mut ui = TestUi::with_doc(doc);
+    open_page_setup_by_launcher(&mut ui);
+    ui.settle();
+    assert_eq!(ui.app().page_dialog.as_ref().unwrap().grid(), (2, 5));
+    ui.h.get_by_label("2 columns of 5");
+    assert_eq!(crate::page_dialog::SHEET_PREVIEW_CELLS.with(|c| c.get()), 10);
+}
+
 // ---- Layout Guides dialog ------------------------------------------------------------------------
 
 fn open_layout_guides(ui: &mut TestUi) {

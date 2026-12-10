@@ -479,11 +479,18 @@ fn preview(ui: &mut Ui, size: (i64, i64), m: Margins) {
     }
 }
 
+thread_local! {
+    /// How many page rectangles the last sheet preview drew (read by the tests).
+    pub(crate) static SHEET_PREVIEW_CELLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// The sheet of paper with one rectangle per page, as the pages lie on it (several pages per
 /// sheet), scaled into the same 160 x 160 box.
-fn sheet_preview(ui: &mut Ui, paper: (f64, f64), page: (f64, f64), sp: imposition::Spacing) {
+fn sheet_preview(ui: &mut Ui, paper: (f64, f64), page: (f64, f64), sp: imposition::Spacing, cols: usize, rows: usize) {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(160.0, 160.0), Sense::hover());
-    let ((sw, sh), cols, rows) = imposition::sheet_grid(paper, page, sp);
+    let ((sw, sh), _, _) = imposition::sheet_grid(paper, page, sp);
+    // The columns and rows are the ones the label shows (stored by the file while unchanged).
+    SHEET_PREVIEW_CELLS.with(|c| c.set(cols * rows));
     let scale = (140.0 / sw as f32).min(140.0 / sh as f32);
     let sheet = Rect::from_center_size(rect.center(), Vec2::new(sw as f32 * scale, sh as f32 * scale));
     let p = ui.painter();
@@ -713,7 +720,10 @@ impl App {
                         heading(ui, "Preview");
                         let (size, m) = d.preview();
                         if d.choice == LayoutChoice::MultiplePerSheet {
-                            sheet_preview(ui, d.paper, d.page_points(), d.spacing());
+                            {
+                                let (c, r) = d.grid();
+                                sheet_preview(ui, d.paper, d.page_points(), d.spacing(), c, r);
+                            }
                         } else {
                             preview(ui, size, m);
                         }
