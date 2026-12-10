@@ -78,7 +78,7 @@ fn entry(kind: u16, parent: u32) -> Vec<u8> {
 }
 
 /// Add `delta` to the integer item `id` of the block of `slot`; returns the old value.
-fn bump_item(cts: &mut Cts, slot: usize, id: u16, delta: i64) -> Result<u64> {
+pub(crate) fn bump_item(cts: &mut Cts, slot: usize, id: u16, delta: i64) -> Result<u64> {
     let off = cts.offset(slot)?;
     let it = items_of(&cts.blocks, off)?;
     let &(_, _, p, e) = it

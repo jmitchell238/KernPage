@@ -1343,7 +1343,7 @@ impl SaveSource {
             return Err(None);
         }
         if self.page_blocks_duplicate(sp) {
-            return Err(Some("duplicated pages with groups, tables or linked text boxes"));
+            return Err(Some("duplicated pages with linked text boxes that continue on another page"));
         }
         let same_objects = sp.shapes.len() == bp.shapes.len()
             && sp.shapes.iter().zip(&bp.shapes).all(|(a, b)| {
@@ -1503,7 +1503,7 @@ impl SaveSource {
                 .push("pages of different sizes (the file has one page size)".to_string());
         }
         if skipped {
-            let why = "duplicated pages with groups, tables or linked text boxes (the page is not saved)"
+            let why = "duplicated pages with linked text boxes that continue on another page (the page is not saved)"
                 .to_string();
             if !plan.unsupported.contains(&why) {
                 plan.unsupported.push(why);
@@ -1513,7 +1513,7 @@ impl SaveSource {
     }
 
     /// `doc` without the new pages that duplicate a page of the file whose content the
-    /// writer cannot clone (groups, tables, linked text boxes), and without copies of
+    /// writer cannot clone (a chain of linked text boxes that runs on to another page), and without copies of
     /// such pages. They are left out of the plan altogether (the rest of the document
     /// still saves), so every later page index is the file's. The flag says whether any
     /// page was left out.
@@ -1550,6 +1550,10 @@ impl SaveSource {
         (std::borrow::Cow::Owned(d), true)
     }
 
+    /// Whether the writer cannot clone page `sp`: it holds a shape of a kind it does not know,
+    /// or a chain of linked text boxes that continues on another page (a chain whole on the
+    /// page is cloned as a new chain; groups and tables are cloned with their members and
+    /// cells, spec 4ZD).
     fn page_blocks_duplicate(&self, sp: &Page) -> bool {
         sp.shapes.iter().any(|s| {
             let ok_kind = matches!(
@@ -1559,10 +1563,14 @@ impl SaveSource {
                     | ShapeKind::Rectangle
                     | ShapeKind::Ellipse
                     | ShapeKind::Line
+                    | ShapeKind::Group
+                    | ShapeKind::Table { .. }
             );
-            let chained = matches!(s.kind, ShapeKind::TextBox { .. })
-                && self.unit_of(s.id).is_some_and(|u| u.frames.len() != 1);
-            !ok_kind || s.group.is_some() || chained
+            let runs_on = matches!(s.kind, ShapeKind::TextBox { .. })
+                && self
+                    .unit_of(s.id)
+                    .is_some_and(|u| u.frames.iter().any(|f| !sp.shapes.iter().any(|x| x.id == *f)));
+            !ok_kind || runs_on
         })
     }
 
@@ -3270,7 +3278,13 @@ impl SaveSource {
     /// Give the boxes just added a text unit, read back from the saved file, so later
     /// text edits to them save like any other box. Stories are numbered by sorted object
     /// number, so existing story indexes are remapped in case the new ones sort among them.
-    fn register_new_stories(&mut self, new_bytes: &[u8], plan: &SavePlan, dup_text: &[ShapeId]) {
+    fn register_new_stories(
+        &mut self,
+        new_bytes: &[u8],
+        plan: &SavePlan,
+        dup_text: &[ShapeId],
+        dup_chains: &[(Vec<ShapeId>, Unit)],
+    ) {
         let (Ok(old), Ok(new)) = (pf::read_bytes(&self.original), pf::read_bytes(new_bytes)) else {
             return;
         };
@@ -3310,6 +3324,21 @@ impl SaveSource {
                     mid_para: vec![false],
                     tail: Vec::new(),
                     tail_mid: false,
+                });
+            }
+        }
+        // The copy of a chain: its own story, the copies of the source frames in chain order.
+        for (frames, template) in dup_chains {
+            let number = frames
+                .first()
+                .and_then(|id| self.links.get(id))
+                .and_then(|l| new.surface_shapes(l.page)?.get(l.shape))
+                .and_then(|s| s.chain_story.or(s.story));
+            if let Some(story_index) = number.and_then(|n| new_n.iter().position(|&x| x == n)) {
+                self.units.push(Unit {
+                    story_index,
+                    frames: frames.clone(),
+                    ..template.clone()
                 });
             }
         }
@@ -3443,6 +3472,9 @@ impl SaveSource {
         // before the links follow the page moves).
         let mut dup_links: Vec<(ShapeId, usize, usize)> = Vec::new();
         let mut dup_pages: Vec<PageId> = Vec::new();
+        // The copies of a chain that was whole on the duplicated page are a chain of their own
+        // (one new story): the source's unit with the copies as frames.
+        let mut dup_chains: Vec<(Vec<ShapeId>, Unit)> = Vec::new();
         for (copy, src) in &plan.duplicated {
             let (Some(k), Some(sp)) = (
                 doc.pages.iter().position(|p| p.id == *copy),
@@ -3454,6 +3486,19 @@ impl SaveSource {
             for (c, s) in doc.pages[k].shapes.iter().zip(&sp.shapes) {
                 if let Some(l) = self.links.get(&s.id) {
                     dup_links.push((c.id, k, l.shape));
+                }
+            }
+            let copy_of = |id: ShapeId| {
+                sp.shapes
+                    .iter()
+                    .position(|s| s.id == id)
+                    .and_then(|i| doc.pages[k].shapes.get(i))
+                    .map(|c| c.id)
+            };
+            for u in self.units.iter().filter(|u| u.frames.len() > 1) {
+                let copies: Option<Vec<ShapeId>> = u.frames.iter().map(|f| copy_of(*f)).collect();
+                if let Some(frames) = copies {
+                    dup_chains.push((frames, u.clone()));
                 }
             }
         }
@@ -3595,8 +3640,9 @@ impl SaveSource {
                 .iter()
                 .map(|d| d.0)
                 .filter(|id| find_shape(doc, *id).is_some_and(Shape::is_text_box))
+                .filter(|id| !dup_chains.iter().any(|c| c.0.contains(id)))
                 .collect();
-            self.register_new_stories(&bytes, plan, &dup_text);
+            self.register_new_stories(&bytes, plan, &dup_text, &dup_chains);
             self.refresh_tables(&bytes);
         }
         for b in &plan.backgrounds {

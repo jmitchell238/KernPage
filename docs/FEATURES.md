@@ -199,7 +199,7 @@ Status is judged from the code and the ROADMAP. A row is ✅ only when all of it
 |---|---|---|---|---|---|---|---|
 | PG-ADD | Insert blank, duplicate or starter pages before or after | Insert blank, duplicate or starter pages before or after | ✅ | ✅ | ✅ | ✅ | — |
 | PG-DELETE | Delete a page | Delete a page | ✅ | ✅ | ✅ | ✅ | — |
-| PG-DUPLICATE | Duplicate a page | Duplicate a page *Note: Pages with groups, tables or linked boxes not yet supported.* | ✅ | 🟡 | ✅ | 🟡 | pw-ryt |
+| PG-DUPLICATE | Duplicate a page | Duplicate a page *Note 2026-12-09: Duplicating a page copies every shape, the groups with their members (nested groups too), the tables with their cells and text, and linked text boxes whose whole chain is on the page (the copies are one new chain with a copy of the text, not linked to the original), in the editor and in the saved .pub. Publisher 2021's own `Page.Duplicate` output was compared object for object (samples `dup-*-src.pub` and `dup-*-pub.pub`, spec 4ZD) and our files were opened, saved and edited in Publisher 2021 through COM. Not saved: a page with linked boxes whose chain continues on another page; Publisher gives those copies a new empty chain of their own (the editor does the same), the writer still refuses it. Checked on one sample each: the story numbering of a chain interleaved with other boxes, and a chain duplicated twice.* | ✅ | 🟡 | ✅ | 🟡 | pw-ryt |
 | PG-MOVE | Move a page | Move a page | ✅ | ✅ | ✅ | ✅ | — |
 | PG-NAVIGATE | Go to page, active page | Go to page, active page | ✅ | — | ✅ | ✅ | — |
 | PG-ID | Stable page identifier | Stable page identifier | 🔬 | 🔬 | ⬜ | 🔬 | pw-5y6 |

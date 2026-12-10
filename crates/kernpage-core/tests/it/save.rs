@@ -3052,28 +3052,44 @@ fn duplicate_page_keeps_formatting_follows_edits_and_moves() {
 }
 
 #[kernpage_samples::test]
-fn duplicate_page_with_unsupported_content_is_noted_and_the_rest_still_saves() {
-    for name in ["group.pub", "table.pub", "linked.pub"] {
+fn duplicate_page_with_a_chain_that_runs_on_is_noted_and_the_rest_still_saves() {
+    // linked.pub's chain covers both pages, so no page holds all of it.
+    let bytes = sample("linked.pub");
+    let n = pub_format::read_bytes(&bytes).unwrap().pages.len();
+    let (mut source, mut ed) = open(&bytes);
+    ed.execute(Command::DuplicatePage { page: 0 }).unwrap();
+    // An ordinary blank page after it still saves.
+    ed.execute(Command::InsertPage { after: 1 }).unwrap();
+    let plan = source.plan(ed.doc());
+    assert!(!plan.unsupported.is_empty());
+    assert!(
+        !plan.page_ops.iter().any(|o| matches!(o, kernpage_core::PageOp::Duplicate { .. }))
+    );
+    assert_eq!(plan.page_ops, vec![kernpage_core::PageOp::Add { after: Some(0) }]);
+    let (out, plan) = source.build(ed.doc()).unwrap();
+    assert_eq!(pub_format::read_bytes(&out).unwrap().pages.len(), n + 1);
+    source.mark_saved(out, ed.doc(), &plan);
+    // The left-out page stays unsaved (still noted, nothing else planned).
+    let again = source.plan(ed.doc());
+    assert!(again.page_ops.is_empty(), "{:?}", again.page_ops);
+    assert!(!again.unsupported.is_empty());
+}
+
+#[kernpage_samples::test]
+fn duplicate_page_with_a_group_or_a_table_is_saved_as_a_page_duplicate() {
+    for name in ["group.pub", "table.pub"] {
         let bytes = sample(name);
         let n = pub_format::read_bytes(&bytes).unwrap().pages.len();
         let (mut source, mut ed) = open(&bytes);
         ed.execute(Command::DuplicatePage { page: 0 }).unwrap();
-        // An ordinary blank page after it still saves.
-        ed.execute(Command::InsertPage { after: 1 }).unwrap();
-        let plan = source.plan(ed.doc());
-        assert!(!plan.unsupported.is_empty(), "{name}");
-        assert!(
-            !plan.page_ops.iter().any(|o| matches!(o, kernpage_core::PageOp::Duplicate { .. })),
-            "{name}"
-        );
-        assert_eq!(plan.page_ops, vec![kernpage_core::PageOp::Add { after: Some(0) }], "{name}");
-        let (out, plan) = source.build(ed.doc()).unwrap();
-        assert_eq!(pub_format::read_bytes(&out).unwrap().pages.len(), n + 1, "{name}");
-        source.mark_saved(out, ed.doc(), &plan);
-        // The left-out page stays unsaved (still noted, nothing else planned).
-        let again = source.plan(ed.doc());
-        assert!(again.page_ops.is_empty(), "{name}: {:?}", again.page_ops);
-        assert!(!again.unsupported.is_empty(), "{name}");
+        let (_, plan) = source.build(ed.doc()).unwrap();
+        assert_eq!(plan.page_ops, vec![kernpage_core::PageOp::Duplicate { index: 0 }], "{name}");
+        assert!(plan.unsupported.is_empty(), "{name}: {:?}", plan.unsupported);
+        let out = saved(&mut source, &ed);
+        let t = file_texts(&out);
+        assert_eq!(t.len(), n + 1, "{name}");
+        assert_eq!(t[0], t[1], "{name}");
+        assert!(source.plan(ed.doc()).is_empty(), "{name}");
     }
 }
 

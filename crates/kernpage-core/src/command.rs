@@ -2531,18 +2531,23 @@ impl Editor {
                         .group
                         .and_then(|g| map.iter().find(|m| m.0 == g).map(|m| m.1));
                 }
-                // Linked frames are copied without their text; the copies that sit on this
-                // page are linked to each other, in chain order, as a new chain.
+                // A chain with every frame on this page is copied whole, text included, as a new
+                // chain of the copies (Publisher does the same, spec 4ZD). A chain that runs on
+                // to other pages is copied without its text; the copies that sit on this page
+                // are linked to each other, in chain order, as a new chain.
                 for story in &self.doc.stories {
                     let copies: Vec<ShapeId> = story
                         .frames
                         .iter()
                         .filter_map(|f| map.iter().find(|m| m.0 == *f).map(|m| m.1))
                         .collect();
-                    for s in copy.shapes.iter_mut().filter(|s| copies.contains(&s.id)) {
-                        s.kind = ShapeKind::TextBox {
-                            paragraphs: vec![crate::story::empty_like(&s.kind)],
-                        };
+                    let whole = copies.len() > 1 && copies.len() == story.frames.len();
+                    if !whole {
+                        for s in copy.shapes.iter_mut().filter(|s| copies.contains(&s.id)) {
+                            s.kind = ShapeKind::TextBox {
+                                paragraphs: vec![crate::story::empty_like(&s.kind)],
+                            };
+                        }
                     }
                     if copies.len() > 1 {
                         let id = self
@@ -2557,8 +2562,12 @@ impl Editor {
                         new_stories.push(Story {
                             id,
                             frames: copies,
-                            paragraphs: vec![Paragraph::plain("")],
-                            ends: Vec::new(),
+                            paragraphs: if whole {
+                                story.paragraphs.clone()
+                            } else {
+                                vec![Paragraph::plain("")]
+                            },
+                            ends: if whole { story.ends.clone() } else { Vec::new() },
                         });
                     }
                 }
